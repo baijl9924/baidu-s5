@@ -2030,5 +2030,78 @@
     }
   };
 
+  // ==================== 居合断刃 · 破绽斩青铜寺钟与钢锋共鸣 ====================
+  SoundEngine.prototype.playIaiCleave = function () {
+    if (!this.ensure()) return;
+    var now = this.ctx.currentTime;
+    this.duck(0.55, 0.28);
+    // 1. 极锐朱砂居合拔刀高钢啸鸣
+    var razor = this.ctx.createOscillator();
+    var rg = this.ctx.createGain();
+    razor.type = 'triangle';
+    razor.frequency.setValueAtTime(3400, now);
+    razor.frequency.exponentialRampToValueAtTime(760, now + 0.14);
+    rg.gain.setValueAtTime(0.0001, now);
+    rg.gain.linearRampToValueAtTime(0.18, now + 0.004);
+    rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    razor.connect(rg);
+    rg.connect(this.sfxBus);
+    if (this.sfxDelaySend) rg.connect(this.sfxDelaySend);
+    razor.start(now);
+    razor.stop(now + 0.18);
+
+    // 2. 清越古寺铜钟双泛音 (D4 + A4 + D5)
+    var bell = [293.66, 440.0, 587.33];
+    for (var i = 0; i < bell.length; i++) {
+      var o = this.ctx.createOscillator();
+      var g = this.ctx.createGain();
+      var d = 0.65 / (1 + i * 0.35);
+      o.type = 'sine';
+      o.frequency.setValueAtTime(bell[i], now + 0.012);
+      g.gain.setValueAtTime(0.0001, now + 0.012);
+      g.gain.linearRampToValueAtTime(0.16 / (1 + i * 0.45), now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.012 + d);
+      o.connect(g);
+      g.connect(this.sfxBus);
+      if (this.sfxDelaySend) g.connect(this.sfxDelaySend);
+      o.start(now + 0.012);
+      o.stop(now + 0.04 + d);
+    }
+    this._drum(76, now, 0.24, this.sfxBus);
+  };
+
+  // ==================== 惊蛰雷墨震波 ====================
+  SoundEngine.prototype.playShockwaveBell = function () {
+    if (!this.ensure()) return;
+    var now = this.ctx.currentTime;
+    var notes = [220.0, 329.63, 440.0];
+    for (var i = 0; i < notes.length; i++) {
+      var o = this.ctx.createOscillator();
+      var g = this.ctx.createGain();
+      o.type = i === 0 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(notes[i], now + i * 0.015);
+      g.gain.setValueAtTime(0.0001, now + i * 0.015);
+      g.gain.linearRampToValueAtTime(0.14 / (1 + i * 0.3), now + 0.025 + i * 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      o.connect(g);
+      g.connect(this.sfxBus);
+      o.start(now + i * 0.015);
+      o.stop(now + 0.45);
+    }
+    this._drum(68, now, 0.20, this.sfxBus);
+  };
+
+  // ==================== 折间择印 · 石刻朱印落卷 ====================
+  SoundEngine.prototype.playSealStamp = function () {
+    if (!this.ensure()) return;
+    var now = this.ctx.currentTime;
+    this._drum(88, now, 0.22, this.sfxBus);
+    this._woodblock(1180, now + 0.01, 0.14, this.sfxBus, true);
+    var triad = [587.33, 739.99, 880.0];
+    for (var i = 0; i < triad.length; i++) {
+      this._pluck(triad[i], now + 0.04 + i * 0.055, 0.13, 0.72, this.guzhengBody || this.sfxBus, true, { brightness: 0.7 });
+    }
+  };
+
   global.BladeAudio = new SoundEngine();
 })(window);
