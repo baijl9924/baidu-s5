@@ -55,61 +55,36 @@
     this._ksCacheKeys = [];
     this._lastSlashVariant = -1;
     this._lastLandVariant = -1;
-    this._bindVisibility();
+    this.paused = false;
+    this.lastSounds = {};
   }
 
-  SoundEngine.prototype._stopTimers = function () {
-    if (this.schedulerTimer) {
+  SoundEngine.prototype.setPaused = function (paused) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
       clearInterval(this.schedulerTimer);
-      this.schedulerTimer = null;
-    }
-    if (this.dropTimer) {
       clearTimeout(this.dropTimer);
-      this.dropTimer = null;
-    }
-  };
-
-  SoundEngine.prototype._pauseForBackground = function () {
-    this._stopTimers();
-    if (!this.ctx) return;
-    try {
-      var sp = this.ctx.suspend();
-      if (sp && typeof sp.catch === 'function') sp.catch(function () {});
-    } catch (e) {}
-  };
-
-  SoundEngine.prototype._resumeFromForeground = function () {
-    if (!this.ctx || this.muted || document.hidden) return;
-    try {
-      var rp = this.ctx.resume();
-      if (rp && typeof rp.catch === 'function') rp.catch(function () {});
-      this.nextNoteTime = this.ctx.currentTime + 0.08;
+      this.schedulerTimer = this.dropTimer = null;
+      if (this.ctx) {
+        try {
+          var sp = this.ctx.suspend();
+          if (sp && sp.catch) sp.catch(function () {});
+        } catch (e) {}
+      }
+    } else if (this.ctx) {
       this._startBambooDrops();
       this._startLookaheadMusic();
-    } catch (e) {}
+      this.ensure();
+    }
   };
 
-  SoundEngine.prototype._bindVisibility = function () {
-    var self = this;
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        self._pauseForBackground();
-      } else {
-        self._resumeFromForeground();
-      }
-    });
-    window.addEventListener('pagehide', function () {
-      self._pauseForBackground();
-    });
-    window.addEventListener('blur', function () {
-      self._pauseForBackground();
-    });
-    window.addEventListener('pageshow', function () {
-      self._resumeFromForeground();
-    });
-    window.addEventListener('focus', function () {
-      self._resumeFromForeground();
-    });
+  SoundEngine.prototype._allowSound = function (key) {
+    if (!this.ensure()) return false;
+    var t = this.ctx.currentTime;
+    if (this.lastSounds[key] !== undefined && t - this.lastSounds[key] < 0.035) return false;
+    this.lastSounds[key] = t;
+    return true;
   };
 
   SoundEngine.prototype._makePanner = function (panVal) {
@@ -135,7 +110,7 @@
   };
 
   SoundEngine.prototype.ensure = function () {
-    if (this.muted) return false;
+    if (this.muted || this.paused || document.hidden) return false;
     if (!this.ctx) {
       var AC = global.AudioContext || global.webkitAudioContext;
       if (!AC) return false;
@@ -857,9 +832,12 @@
     this.muted = !!mute;
     if (!this.ctx) return;
     if (this.muted) {
-      this._pauseForBackground();
-    } else if (!document.hidden) {
-      this._resumeFromForeground();
+      try { this.ctx.suspend(); } catch (e) {}
+    } else if (!document.hidden && !this.paused) {
+      try {
+        this.ctx.resume();
+        this.nextNoteTime = this.ctx.currentTime + 0.08;
+      } catch (e) {}
     }
   };
 
@@ -1005,7 +983,7 @@
 
   // ==================== 慢镜锁敌 · 竹鞘微鸣 + 青铜刀镡轻叩 ====================
   SoundEngine.prototype.playSheathDraw = function () {
-    if (!this.ensure()) return;
+    if (!this._allowSound('playSheathDraw')) return;
     var now = this.ctx.currentTime;
     var jitter = 0.96 + Math.random() * 0.08;
 
@@ -1159,7 +1137,7 @@
 
   // ==================== 三层居合拔刀破风斩（每次随机音色/音高，杜绝重复感） ====================
   SoundEngine.prototype.playSlash = function (intensity) {
-    if (!this.ensure()) return;
+    if (!this._allowSound('playSlash')) return;
     var now = this.ctx.currentTime;
     var variant = this._pickNonRepeating(3, '_lastSlashVariant');
     var vBias = [0.96, 1.0, 1.04][variant];
@@ -1250,7 +1228,7 @@
 
   // ==================== 真·钢刃交击弹反（非谐波钢刃模态 + 8ms 钢撞瞬态 + 武道低频沉拳 + 禅钟余韵） ====================
   SoundEngine.prototype.playParry = function (perfect) {
-    if (!this.ensure()) return;
+    if (!this._allowSound('playParry')) return;
     var now = this.ctx.currentTime;
     var jitter = 0.965 + Math.random() * 0.07;
     var base = (perfect ? 760 : 620) * jitter;
@@ -1324,9 +1302,26 @@
     this.duck(perfect ? 0.30 : 0.48, perfect ? 0.40 : 0.24);
   };
 
+  // D4 → D5 → D6。稍迟于钢刃瞬态起音，三阶叠八度、五阶再扫出泛音。
+  SoundEngine.prototype.playSpirit = function (rank) {
+    if (!this._allowSound('spirit')) return;
+    var t = this.ctx.currentTime + 0.045;
+    var f = rank === 5 ? 1174.66 : rank === 3 ? 587.33 : 293.66;
+    this._pluck(f, t, 0.29, 0.78, this.sfxBus, true, { brightness: 0.68, vibrato: true });
+    if (rank >= 3) this._pluck(rank === 3 ? 1174.66 : 587.33, t + 0.04, 0.17, 0.62, this.sfxBus, true, { brightness: 0.72 });
+    if (rank === 5) this._pluck(1760, t + 0.086, 0.12, 0.52, this.sfxBus, true, { brightness: 0.76 });
+  };
+
+  SoundEngine.prototype.playArrowCut = function () {
+    if (!this._allowSound('arrowCut')) return;
+    var t = this.ctx.currentTime;
+    this._woodblock(920, t, 0.14, this.sfxBus);
+    this._pluck(880, t + 0.035, 0.17, 0.32, this.sfxBus, false, { brightness: 0.74 });
+  };
+
   // ==================== 斩杀拟音（利刃切风 + 泼墨溅纸 + 沉闷战鼓 + 五声古筝清鸣） ====================
   SoundEngine.prototype.playKill = function (combo, heavy) {
-    if (!this.ensure()) return;
+    if (!this._allowSound('playKill')) return;
     var now = this.ctx.currentTime;
     var c = Math.max(1, combo || 1);
     // 音高上限优雅封顶在 A5(880Hz)，高连斩昂扬悦耳绝不尖锐刺耳
@@ -1405,7 +1400,7 @@
 
   // ==================== 回响剑痕共鸣二段斩（清越弦鸣 + 残风回刃） ====================
   SoundEngine.prototype.playEchoResonance = function (step) {
-    if (!this.ensure()) return;
+    if (!this._allowSound('playEchoResonance')) return;
     var now = this.ctx.currentTime;
     var idx = Math.min(8, Math.max(2, (step || 1) + 1));
     var f = PENTATONIC[idx];

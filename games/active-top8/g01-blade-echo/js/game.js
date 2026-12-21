@@ -4,6 +4,9 @@
   var LOGICAL_W = 450;
   var LOGICAL_H = 800;
   var FIXED_DT = 1 / 60;
+  var SPIRIT_WINDOW = 1.8;
+  var WAVE_RADIUS = 65;
+  var WAVE_TIME = 0.16;
   var STORAGE_KEY = 'blade_echo_save_v2';
 
   var canvas = document.getElementById('game-canvas');
@@ -15,6 +18,10 @@
     hpPetals: document.getElementById('hp-petals'),
     dashOrbs: document.getElementById('dash-orbs'),
     chronosFill: document.getElementById('chronos-fill'),
+    spiritSeal: document.getElementById('spirit-seal'),
+    spiritArc: document.getElementById('spirit-arc'),
+    spiritRank: document.getElementById('spirit-rank'),
+    spiritMarks: document.querySelectorAll('.spirit-marks i'),
     hudStage: document.getElementById('hud-stage'),
     hudScore: document.getElementById('hud-score'),
     bossHud: document.getElementById('boss-hud'),
@@ -272,6 +279,7 @@
     score: 0,
     combo: 0,
     comboTimer: 0,
+    spirit: 0, spiritTime: 0, spiritPulse: 0, spiritCue: 0,
     maxCombo: 0,
     parries: 0,
     deliberateParries: 0,
@@ -861,7 +869,73 @@
     }
   }
 
+  // 剑意只数斩杀、弹反事件，独立于完美弹反的连斩加分和凝神时间缩放。
+  function spiritRank() {
+    return state.spirit >= 5 ? 5 : state.spirit >= 3 ? 3 : state.spirit ? 1 : 0;
+  }
+
+  function syncSpiritSeal() {
+    var rank = spiritRank();
+    var label = rank === 5 ? '五阶' : rank === 3 ? '三阶' : rank === 1 ? '一阶' : '待发';
+    ui.spiritRank.textContent = label;
+    ui.spiritSeal.dataset.rank = String(rank);
+    ui.spiritSeal.setAttribute('aria-label', '剑意' + label + '，' + state.spirit + '层');
+    for (var i = 0; i < ui.spiritMarks.length; i++) {
+      ui.spiritMarks[i].classList.toggle('lit', i < state.spirit);
+    }
+    ui.spiritSeal.classList.remove('urgent');
+    ui.spiritArc.style.strokeDashoffset = state.spirit ? '0' : '138.23';
+    ui.spiritSeal.style.transform = '';
+  }
+
+  function clearSpirit() {
+    state.spirit = state.spiritTime = state.spiritPulse = state.spiritCue = 0;
+    syncSpiritSeal();
+  }
+
+  function addSpirit(count) {
+    var before = state.spirit;
+    state.spirit = Math.min(5, before + count);
+    state.spiritTime = SPIRIT_WINDOW;
+    state.spiritPulse = 0.26;
+    // 同一刀只奏最高段位，避免多杀鸣弦互相掩盖。
+    if (before < 5 && state.spirit === 5) state.spiritCue = 5;
+    else if (before < 3 && state.spirit >= 3) state.spiritCue = 3;
+    else if (state.spirit <= 2) state.spiritCue = state.spirit;
+    syncSpiritSeal();
+  }
+
+  function tickSpirit(dt) {
+    if (!state.spirit) return;
+    state.spiritTime = Math.max(0, state.spiritTime - dt);
+    if (state.spiritTime < 0.0001) {
+      clearSpirit();
+      return;
+    }
+    if (state.spiritCue) {
+      var cue = state.spiritCue;
+      state.spiritCue = 0;
+      var p = state.player;
+      var text = ['', '一阶 · 起势', '再斩出剑气', '三阶 · 剑气穿透', '', '五阶 · 击杀分×2'][cue];
+      if (text) spawnFloatingText(p.x, p.y - 76, text, cue < 3 ? '#822719' : '#ac2112', cue < 3 ? 0.95 : 1.2);
+      if (cue === 3 || cue === 5) {
+        triggerHitstop(cue === 5 ? 0.065 : 0.05);
+        addTrauma(0.24);
+        spawnParticles(p.x, p.y, cue * 4, '#ffbf44', 95, 245, 2, 5, 75);
+      }
+      global.BladeAudio.playSpirit(spiritRank());
+    }
+    ui.spiritArc.style.strokeDashoffset = (138.23 * (1 - state.spiritTime / SPIRIT_WINDOW)).toFixed(2);
+    ui.spiritSeal.classList.toggle('urgent', state.spiritTime < 0.45);
+    if (state.spiritPulse > 0) {
+      state.spiritPulse = Math.max(0, state.spiritPulse - dt);
+      var t = state.spiritPulse / 0.26;
+      ui.spiritSeal.style.transform = 'scale(' + (1 + 0.2 * t * Math.sin(Math.PI * t)).toFixed(3) + ')';
+    }
+  }
+
   function tickCombatHud(dt) {
+    tickSpirit(dt);
     if (state.player) syncChronosUI(state.player);
     var hot = state.surgeTime > 0;
     ui.surge.hidden = !hot;
@@ -899,6 +973,7 @@
   }
 
   function clearTransientState() {
+    clearSpirit();
     state.enemies = [];
     state.pendingSpawns = [];
     state.waveReinforceQueue = [];
@@ -1442,6 +1517,7 @@
     state.slashArcs.push({
       x1: startX, y1: startY, x2: endX, y2: endY,
       life: 0.34, maxLife: 0.34, width: res.clashHit ? 11 : 14,
+      rank: res.clashHit ? 0 : spiritRank(),
       color: res.clashHit ? '#8a231a' : '#d43828', isEcho: false, isLight: false
     });
 
@@ -1459,7 +1535,7 @@
     if (!res.blockStop && !res.clashHit) {
       newTrail = {
         x1: startX, y1: startY, x2: endX, y2: endY,
-        life: 2.5, maxLife: 2.5,
+        life: 2.5, maxLife: 2.5, rank: spiritRank(),
         triggered: false, delay: 0, fired: false
       };
       // 检测是否与现存回响剑痕物理交错 -> 结朱砂墨莲印并直接触发交错回响！
@@ -1512,6 +1588,7 @@
     var blockerEn = null;
     var clashHit = false;
     var phasePushback = null;
+    var directHits = [];
     var dashDirX = Math.cos(angle);
 
     // 第一遍：沿斩线找最近一道拦截——优先识别「红光出招硬撞（反噬受创）」或「正面铁伞/Boss墨铠格挡」
@@ -1599,9 +1676,32 @@
             spawnParticles(en.x, en.y, 18, '#d43828', 85, 250, 2.5, 5.5, 220, angle, 1.4);
           }
 
+          directHits.push(en);
           var dmgRes = damageEnemy(en, i, 1, angle, false);
           if (dmgRes && dmgRes.pushback) phasePushback = dmgRes.pushback;
           if (en.hp <= 0) killCount++;
+          hitSomething = true;
+        }
+      }
+    }
+
+    // 先结算直击，第三杀当刀放出余波。每个敌人只吃一次本刀伤害。
+    if (!clashHit && state.spirit >= 3) {
+      for (var w = state.enemies.length - 1; w >= 0; w--) {
+        var side = state.enemies[w];
+        if (side.shieldIntact || directHits.indexOf(side) !== -1 || isRedLethalAttack(side)) continue;
+        if (pointToSegmentDist(side.x, side.y, startX, startY, effEndX, effEndY) > WAVE_RADIUS) continue;
+        spawnParticles(side.x, side.y, 9, '#ffc644', 90, 290, 2, 5, 90, angle, 1.35);
+        spawnFloatingText(side.x, side.y - 30, '剑气穿斩', '#a32518', 1);
+        var sideRes = damageEnemy(side, w, 1, angle, false);
+        if (sideRes.pushback) phasePushback = sideRes.pushback;
+        if (side.hp <= 0) killCount++;
+        hitSomething = true;
+      }
+      for (var a = state.projectiles.length - 1; a >= 0; a--) {
+        var arrow = state.projectiles[a];
+        if (!arrow.deflected && pointToSegmentDist(arrow.x, arrow.y, startX, startY, effEndX, effEndY) <= WAVE_RADIUS) {
+          cutWaveArrow(arrow, a);
           hitSomething = true;
         }
       }
@@ -1762,6 +1862,7 @@
   function grantParryReward(p, perfect, count, wakeAllEchoes) {
     state.cueTimer = 0;
     state.parries += count;
+    addSpirit(count);
     if (perfect) state.perfectParryCount += count;
     p.charges = p.maxCharges;
     if (wakeAllEchoes) {
@@ -1861,6 +1962,7 @@
     triggerHaptic(batch.boss ? [10, 22, 14] : (multi ? 9 : 6));
     var x = batch.x / batch.kills, y = batch.y / batch.kills;
     var tag = multi ? (batch.kills === 2 ? '双斩' : batch.kills + '连斩') + '  ' : '';
+    if (state.spirit === 5 && !multi) tag = '×2 ';
     spawnFloatingText(x + (x < 225 ? 1 : -1) * (multi ? 114 : 63), y - 25, tag + '+' + batch.points,
       multi || echo || state.combo >= 3 ? '#a3291d' : '#161a21', multi ? 1.2 : 1);
   }
@@ -1882,6 +1984,7 @@
       }
       state.enemies.splice(idx, 1);
       state.kills += 1;
+      addSpirit(1);
       if (fromEcho) state.echoKills += 1;
       state.finalStrike = { x: en.x, y: en.y, angle: hitAngle, boss: en.type === 'boss' };
       state.combo += 1;
@@ -1889,6 +1992,7 @@
       if (state.combo > state.maxCombo) state.maxCombo = state.combo;
       updateComboMilestones();
       var pts = Math.round(((en.type === 'boss' ? 1200 : (en.type === 'umbrella' || en.type === 'assassin' ? 220 : 120)) + state.combo * 30) * getDiffConfig().scoreMult);
+      if (state.spirit === 5) pts *= 2;
       state.score += pts;
 
       var batch = state.dashBatch;
@@ -2012,6 +2116,7 @@
     p.vy = -210;
     state.combo = 0;
     state.comboTimer = 0;
+    clearSpirit();
     resetComboMilestones();
 
     triggerHitstop(0.09);
@@ -3091,6 +3196,24 @@
     });
   }
 
+  // 余波劈碎侧翼箭矢，不冒充主动弹反。斩线上的箭仍优先弹回。
+  function cutWaveArrow(arrow, idx) {
+    state.projectiles.splice(idx, 1);
+    spawnParticles(arrow.x, arrow.y, 12, '#e49b1c', 100, 270, 2, 5, 240);
+    spawnFloatingText(arrow.x, arrow.y - 18, '剑气断箭', '#932313', 1);
+    triggerHitstop(0.036);
+    global.BladeAudio.playArrowCut();
+  }
+
+  function inLingeringWave(pr) {
+    for (var j = state.slashArcs.length - 1; j >= 0; j--) {
+      var s = state.slashArcs[j];
+      if (s.rank >= 3 && s.maxLife - s.life < WAVE_TIME &&
+          pointToSegmentDist(pr.x, pr.y, s.x1, s.y1, s.x2, s.y2) <= WAVE_RADIUS) return true;
+    }
+    return false;
+  }
+
   function updateProjectiles(dt) {
     var p = state.player;
     for (var i = state.projectiles.length - 1; i >= 0; i--) {
@@ -3106,6 +3229,10 @@
       if (!pr.deflected) {
         if (p.parryTimer > 0 && Math.hypot(pr.x - p.x, pr.y - p.y) <= 80) {
           deflectProjectile(pr, true, true);
+          continue;
+        }
+        if (inLingeringWave(pr)) {
+          cutWaveArrow(pr, i);
           continue;
         }
         if (Math.hypot(pr.x - p.x, pr.y - p.y) <= pr.r + p.r - 3) {
@@ -4116,6 +4243,13 @@
       var pulse = 0.55 + 0.45 * Math.sin(state.realTime * 18);
       ctx.save();
       if (tr.fired) ctx.globalAlpha = Math.min(1, tr.life / 0.4);
+      if (tr.rank) {
+        ctx.save();
+        ctx.globalAlpha *= ratio * 0.62;
+        drawTaperedBrushSlash(tr.x1, tr.y1, tr.x2, tr.y2, 4 + tr.rank * 1.7, '#a12414', 0.14);
+        drawTaperedBrushSlash(tr.x1, tr.y1, tr.x2, tr.y2, 3 + tr.rank * 1.25, '#ffcb54', 0.14);
+        ctx.restore();
+      }
       if (tr.triggered) {
         drawTaperedBrushSlash(tr.x1, tr.y1, tr.x2, tr.y2, 5.8, 'rgba(214, 152, 36, ' + (0.68 + pulse * 0.32).toFixed(2) + ')', 0.16);
         drawDryBrushFilaments(tr.x1, tr.y1, tr.x2, tr.y2, 4.4, 'rgba(212, 56, 40, 0.55)', 0.16);
@@ -4609,6 +4743,44 @@
     var drawEndX = blockPrev ? blockPrev.x : endPt.x;
     var drawEndY = blockPrev ? blockPrev.y : endPt.y;
 
+    // 预览与余波共用线段和半径，包括两个圆头。
+    if (state.spirit >= 3 && !(blockPrev && blockPrev.isRedClash)) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(Math.atan2(drawEndY - p.y, drawEndX - p.x));
+      var reach = Math.hypot(drawEndX - p.x, drawEndY - p.y);
+      ctx.beginPath();
+      ctx.arc(reach, 0, WAVE_RADIUS, -Math.PI / 2, Math.PI / 2);
+      ctx.arc(0, 0, WAVE_RADIUS, Math.PI / 2, 1.5 * Math.PI);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,188,57,0.13)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(155,77,11,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([10, 5]);
+      ctx.stroke();
+      ctx.restore();
+      // 金色双弧标出刀锋够不到、能被余波带走的侧翼目标。
+      ctx.save();
+      for (var i = 0; i < state.enemies.length; i++) {
+        var side = state.enemies[i];
+        if (side.shieldIntact || isRedLethalAttack(side)) continue;
+        var distance = pointToSegmentDist(side.x, side.y, p.x, p.y, drawEndX, drawEndY);
+        if (distance <= side.r + 26 || distance > WAVE_RADIUS) continue;
+        ctx.beginPath();
+        ctx.arc(side.x, side.y, side.r + 7, -0.9, 0.9);
+        ctx.moveTo(side.x - Math.cos(0.9) * (side.r + 7), side.y + Math.sin(0.9) * (side.r + 7));
+        ctx.arc(side.x, side.y, side.r + 7, Math.PI - 0.9, Math.PI + 0.9);
+        ctx.strokeStyle = '#a1410e';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffdb74';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 凝神慢镜精力底槽 + 动态金弧（耗尽时红圈警示实速！）
     ctx.strokeStyle = p.focus <= 0.01 ? 'rgba(212, 56, 40, 0.58)' : 'rgba(22, 26, 33, 0.2)';
     ctx.lineWidth = 3.2;
@@ -4831,6 +5003,43 @@
     }
   }
 
+  // 剑气从墨锋向两侧展开，飞白退散时仍能看清敌人的出招。
+  function drawSpiritWave(s) {
+    var age = s.maxLife - s.life;
+    var t = clamp(age / WAVE_TIME, 0, 1);
+    var radius = WAVE_RADIUS * (1 - Math.pow(1 - t, 2));
+    var length = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+    var peak = s.rank === 5;
+    ctx.save();
+    ctx.translate(s.x1, s.y1);
+    ctx.rotate(Math.atan2(s.y2 - s.y1, s.x2 - s.x1));
+    ctx.globalAlpha *= clamp(s.life / (s.maxLife - WAVE_TIME), 0, 1);
+    for (var i = 0; i < 2; i++) {
+      ctx.scale(1, -1);
+      var edge = 10 + radius * 0.85;
+      var end = length + radius * 0.78;
+      // 两层错锋的弧形朱砂浪，金线勾出最外沿。
+      ctx.beginPath();
+      ctx.moveTo(-radius * 0.72, 2);
+      ctx.bezierCurveTo(0, edge * 1.2, length * 0.91, edge * 1.37, end, 0);
+      ctx.bezierCurveTo(length * 0.93, edge * 0.8, length * 0.18, edge, -radius * 0.72, 2);
+      ctx.fillStyle = peak ? 'rgba(255,175,34,0.45)' : 'rgba(186,39,16,0.24)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-radius * 0.72, 2);
+      ctx.bezierCurveTo(0, edge * 1.2, length * 0.91, edge * 1.37, end, 0);
+      ctx.lineWidth = peak ? 4.5 : 3.2;
+      ctx.strokeStyle = peak ? '#b34914' : '#ae3017';
+      ctx.stroke();
+      ctx.strokeStyle = peak ? '#fff6a9' : '#ffcd61';
+      ctx.lineWidth = peak ? 2.9 : 1.8;
+      ctx.stroke();
+      drawTaperedBrushSlash(0, edge * 0.39, end, 4, peak ? 7 : 4, '#ffdf88', 1 + t * 1.5);
+      if (peak) drawDryBrushFilaments(0, edge * 0.65, end, 2, 8, '#a83715', 1.9);
+    }
+    ctx.restore();
+  }
+
   function drawSlashArcs() {
     var tier = state.comboTier || 0;
     var crowdDim = state.enemies.length >= 5 ? 0.82 : 1.0;
@@ -4842,6 +5051,15 @@
       var boostW = (!s.isEcho && tier >= 10) ? 1.18 : 1.0;
       var baseW = s.width * boostW * (0.28 + 0.72 * ratio);
       var bow = s.isEcho ? -0.22 : 0.24;
+      if (s.rank) {
+        if (s.rank >= 3) drawSpiritWave(s);
+        baseW *= 1 + s.rank * 0.21;
+        ctx.save();
+        ctx.globalAlpha *= ratio;
+        drawTaperedBrushSlash(s.x1, s.y1, s.x2, s.y2, baseW * 1.38, '#a82718', bow);
+        drawTaperedBrushSlash(s.x1, s.y1, s.x2, s.y2, baseW * 1.13, s.rank === 5 ? '#fff092' : '#ffbd47', bow);
+        ctx.restore();
+      }
       // 外层渐收焦墨/赤金主锋（10+ 连斩墨锋更厚重，50+ 连斩泛金边！）
       var outerCol = s.isEcho
         ? 'rgba(214, 152, 36, ' + (ratio * 0.84).toFixed(2) + ')'
@@ -4930,13 +5148,23 @@
       ctx.ellipse(0, 16, 15, 3.2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    // 高连斩（>=3 连）周身升腾朱金剑意流气
-    if (state.combo >= 3 && !isInvert) {
-      ctx.strokeStyle = 'rgba(214, 152, 36, 0.52)';
-      ctx.lineWidth = 1.6;
+    // 环随剑意消退，弹反警示和瞄准时让出轮廓。
+    if (state.spirit >= 3 && !isInvert && !p.canCounter && pose === 'idle') {
+      var spin = state.realTime * 4;
+      var sweep = Math.PI * 1.45 * state.spiritTime / SPIRIT_WINDOW;
+      ctx.strokeStyle = '#b84916';
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 26 + Math.sin(state.realTime * 14) * 2.5, state.realTime * 4, state.realTime * 4 + Math.PI * 1.1);
+      ctx.arc(0, 0, 26, spin, spin + sweep);
       ctx.stroke();
+      ctx.strokeStyle = '#ffdb76';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      if (state.spirit === 5) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 30, spin + Math.PI, spin + Math.PI + sweep * 0.68);
+        ctx.stroke();
+      }
     }
     if (p.invulnTimer > 0 && Math.floor(state.realTime * 18) % 2 === 0 && !p.dashAnim) {
       ctx.globalAlpha = 0.52;
@@ -5921,42 +6149,43 @@
     state.keys = {};
   }
 
-  var bgSuspended = false;
-  function cancelScheduledFrame() {
-    if (frameHandle) {
-      global.cancelAnimationFrame(frameHandle);
-      frameHandle = 0;
-    }
-  }
-  function suspendLoopForBackground() {
-    bgSuspended = true;
-    resetInput();
-    cancelScheduledFrame();
-    if (state.mode === 'playing') openPause();
-  }
-  function resumeLoopFromForeground() {
-    if (document.hidden) return;
-    bgSuspended = false;
-    lastTime = performance.now();
-    accum = 0;
-    if (state.mode !== 'paused') scheduleFrame();
+  var inactive = false;
+
+  function stopFrame() {
+    if (frameHandle) global.cancelAnimationFrame(frameHandle);
+    frameHandle = 0;
+    global.BladeAudio.setPaused(true);
   }
 
-  global.addEventListener('blur', suspendLoopForBackground);
-  global.addEventListener('pagehide', suspendLoopForBackground);
-  global.addEventListener('focus', resumeLoopFromForeground);
-  global.addEventListener('pageshow', resumeLoopFromForeground);
+  function leavePage() {
+    inactive = true;
+    resetInput();
+    disarmResetSave();
+    if (state.mode === 'playing') openPause();
+    else stopFrame();
+  }
+
+  function enterPage() {
+    if (document.hidden || !inactive) return;
+    inactive = false;
+    lastTime = performance.now();
+    accum = 0;
+    scheduleFrame();
+  }
+
+  global.addEventListener('blur', leavePage);
+  global.addEventListener('pagehide', leavePage);
+  global.addEventListener('focus', enterPage);
+  global.addEventListener('pageshow', enterPage);
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-      suspendLoopForBackground();
-    } else {
-      resumeLoopFromForeground();
-    }
+    if (document.hidden) leavePage();
+    else enterPage();
   });
 
   function openPause() {
     if (state.mode === 'playing') {
       state.mode = 'paused';
+      stopFrame();
       resetInput();
       disarmResetSave();
       if (ui.pauseSeal) ui.pauseSeal.textContent = '歇';
@@ -6127,11 +6356,11 @@
 
   function returnToTitle() {
     clearTransientState();
+    state.mode = 'title';
     lastTime = performance.now();
     scheduleFrame();
     global.BladeAudio.setBossMode(false);
     global.BladeAudio.setRainIntensity(0.25);
-    state.mode = 'title';
     state.runType = 'story';
     state.chapterIndex = 0;
     state.sunriseProgress = 0;
@@ -6296,23 +6525,25 @@
 
   function loop(now) {
     frameHandle = 0;
-    if (bgSuspended || document.hidden || state.mode === 'paused') return;
     var rawDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    accum += rawDt;
-    while (accum >= FIXED_DT) {
-      stepSimulation(FIXED_DT);
-      accum -= FIXED_DT;
+    if (state.mode === 'paused') return;
+    if (!document.hidden) {
+      accum += rawDt;
+      while (accum >= FIXED_DT) {
+        stepSimulation(FIXED_DT);
+        accum -= FIXED_DT;
+      }
+      render();
     }
-    render();
     scheduleFrame();
   }
 
   var frameHandle = 0;
   function scheduleFrame() {
-    if (!frameHandle && !bgSuspended && !document.hidden) {
-      frameHandle = global.requestAnimationFrame(loop);
-    }
+    if (inactive || state.mode === 'paused') return;
+    if (global.BladeAudio.paused) global.BladeAudio.setPaused(false);
+    if (!frameHandle) frameHandle = global.requestAnimationFrame(loop);
   }
 
   if (global.ResizeObserver) {

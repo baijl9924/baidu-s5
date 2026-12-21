@@ -9,7 +9,7 @@
       seal: '壹',
       name: '第一折 · 寒竹初试',
       shortName: '第一折',
-      hint: '向上划一刀双杀，命中续滞空回慢镜；红光突刺勿硬撞。',
+      hint: '上划双斩，1.8 秒内再斩或弹反，三阶出剑气！',
       story: '夜雨初歇，山门古印失窃。信使提刃踏入幽篁竹径。',
       palette: { top: '#efe7d6', mid: '#e7dcc5', bottom: '#d6c8ad', mist: 'rgba(60,72,82,0.10)', rain: 0.18 },
       platforms: [
@@ -26,6 +26,7 @@
         [
           { type: 'footman', x: 310, y: 452 },
           { type: 'footman', x: 118, y: 632 },
+          { type: 'footman', x: 173, y: 632 },
           { type: 'footman', x: 342, y: 632 }
         ]
       ]
@@ -35,7 +36,7 @@
       seal: '贰',
       name: '第二折 · 飞矢惊鸿',
       shortName: '第二折',
-      hint: '来箭靠近时轻点弹回，也能迎着箭划斩。',
+      hint: '轻点或迎斩弹回飞箭，三阶剑气还能劈断侧箭。',
       story: '林间机弩响动，竹梢悬着淬墨劲箭。',
       palette: { top: '#f1e5cd', mid: '#e6d4b5', bottom: '#d4bd98', mist: 'rgba(130,90,45,0.10)', rain: 0.25 },
       platforms: [

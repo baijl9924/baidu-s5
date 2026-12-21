@@ -124,13 +124,13 @@ html, body {
    局内 HUD（与宣纸卷轴、松烟黑漆一脉相承，严格避让安全区）
    ========================================================================== */
 
-/* 顶部次安全区 HUD：移动端右侧预留 98px 避开百度端右上胶囊 */
+/* 移动端右侧留出百度胶囊。 */
 #hud-bar {
   position: absolute;
   top: max(var(--safe-top), 14px);
-  left: max(var(--safe-left), 17px);
-  right: max(var(--safe-right), 17px);
-  padding-right: 98px;
+  left: max(var(--safe-left), 12px);
+  right: max(var(--safe-right), 12px);
+  padding-right: 106px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -326,6 +326,82 @@ html, body {
 .icon-btn.muted {
   color: var(--ink-soft);
   border-style: dashed;
+}
+
+/* 剑意印，五枚菱点计数，外圈随战斗时钟退墨。 */
+#spirit-seal {
+  position: relative;
+  display: flex;
+  flex: 0 0 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 1px;
+  font: 700 10px/1 var(--font-seal);
+  color: var(--ink-mid);
+  background: radial-gradient(circle, #fbf3de 56%, #ad9673 58%, transparent 61%);
+}
+#spirit-seal svg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+#spirit-seal strong {
+  font: 900 13px/1.1 var(--font-seal);
+}
+.spirit-marks {
+  display: flex;
+  gap: 2px;
+  margin-top: 1px;
+}
+.spirit-marks i {
+  width: 3px;
+  height: 3px;
+  transform: rotate(45deg);
+  background: currentColor;
+  opacity: 0.22;
+}
+.spirit-marks i.lit { opacity: 1; }
+#spirit-seal[data-rank="1"] {
+  color: #fff1cf;
+  background: radial-gradient(circle, #47352b, #241b16 55%, #b88938 58%, transparent 61%);
+}
+#spirit-seal[data-rank="3"] {
+  color: #fff3ce;
+  background: radial-gradient(circle, #c33922, #941b10 55%, #ffcf6e 58%, transparent 61%);
+}
+#spirit-seal[data-rank="5"] {
+  color: #71170c;
+  background: radial-gradient(circle at 50% 42%, #fff1ab, #eab34a 64%, #9d2a14 67%);
+  border-radius: 50%;
+  box-shadow: 0 0 10px #db8827;
+}
+#spirit-arc { stroke: #ac2b19; }
+#spirit-seal[data-rank="3"] #spirit-arc { stroke: #be7715; }
+#spirit-seal.urgent #spirit-arc { stroke: #f13d22; stroke-width: 4; }
+
+@media (max-width: 459px) {
+  #hud-bar { gap: 4px; }
+  .chronos-track { width: 31px; }
+  .hud-center { padding-left: 4px; padding-right: 4px; }
+  #hud-bar .hud-actions { gap: 4px; }
+  #hud-bar .icon-btn { min-width: 38px; min-height: 38px; padding: 0; }
+  .score-readout { font-size: 15px; }
+}
+@media (max-width: 369px) {
+  #hud-bar { left: max(var(--safe-left), 6px); gap: 2px; }
+  #spirit-seal { flex-basis: 42px; height: 42px; }
+  #hud-bar .hud-center { padding-left: 1px; padding-right: 1px; }
+  #hud-bar .score-readout { font-size: 12px; }
+  #hud-bar .chronos-track { width: 18px; }
 }
 
 /* Boss 血条 */
