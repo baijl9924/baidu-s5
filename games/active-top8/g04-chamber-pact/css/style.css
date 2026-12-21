@@ -716,6 +716,46 @@ button:focus-visible {
   background: rgba(240, 100, 73, 0.25);
   border: 1px solid #f06449;
   color: #ffc2b5;
+  white-space: nowrap;
+}
+
+.wager-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  cursor: pointer;
+  background: linear-gradient(180deg, rgba(66, 20, 24, 0.92) 0%, rgba(36, 10, 14, 0.95) 100%);
+  border: 1px solid rgba(232, 168, 72, 0.72);
+  color: #fae0a2;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 224, 152, 0.22);
+  transition: transform 0.12s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, opacity 0.16s ease;
+}
+
+.wager-btn:active,
+.wager-btn.is-pressed {
+  transform: scale(0.95);
+}
+
+.wager-btn.is-active {
+  background: linear-gradient(180deg, rgba(164, 24, 34, 0.96) 0%, rgba(92, 12, 20, 0.98) 100%);
+  border-color: #ffd87a;
+  color: #fff3cc;
+  box-shadow: 0 0 14px rgba(232, 61, 70, 0.65), 0 0 6px rgba(255, 212, 115, 0.45), inset 0 1px 0 rgba(255, 240, 198, 0.35);
+}
+
+.wager-btn.is-locked {
+  opacity: 0.46;
+  border-color: rgba(166, 152, 128, 0.34);
+  color: #9e9381;
+  background: rgba(20, 21, 26, 0.84);
+  box-shadow: none;
 }
 
 .turn-pill {
@@ -1996,6 +2036,12 @@ button:focus-visible {
 
   .item-slot {
     height: 44px;
+  }
+
+  .wager-btn {
+    min-height: 28px;
+    padding: 0 7px;
+    font-size: 10.5px;
   }
 
   .item-slot svg {

@@ -618,6 +618,53 @@
     noiseBurst(0.07, 'bandpass', 2600, 1100, 3.0, 0.14, 0.05);
   }
 
+  function playItemScramble() {
+    /* Fast brass ratchet ticks + spring rewind whirr */
+    for (var i = 0; i < 7; i++) {
+      var j = jitter(0.04);
+      var dt = i * 0.036;
+      var f = (1120 + i * 165) * j;
+      tone(f, f * 0.72, 0.026, 'triangle', 0.14, dt, { type: 'bandpass', freq: 2400, q: 2.6 });
+      noiseBurst(0.015, 'highpass', 3200 * j, 1800 * j, 2.0, 0.07, dt);
+    }
+    tone(380, 620, 0.22, 'sine', 0.13, 0.22, { type: 'lowpass', freq: 1400, q: 1.0 });
+  }
+
+  function playItemSiphon() {
+    /* Pneumatic brass grapple snap + iron claw latch + reel-back whirr */
+    var j = jitter(0.03);
+    noiseBurst(0.055, 'bandpass', 2800 * j, 1200 * j, 2.2, 0.2, 0);
+    tone(680 * j, 1520 * j, 0.09, 'sawtooth', 0.12, 0, { type: 'bandpass', freq: 1800, q: 1.8 });
+    /* Claw clamp */
+    tone(1480 * j, 760 * j, 0.06, 'triangle', 0.2, 0.11);
+    noiseBurst(0.045, 'highpass', 2600 * j, 1600 * j, 2.4, 0.16, 0.11);
+    /* Winch yank back */
+    tone(920 * j, 480 * j, 0.18, 'triangle', 0.15, 0.17, { type: 'bandpass', freq: 1500, q: 1.6 });
+  }
+
+  function playWagerSeal() {
+    /* Heavy wax-stamp thud + bright gold coin ring + dark D5 tension swell */
+    var j = jitter(0.03);
+    tone(132 * j, 48, 0.19, 'sine', 0.3, 0);
+    noiseBurst(0.045, 'lowpass', 720, 220, 1.0, 0.18, 0);
+    tone(2240 * j, 2190 * j, 0.24, 'sine', 0.14, 0.05);
+    tone(3360 * j, 3290 * j, 0.18, 'triangle', 0.09, 0.055);
+    playBrassSwell(293.66, 0.36, 0.13, 0.06);
+  }
+
+  function playWagerOutcome(won) {
+    if (won) {
+      playCashboxLatch(0);
+      tone(587.33, 587.33, 0.28, 'triangle', 0.16, 0.06, { type: 'lowpass', freq: 1800, q: 0.8 });
+      tone(880.0, 880.0, 0.36, 'sine', 0.15, 0.13);
+      tone(1174.66, 1174.66, 0.42, 'sine', 0.12, 0.2);
+    } else {
+      tone(220.0, 155.56, 0.26, 'sawtooth', 0.15, 0, { type: 'lowpass', freq: 900, freqEnd: 280, q: 1.4 });
+      tone(146.83, 103.83, 0.34, 'sine', 0.22, 0.12);
+      noiseBurst(0.09, 'bandpass', 1100, 420, 1.8, 0.14, 0.06);
+    }
+  }
+
   function playDeadwireSnap() {
     /* 3 crisp high-voltage relay arc noise bursts (BP 3400->900Hz) + capacitor whine (1650->110Hz) + 50Hz hum drop */
     noiseBurst(0.065, 'bandpass', 3400, 950, 2.6, 0.34, 0);
@@ -725,6 +772,8 @@
   if (typeof global !== 'undefined' && global.addEventListener) {
     global.addEventListener('pagehide', suspendForBackground);
     global.addEventListener('pageshow', handleVisibilityChange);
+    global.addEventListener('blur', suspendForBackground);
+    global.addEventListener('focus', handleVisibilityChange);
   }
 
   global.ChamberAudio = {
@@ -750,6 +799,10 @@
     playItemEject: playItemEject,
     playItemSerum: playItemSerum,
     playItemInvert: playItemInvert,
+    playItemScramble: playItemScramble,
+    playItemSiphon: playItemSiphon,
+    playWagerSeal: playWagerSeal,
+    playWagerOutcome: playWagerOutcome,
     playDeadwireSnap: playDeadwireSnap,
     playActClear: playActClear,
     playCashoutEnding: playCashoutEnding,

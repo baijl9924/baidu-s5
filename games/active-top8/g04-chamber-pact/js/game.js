@@ -55,6 +55,7 @@
     el.playerHp = q('player-hp');
     el.playerStatusTag = q('player-status-tag');
     el.sawBadge = q('saw-badge');
+    el.btnWager = q('btn-wager');
     el.turnPill = q('turn-pill');
     el.itemDescBar = q('item-desc-bar');
     el.playerItems = q('player-items');
@@ -183,8 +184,11 @@
 
     playerKnownShell: null, /* null | 'live' | 'blank' */
     dealerKnownShell: null, /* null | 'live' | 'blank' */
+    playerPeekedPublic: false, /* true after player publicly plays prism on current breech */
+    dealerTell: null, /* null | 'live_tell' | 'blank_tell' — honest micro-tell ONLY after dealer uses prism */
 
     sawedOff: false,
+    wagerActive: false, /* Black-Pact blind double-down wager for player's next unknown shot */
     playerChained: false,
     dealerChained: false,
     playerChainImmune: false,
@@ -203,7 +207,9 @@
       actsCleared: 0,
       selfBlanks: 0,
       itemsUsed: 0,
-      shotsFired: 0
+      shotsFired: 0,
+      wagersWon: 0,
+      wagersLost: 0
     },
     act1FirstTurnTipShown: false,
 
@@ -979,7 +985,107 @@
     if ((id === 'eject' || id === 'invert' || id === 'prism') && state.chamber.length === 0) {
       return { ok: false, reason: '弹仓为空' };
     }
+    if (id === 'scramble' && state.chamber.length < 2) {
+      return { ok: false, reason: '剩余不足 2 发，无需重洗' };
+    }
+    if (id === 'siphon' && state.dealerItems.length === 0) {
+      return { ok: false, reason: '庄家托盘为空，无道具可夺' };
+    }
     return { ok: true, reason: '' };
+  }
+
+  function isBlindWagerEligible() {
+    if (state.screen !== 'playing' || state.phase !== 'player_turn' || state.turn !== 'player') {
+      return { ok: false, reason: '当前非你的行动回合' };
+    }
+    if (state.playerKnownShell !== null) {
+      return { ok: false, reason: '已看穿膛内明牌，不可押注黑契' };
+    }
+    if (state.chamber.length < 2) {
+      return { ok: false, reason: '弹仓仅剩 1 发，不可押注黑契' };
+    }
+    if (state.beliefLive <= 0 || state.beliefBlank <= 0) {
+      return { ok: false, reason: '余弹实空已定，不可押注黑契' };
+    }
+    return { ok: true, reason: '' };
+  }
+
+  function togglePlayerWager() {
+    if (state.screen !== 'playing' || state.phase !== 'player_turn' || state.turn !== 'player') {
+      return;
+    }
+    Audio.unlock();
+    el.act1Tip.className = 'act1-tip hidden';
+    if (state.wagerActive) {
+      state.wagerActive = false;
+      Audio.playUiClick();
+      el.itemDescBar.textContent = '已撤回黑契加码 · 可重新规划战术';
+      showToast('已撤回本发「黑契加码」', '', 1200);
+      syncHud();
+      return;
+    }
+    var check = isBlindWagerEligible();
+    if (!check.ok) {
+      Audio.playUiClick();
+      showToast(check.reason, '', 1550);
+      return;
+    }
+    state.wagerActive = true;
+    Audio.playWagerSeal();
+    addTrauma(0.16);
+    var center = getGunCenter();
+    spawnSparks(center.x, center.y, 16, '#ffd670', 140);
+    spawnFloatText('黑契加码 ×2.5', center.x, center.y - 26, '#ffe08a', 19);
+    el.itemDescBar.textContent = '黑契落印！命中庄家/指己空弹：2.5倍筹码+白赚1件道具；失手反噬！';
+    showToast('黑契加码！暗膛胜出得 ×2.5 筹码并额外获 1 件道具！', 'gold', 1900);
+    if (state.speechTimer < 0.8) {
+      dealerSpeak(Data.pickLine('wagerSeal', getDealerActTier()), 2000);
+    }
+    syncHud();
+  }
+
+  function pickSiphonTargetIndex(oppItems, actor) {
+    if (!oppItems || oppItems.length === 0) {
+      return -1;
+    }
+    var canHeal = actor === 'player'
+      ? (!state.playerDeadwired && state.playerHp < state.maxHp)
+      : (!state.dealerDeadwired && state.dealerHp < state.maxHp);
+    var priority = canHeal
+      ? ['saw', 'prism', 'chain', 'invert', 'serum', 'eject', 'scramble', 'siphon']
+      : ['saw', 'prism', 'chain', 'invert', 'eject', 'scramble', 'siphon', 'serum'];
+    for (var p = 0; p < priority.length; p++) {
+      for (var i = 0; i < oppItems.length; i++) {
+        if (oppItems[i] === priority[p]) {
+          return i;
+        }
+      }
+    }
+    return 0;
+  }
+
+  function grantBonusItem(recipient) {
+    var cfg = getActConfig();
+    var pool = (cfg && cfg.itemPool && cfg.itemPool.length) ? cfg.itemPool : Data.ITEM_ORDER;
+    if (recipient === 'player') {
+      if (state.playerItems.length >= MAX_ITEMS) {
+        return null;
+      }
+      var picked = pickBalancedItem(pool, state.playerItems);
+      var newIdx = state.playerItems.length;
+      state.playerItems.push(picked);
+      state.newlyDealtPending = true;
+      state.newlyDealtMap = {};
+      state.newlyDealtMap[newIdx] = 0;
+      return picked;
+    } else {
+      if (state.dealerItems.length >= MAX_ITEMS) {
+        return null;
+      }
+      var dPicked = pickBalancedItem(pool, state.dealerItems);
+      state.dealerItems.push(dPicked);
+      return dPicked;
+    }
   }
 
   function renderPlayerItems() {
@@ -1082,15 +1188,17 @@
 
     var desktop = isDesktopPointer();
     var dmgText = state.dealerDeadwired ? '实弹 一击必杀' : (state.sawedOff ? '实弹 -2血重击' : '实弹 -1血');
+    var wagerDealerHint = state.wagerActive ? ' · 黑契赢2.5倍+道具' : ' · 交出回合';
+    var wagerSelfHint = state.wagerActive ? '空弹连动 · 黑契赢2.5倍+道具' : '空弹连动 · 保留回合';
     el.labelAimDealer.textContent = dealerArmed ? '确认 · 向庄家开火' : '瞄准庄家';
     el.subAimDealer.textContent = dealerArmed
       ? (desktop ? ('再点或 Space 扣扳机 (' + dmgText + ')') : ('再次点击扣动扳机 (' + dmgText + ')'))
-      : (dmgText + ' · 交出回合');
+      : (dmgText + wagerDealerHint);
 
     el.labelAimSelf.textContent = selfArmed ? '确认 · 向自己开火' : '瞄准自己';
     el.subAimSelf.textContent = selfArmed
       ? (desktop ? '再点或 Space 赌空弹连动' : '再次点击赌空弹连动')
-      : '空弹连动 · 保留回合';
+      : wagerSelfHint;
   }
 
   function renderStatusTag(node, isDeadwired, isChained) {
@@ -1108,6 +1216,25 @@
     renderStatusTag(el.playerStatusTag, state.playerDeadwired, state.playerChained);
 
     el.sawBadge.className = state.sawedOff ? 'saw-badge' : 'saw-badge hidden';
+
+    if (el.btnWager) {
+      var showWager = (state.screen === 'playing' && (state.phase === 'player_turn' || (state.phase === 'firing' && state.wagerActive)));
+      if (!showWager) {
+        el.btnWager.className = 'wager-btn hidden';
+        el.btnWager.disabled = true;
+      } else if (state.wagerActive) {
+        el.btnWager.className = 'wager-btn is-active';
+        el.btnWager.disabled = (state.phase !== 'player_turn');
+        el.btnWager.textContent = '黑契×2.5';
+        el.btnWager.setAttribute('aria-pressed', 'true');
+      } else {
+        var elig = isBlindWagerEligible();
+        el.btnWager.className = 'wager-btn' + (elig.ok ? '' : ' is-locked');
+        el.btnWager.disabled = false;
+        el.btnWager.textContent = '黑契加码';
+        el.btnWager.setAttribute('aria-pressed', 'false');
+      }
+    }
 
     if (state.phase === 'loading') {
       el.turnPill.textContent = '明牌装弹';
@@ -1318,7 +1445,7 @@
     state.chips = 0;
     state.selfBlankStreak = 0;
     snapChipsDisplay(0);
-    state.runStats = { actsCleared: 0, selfBlanks: 0, itemsUsed: 0, shotsFired: 0 };
+    state.runStats = { actsCleared: 0, selfBlanks: 0, itemsUsed: 0, shotsFired: 0, wagersWon: 0, wagersLost: 0 };
     state.act1FirstTurnTipShown = false;
 
     beginAct(1);
@@ -1343,7 +1470,7 @@
     state.chips = 1500;
     state.selfBlankStreak = 0;
     snapChipsDisplay(1500);
-    state.runStats = { actsCleared: 0, selfBlanks: 0, itemsUsed: 0, shotsFired: 0 };
+    state.runStats = { actsCleared: 0, selfBlanks: 0, itemsUsed: 0, shotsFired: 0, wagersWon: 0, wagersLost: 0 };
     state.act1FirstTurnTipShown = true;
 
     beginAct(1);
@@ -1405,7 +1532,10 @@
     state.history = [];
     state.playerKnownShell = null;
     state.dealerKnownShell = null;
+    state.playerPeekedPublic = false;
+    state.dealerTell = null;
     state.sawedOff = false;
+    state.wagerActive = false;
     state.playerChained = false;
     state.dealerChained = false;
     state.playerChainImmune = false;
@@ -1459,7 +1589,10 @@
     state.history = [];
     state.playerKnownShell = null;
     state.dealerKnownShell = null;
+    state.playerPeekedPublic = false;
+    state.dealerTell = null;
     state.sawedOff = false;
+    state.wagerActive = false;
     state.playerChained = false;
     state.dealerChained = false;
     state.playerChainImmune = false;
@@ -1548,6 +1681,9 @@
     }
     state.playerKnownShell = null;
     state.dealerKnownShell = null;
+    state.playerPeekedPublic = false;
+    state.dealerTell = null;
+    state.wagerActive = false;
     state.currentShellFlips = 0;
     state.history = [];
     state.loadIndex += 1;
@@ -1677,8 +1813,9 @@
 
     if (actor === 'player') {
       state.phase = 'player_turn';
+      state.wagerActive = false;
       vis.eyeMode = 'idle';
-      el.itemDescBar.textContent = '点按道具改命，或选目标后再次点击开火';
+      el.itemDescBar.textContent = '点按道具改命、按 E 押「黑契加码」，或选目标开火';
       if (!state.endlessMode && state.act === 1 && !state.act1FirstTurnTipShown) {
         state.act1FirstTurnTipShown = true;
         el.act1Tip.className = 'act1-tip';
@@ -1800,18 +1937,26 @@
       var peekShell = state.chamber[0];
       if (isPlayer) {
         state.playerKnownShell = peekShell;
+        state.playerPeekedPublic = true;
+        var wagerRevoked = false;
+        if (state.wagerActive) {
+          state.wagerActive = false;
+          wagerRevoked = true;
+        }
         vis.itemFx = { type: 'prism', actor: 'player', timer: 0, duration: 1.05, shell: peekShell };
         showToast(
-          peekShell === 'live' ? '透视棱镜：当前膛内为【猩红实弹】！' : '透视棱镜：当前膛内为【冰蓝空弹】！',
+          (peekShell === 'live' ? '透视棱镜：当前膛内为【猩红实弹】！' : '透视棱镜：当前膛内为【冰蓝空弹】！') +
+            (wagerRevoked ? '（明牌已破，黑契加码自动撤回）' : ''),
           peekShell === 'live' ? 'danger' : 'ice',
-          1900
+          2000
         );
       } else {
         state.dealerKnownShell = peekShell;
-        vis.eyeMode = 'prism';
+        state.dealerTell = peekShell === 'live' ? 'live_tell' : 'blank_tell';
+        vis.eyeMode = peekShell === 'live' ? 'tell_live' : 'tell_blank';
         vis.itemFx = { type: 'prism', actor: 'dealer', timer: 0, duration: 0.95, shell: null };
-        dealerSpeak(Data.pickLine('prism', tier), 1900);
-        showToast('庄家掀开了透视棱镜……', 'gold', 1350);
+        dealerSpeak(Data.pickLine(peekShell === 'live' ? 'prismLive' : 'prismBlank', tier), 2100);
+        showToast('庄家掀开了透视棱镜……注意它面具双灯的微光变化', 'gold', 1550);
       }
       syncHud();
       return;
@@ -1892,6 +2037,11 @@
       state.history.push({ type: ejected, inverted: wasInverted });
       state.playerKnownShell = null;
       state.dealerKnownShell = null;
+      state.playerPeekedPublic = false;
+      state.dealerTell = null;
+      if (state.wagerActive && (state.chamber.length < 2 || state.beliefLive <= 0 || state.beliefBlank <= 0)) {
+        state.wagerActive = false;
+      }
 
       spawnEjectedCasing(center.x, center.y, ejected, false);
       vis.itemFx = { type: 'eject', actor: actor, timer: 0, duration: 0.7, shell: ejected };
@@ -1969,12 +2119,77 @@
       } else {
         if (state.dealerKnownShell !== null) {
           state.dealerKnownShell = flipped;
+          state.dealerTell = flipped === 'live' ? 'live_tell' : 'blank_tell';
+          vis.eyeMode = flipped === 'live' ? 'tell_live' : 'tell_blank';
         }
         dealerSpeak(Data.pickLine('invert', tier), 1900);
         showToast('庄家转动了逆转魔方，反转当前子弹！', 'gold', 1550);
       }
       spawnSparks(center.x, center.y, 18, '#c982ff', 155);
       vis.itemFx = { type: 'invert', actor: actor, timer: 0, duration: 0.8 };
+      syncHud();
+      return;
+    }
+
+    if (id === 'scramble') {
+      Audio.playItemScramble();
+      vis.cylinderSpinVel = 28;
+      addTrauma(0.18);
+      state.armedTarget = null;
+      vis.gunTargetAngle = 0;
+      Audio.stopHeartbeatLoop();
+      shuffleArray(state.chamber);
+      state.currentShellFlips = 0;
+      state.playerKnownShell = null;
+      state.dealerKnownShell = null;
+      state.playerPeekedPublic = false;
+      state.dealerTell = null;
+      spawnSparks(center.x, center.y, 20, '#f2a949', 165);
+      vis.itemFx = { type: 'scramble', actor: actor, timer: 0, duration: 0.85 };
+      if (isPlayer) {
+        state.chips += 80;
+        el.itemDescBar.textContent = '暗膛已彻底重洗！可趁势押「黑契加码」盲赌！';
+        spawnFloatText('+80 筹码 · 重洗', center.x, center.y - 24, '#ffd978', 18);
+        showToast('乱序拨轮：剩余弹仓已重洗，抹除双方明牌 (+80筹码)！', 'gold', 1850);
+      } else {
+        vis.eyeMode = 'think';
+        dealerSpeak(Data.pickLine('scramble', tier), 2000);
+        showToast('庄家拨动乱序棘轮，剩余弹仓已彻底重洗！', 'danger', 1650);
+      }
+      syncHud();
+      return;
+    }
+
+    if (id === 'siphon') {
+      Audio.playItemSiphon();
+      addTrauma(0.22);
+      var oppArr = isPlayer ? state.dealerItems : state.playerItems;
+      var myArr = isPlayer ? state.playerItems : state.dealerItems;
+      var stealIdx = pickSiphonTargetIndex(oppArr, actor);
+      if (stealIdx !== -1 && myArr.length < MAX_ITEMS) {
+        var stolenId = oppArr.splice(stealIdx, 1)[0];
+        var stolenDef = Data.ITEMS[stolenId];
+        var newSlotIdx = myArr.length;
+        myArr.push(stolenId);
+        if (isPlayer) {
+          state.newlyDealtPending = true;
+          state.newlyDealtMap = {};
+          state.newlyDealtMap[newSlotIdx] = 0;
+          var dStolenAnchor = getFighterAnchor('dealer');
+          spawnSparks(dStolenAnchor.x, dStolenAnchor.y, 18, '#ff9c78', 165, 'fg');
+          spawnFloatText('夺得 ' + stolenDef.shortName + '！', center.x, center.y - 22, '#ffae8c', 20);
+          el.itemDescBar.textContent = '已从庄家托盘夺得【' + stolenDef.name + '】！';
+          showToast('黄铜窃械钩：成功夺取庄家的【' + stolenDef.name + '】！', 'gold', 1850);
+        } else {
+          var pStolenAnchor = getFighterAnchor('player');
+          spawnSparks(pStolenAnchor.x, pStolenAnchor.y, 18, '#ff6870', 165, 'fg');
+          spawnFloatText('被窃 ' + stolenDef.shortName, center.x, center.y - 22, '#ff7d84', 20);
+          vis.eyeMode = 'menace';
+          dealerSpeak(Data.pickLine('siphon', tier), 2000);
+          showToast('庄家甩出窃械钩，夺走了你的【' + stolenDef.name + '】！', 'danger', 1750);
+        }
+        vis.itemFx = { type: 'siphon', actor: actor, timer: 0, duration: 0.85, stolenId: stolenId };
+      }
       syncHud();
       return;
     }
@@ -2023,10 +2238,14 @@
     state.history.push({ type: shell, inverted: wasInverted });
     state.playerKnownShell = null;
     state.dealerKnownShell = null;
+    state.playerPeekedPublic = false;
+    state.dealerTell = null;
     state.dealerAimTarget = null;
 
     var usedSaw = state.sawedOff;
     state.sawedOff = false;
+    var usedWager = (shooter === 'player' && state.wagerActive);
+    state.wagerActive = false;
     vis.hammerWindupActive = false;
     vis.hammerWindupTime = 0;
     vis.hammerPull = 0;
@@ -2077,20 +2296,58 @@
         vis.dealerFlinch = 1;
         vis.eyeMode = 'hurt';
         if (shooter === 'player') {
-          state.chips += usedSaw ? 350 : 180;
-          if ((state.dealerHp > 0 || allowFinalLethalSpeak) && !deadwireJustTriggered) {
-            dealerSpeak(Data.pickLine('playerHitDealer', tier), allowFinalLethalSpeak ? 1500 : 1900);
+          var baseHitChips = usedSaw ? 350 : 180;
+          if (usedWager) {
+            state.runStats.wagersWon += 1;
+            var wagerGain = Math.round(baseHitChips * 2.5);
+            state.chips += wagerGain;
+            var bonusItem = grantBonusItem('player');
+            if (!bonusItem) {
+              state.chips += 200;
+            }
+            schedule(function () { Audio.playWagerOutcome(true); }, 120);
+            spawnSparks(center.x, center.y, 24, '#ffd978', 190, 'fg');
+            spawnFloatText(bonusItem ? ('黑契大胜 +' + wagerGain + ' +道具') : ('黑契大胜 +' + (wagerGain + 200)), center.x, center.y - 34, '#ffe184', 19);
+            showToast(
+              bonusItem
+                ? ('黑契加码大胜！+' + wagerGain + ' 筹码，额外夺得【' + Data.ITEMS[bonusItem].name + '】！')
+                : ('黑契加码大胜！+' + (wagerGain + 200) + ' 筹码（满槽折现 +200）！'),
+              'gold',
+              2200
+            );
+            if ((state.dealerHp > 0 || allowFinalLethalSpeak) && !deadwireJustTriggered) {
+              dealerSpeak(Data.pickLine('wagerWin', tier), 2100);
+            }
+          } else {
+            state.chips += baseHitChips;
+            if ((state.dealerHp > 0 || allowFinalLethalSpeak) && !deadwireJustTriggered) {
+              dealerSpeak(Data.pickLine('playerHitDealer', tier), allowFinalLethalSpeak ? 1500 : 1900);
+            }
           }
         } else if ((state.dealerHp > 0 || allowFinalLethalSpeak) && !deadwireJustTriggered) {
           dealerSpeak(Data.pickLine('dealerSelfLive', tier), allowFinalLethalSpeak ? 1500 : 1900);
         }
       } else {
         vis.playerHitPulse = 1;
+        if (usedWager) {
+          state.runStats.wagersLost += 1;
+          state.chips = Math.max(0, state.chips - 120);
+          var dGiftLive = grantBonusItem('dealer');
+          schedule(function () { Audio.playWagerOutcome(false); }, 140);
+          spawnFloatText(dGiftLive ? '黑契反噬 · 庄家+道具' : '黑契反噬 -120', center.x, center.y - 34, '#ff6870', 18);
+          showToast(
+            dGiftLive
+              ? ('黑契加码反噬！-120 筹码，庄家白赚【' + Data.ITEMS[dGiftLive].name + '】！')
+              : '黑契加码反噬！-120 筹码！',
+            'danger',
+            2200
+          );
+        }
         if ((state.playerHp > 0 || allowFinalLethalSpeak) && !deadwireJustTriggered) {
           if (shooter === 'dealer') {
             dealerSpeak(Data.pickLine('dealerHitPlayer', tier), allowFinalLethalSpeak ? 1500 : 1900);
           } else {
-            dealerSpeak(Data.pickLine('playerSelfLive', tier), allowFinalLethalSpeak ? 1500 : 2000);
+            dealerSpeak(Data.pickLine(usedWager ? 'wagerLose' : 'playerSelfLive', tier), allowFinalLethalSpeak ? 1500 : 2000);
           }
         }
       }
@@ -2134,10 +2391,31 @@
         vis.goldHalo = 1.0;
         if (shooter === 'player') {
           state.runStats.selfBlanks += 1;
-          state.chips += 150;
-          spawnFloatText('孤注连动！', center.x, center.y - 24, '#ffd978', 22);
-          showToast('空弹！孤注连动 · 保留你的行动权 (+150筹码)', 'gold', 1750);
-          dealerSpeak(Data.pickLine('playerSelfBlank', tier), 1950);
+          if (usedWager) {
+            state.runStats.wagersWon += 1;
+            var selfWagerChips = 375;
+            state.chips += selfWagerChips;
+            var selfBonusItem = grantBonusItem('player');
+            if (!selfBonusItem) {
+              state.chips += 200;
+            }
+            schedule(function () { Audio.playWagerOutcome(true); }, 100);
+            spawnSparks(center.x, center.y, 24, '#ffd978', 190, 'fg');
+            spawnFloatText(selfBonusItem ? '黑契连动！+道具' : '黑契连动！+575', center.x, center.y - 28, '#ffe184', 21);
+            showToast(
+              selfBonusItem
+                ? ('空弹黑契大胜！保留回合 +375 筹码，夺得【' + Data.ITEMS[selfBonusItem].name + '】！')
+                : '空弹黑契大胜！保留回合 +575 筹码（满槽折现）！',
+              'gold',
+              2200
+            );
+            dealerSpeak(Data.pickLine('wagerWin', tier), 2050);
+          } else {
+            state.chips += 150;
+            spawnFloatText('孤注连动！', center.x, center.y - 24, '#ffd978', 22);
+            showToast('空弹！孤注连动 · 保留你的行动权 (+150筹码)', 'gold', 1750);
+            dealerSpeak(Data.pickLine('playerSelfBlank', tier), 1950);
+          }
         } else {
           spawnFloatText('庄家连动', center.x, center.y - 24, '#f0b84b', 20);
           showToast('空弹！庄家指己连动，继续行动！', 'gold', 1500);
@@ -2151,9 +2429,30 @@
         /* Shot opponent with blank -> hand over turn */
         spawnFloatText('空响！', center.x, center.y - 16, '#8ae4fc', 20);
         if (shooter === 'player') {
-          dealerSpeak(Data.pickLine('playerMissDealer', tier), 1850);
-          showToast('空弹！击针空响，回合交予庄家', 'ice', 1450);
+          el.itemDescBar.textContent = usedSaw ? '空弹落空 · 锯管已复原，回合交予庄家' : '空弹落空 · 回合交予庄家';
+          if (usedWager) {
+            state.runStats.wagersLost += 1;
+            state.chips = Math.max(0, state.chips - 120);
+            var dGiftBlank = grantBonusItem('dealer');
+            vis.eyeMode = 'menace';
+            schedule(function () { Audio.playWagerOutcome(false); }, 110);
+            var dMissAnchor = getFighterAnchor('dealer');
+            spawnSparks(dMissAnchor.x, dMissAnchor.y, 18, '#ff5c66', 160, 'fg');
+            spawnFloatText(dGiftBlank ? '黑契落空 · 庄家+道具' : '黑契落空 -120', center.x, center.y - 34, '#ff6870', 18);
+            dealerSpeak(Data.pickLine('wagerLose', tier), 2100);
+            showToast(
+              dGiftBlank
+                ? ('黑契加码落空！-120 筹码，庄家白赚【' + Data.ITEMS[dGiftBlank].name + '】！')
+                : '黑契加码落空！-120 筹码，回合交予庄家',
+              'danger',
+              2150
+            );
+          } else {
+            dealerSpeak(Data.pickLine('playerMissDealer', tier), 1850);
+            showToast('空弹！击针空响，回合交予庄家', 'ice', 1450);
+          }
         } else {
+          el.itemDescBar.textContent = '庄家击针空响 · 准备迎接你的回合';
           dealerSpeak(Data.pickLine('dealerMissPlayer', tier), 1850);
           showToast('空弹！你逃过一劫，轮到你行动', 'ice', 1450);
         }
@@ -2399,6 +2698,30 @@
       }
     }
 
+    /* 1b. Steal high-value tool from player with Brass Siphon when tactical */
+    idx = findDealerItem('siphon');
+    if (idx !== -1 && state.playerItems.length > 0) {
+      var playerHasHighValue = false;
+      for (var pi = 0; pi < state.playerItems.length; pi++) {
+        var pid = state.playerItems[pi];
+        if (pid === 'saw' || pid === 'prism' || pid === 'chain' || pid === 'invert') {
+          playerHasHighValue = true;
+          break;
+        }
+      }
+      if (playerHasHighValue || intelLevel >= 2 || state.dealerItems.length <= 2) {
+        return idx;
+      }
+    }
+
+    /* 1c. Scramble cylinder honestly if player publicly peeked with prism and dealer does NOT know shell */
+    idx = findDealerItem('scramble');
+    if (idx !== -1 && remTotal >= 2 && state.dealerKnownShell === null) {
+      if (state.playerPeekedPublic || (intelLevel >= 3 && remLive < remBlank && state.dealerHp <= 2)) {
+        return idx;
+      }
+    }
+
     /* 2. Use prism to gather intel if current shell unknown and >1 shell left */
     idx = findDealerItem('prism');
     if (idx !== -1 && state.dealerKnownShell === null && remTotal > 1) {
@@ -2613,7 +2936,7 @@
     el.endingStats.innerHTML =
       '<div class="stat-cell"><span>带走筹码</span><strong>' + formatNumber(finalChipsDisplay) + '</strong></div>' +
       '<div class="stat-cell"><span>指己空弹连动</span><strong>' + state.runStats.selfBlanks + ' 次</strong></div>' +
-      '<div class="stat-cell"><span>施放道具</span><strong>' + state.runStats.itemsUsed + ' 件</strong></div>' +
+      '<div class="stat-cell"><span>黑契大胜 / 道具</span><strong>' + (state.runStats.wagersWon || 0) + ' 胜 · ' + state.runStats.itemsUsed + ' 件</strong></div>' +
       '<div class="stat-cell"><span>结局档案收集</span><strong>' + countEndingsUnlocked() + ' / 3</strong></div>';
 
     if (isFirstUnlockEndless) {
@@ -2681,6 +3004,9 @@
     state.armedTarget = null;
     state.dealerAimTarget = null;
     state.sawedOff = false;
+    state.wagerActive = false;
+    state.playerPeekedPublic = false;
+    state.dealerTell = null;
     state.playerChained = false;
     state.dealerChained = false;
     state.selfBlankStreak = 0;
@@ -2801,15 +3127,26 @@
   }
 
   function drawDealerEyeGlow(ctx, lx, ly, rx, ry, radius) {
-    var pulse = 0.72 + 0.28 * Math.sin(vis.time * (vis.eyeMode === 'menace' ? 9.5 : 3.2));
-    var baseAlpha = 0.22;
-    var rgb = '255, 198, 96';
+    /* Public-odds subtle idle breath speed (strictly honest, zero hidden peeking) */
+    var pubTotal = state.chamber.length;
+    var pubPLive = (state.screen === 'playing' && pubTotal > 0) ? (state.beliefLive / pubTotal) : 0.5;
+    var idleFreq = pubPLive >= 0.66 ? 5.6 : 3.2;
+    var pulseFreq = vis.eyeMode === 'menace' ? 9.5 : (vis.eyeMode === 'tell_live' ? 12.2 : (vis.eyeMode === 'tell_blank' ? 4.4 : idleFreq));
+    var pulse = 0.72 + 0.28 * Math.sin(vis.time * pulseFreq);
+    var baseAlpha = pubPLive >= 0.66 && state.screen === 'playing' ? 0.32 : 0.22;
+    var rgb = pubPLive >= 0.66 && state.screen === 'playing' ? '255, 168, 84' : '255, 198, 96';
     if (vis.eyeMode === 'think') {
       baseAlpha = 0.52;
       rgb = '255, 208, 102';
     } else if (vis.eyeMode === 'prism') {
       baseAlpha = 0.68;
       rgb = '88, 224, 255';
+    } else if (vis.eyeMode === 'tell_live') {
+      baseAlpha = 0.78;
+      rgb = '255, 68, 64';
+    } else if (vis.eyeMode === 'tell_blank') {
+      baseAlpha = 0.64;
+      rgb = '96, 228, 245';
     } else if (vis.eyeMode === 'menace') {
       baseAlpha = 0.72;
       rgb = '255, 76, 82';
@@ -2908,26 +3245,58 @@
     ctx.fillRect(boxX, boxY, boxW, boxH);
 
     /* Outer iron-frame brass hairline border + inner subtle dark bevel */
-    ctx.strokeStyle = 'rgba(212, 162, 76, 0.26)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
-    ctx.strokeRect(boxX + 1.5, boxY + 1.5, boxW - 3, boxH - 3);
+    if (state.screen === 'playing' && state.wagerActive) {
+      var wp = 0.68 + 0.32 * Math.sin(vis.time * 7.5);
+      ctx.strokeStyle = 'rgba(255, 186, 86, ' + (0.68 * wp).toFixed(3) + ')';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+      ctx.strokeStyle = 'rgba(232, 61, 70, ' + (0.55 * wp).toFixed(3) + ')';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(boxX + 3, boxY + 3, boxW - 6, boxH - 6);
+    } else {
+      ctx.strokeStyle = 'rgba(212, 162, 76, 0.26)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.strokeRect(boxX + 1.5, boxY + 1.5, boxW - 3, boxH - 3);
+    }
 
     /* Subtle circular brass compass etching & etched crosshairs beneath revolver */
     var outerR = Math.min(68, Math.max(36, boxH * 0.42));
     var innerR = outerR * 0.8;
-    ctx.strokeStyle = 'rgba(212, 162, 76, 0.17)';
+    ctx.strokeStyle = (state.screen === 'playing' && state.wagerActive)
+      ? 'rgba(255, 198, 96, 0.42)'
+      : 'rgba(212, 162, 76, 0.17)';
     ctx.beginPath();
     ctx.arc(bounds.centerX, bounds.centerY, innerR, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(212, 162, 76, 0.1)';
+    ctx.strokeStyle = (state.screen === 'playing' && state.wagerActive)
+      ? 'rgba(232, 68, 76, 0.42)'
+      : 'rgba(212, 162, 76, 0.1)';
     ctx.setLineDash([4, 5]);
     ctx.beginPath();
     ctx.arc(bounds.centerX, bounds.centerY, outerR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    if (state.screen === 'playing' && state.wagerActive) {
+      var sealW = 92;
+      var sealH = 18;
+      var sealX = boxX + boxW - sealW - 10;
+      var sealY = boxY + 8;
+      ctx.fillStyle = 'rgba(116, 16, 24, 0.92)';
+      traceRoundedRect(ctx, sealX, sealY, sealW, sealH, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd87a';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.fillStyle = '#fff1c4';
+      ctx.font = '800 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('黑契加码 ×2.5', sealX + sealW * 0.5, sealY + sealH * 0.5 + 0.5);
+    }
 
     /* Etched hairline crosshairs & graduation ticks */
     var crossGap = outerR + 6;
@@ -3707,8 +4076,8 @@
       return;
     }
     var fx = vis.itemFx;
-    /* Chain and Serum render on the foreground FX canvas (#fx-canvas) above opaque HUD */
-    if (fx.type === 'chain' || fx.type === 'serum') {
+    /* Chain, Serum and Siphon render on the foreground FX canvas (#fx-canvas) above opaque HUD */
+    if (fx.type === 'chain' || fx.type === 'serum' || fx.type === 'siphon') {
       return;
     }
     var t = Math.min(1, fx.timer / fx.duration);
@@ -3793,6 +4162,28 @@
       ctx.moveTo(-7 * gunScale, chevY + 5 * gunScale);
       ctx.lineTo(0, chevY);
       ctx.lineTo(7 * gunScale, chevY + 5 * gunScale);
+      ctx.stroke();
+    } else if (fx.type === 'scramble') {
+      /* Spinning notched brass ratchet wheel & centrifugal gold sweep around cylinder */
+      ctx.translate(center.x, center.y);
+      ctx.rotate(t * Math.PI * 4.2);
+      var gr = (28 + t * 18) * gunScale;
+      ctx.strokeStyle = '#f6bc58';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, gr, 0, Math.PI * 2);
+      ctx.stroke();
+      for (var tooth = 0; tooth < 8; tooth++) {
+        var ta = tooth * (Math.PI * 0.25);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ta) * (gr - 4 * gunScale), Math.sin(ta) * (gr - 4 * gunScale));
+        ctx.lineTo(Math.cos(ta) * (gr + 6 * gunScale), Math.sin(ta) * (gr + 6 * gunScale));
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 236, 178, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, gr * 0.62, 0, Math.PI * 1.35);
       ctx.stroke();
     }
     ctx.restore();
@@ -3937,8 +4328,8 @@
     /* 1. Foreground particles: fine serum wisps, deadwire sparks, brass chain sparks (above HUD!) */
     drawParticleBatch(fxCtx, 'fg');
 
-    /* 2. Foreground item FX: heavy brass chain links & delicate brass-mint serum ring */
-    if (vis.itemFx && (vis.itemFx.type === 'chain' || vis.itemFx.type === 'serum')) {
+    /* 2. Foreground item FX: heavy brass chain links, brass-mint serum ring & brass grapple siphon */
+    if (vis.itemFx && (vis.itemFx.type === 'chain' || vis.itemFx.type === 'serum' || vis.itemFx.type === 'siphon')) {
       var fx = vis.itemFx;
       var t = Math.min(1, fx.timer / fx.duration);
       var alpha = t < 0.18 ? (t / 0.18) : (1 - (t - 0.18) / 0.82);
@@ -3995,6 +4386,38 @@
         fxCtx.lineWidth = 1.8 * (1 - t * 0.45);
         fxCtx.beginPath();
         fxCtx.arc(serumAnchor.x, serumAnchor.y, 10 + t * 24, 0, Math.PI * 2);
+        fxCtx.stroke();
+      } else if (fx.type === 'siphon') {
+        var fromA = getFighterAnchor(fx.actor === 'player' ? 'player' : 'dealer');
+        var toA = getFighterAnchor(fx.actor === 'player' ? 'dealer' : 'player');
+        var reach = t < 0.35 ? (t / 0.35) : (t < 0.55 ? 1 : Math.max(0, 1 - (t - 0.55) / 0.45));
+        var hx = fromA.x + (toA.x - fromA.x) * reach;
+        var hy = fromA.y + (toA.y - fromA.y) * reach;
+
+        /* Dark outline + gleaming brass grapple cable */
+        fxCtx.strokeStyle = 'rgba(10, 8, 6, 0.85)';
+        fxCtx.lineWidth = 5.5;
+        fxCtx.beginPath();
+        fxCtx.moveTo(fromA.x, fromA.y);
+        fxCtx.lineTo(hx, hy);
+        fxCtx.stroke();
+
+        fxCtx.strokeStyle = '#ff9c70';
+        fxCtx.lineWidth = 2.6;
+        fxCtx.setLineDash([7, 4]);
+        fxCtx.beginPath();
+        fxCtx.moveTo(fromA.x, fromA.y);
+        fxCtx.lineTo(hx, hy);
+        fxCtx.stroke();
+        fxCtx.setLineDash([]);
+
+        /* Brass claw ring at hook tip */
+        fxCtx.fillStyle = '#ffd584';
+        fxCtx.strokeStyle = '#24140a';
+        fxCtx.lineWidth = 1.8;
+        fxCtx.beginPath();
+        fxCtx.arc(hx, hy, 7.5, 0, Math.PI * 2);
+        fxCtx.fill();
         fxCtx.stroke();
       }
       fxCtx.restore();
@@ -4517,6 +4940,8 @@
     }
     global.addEventListener('pagehide', stopLoop);
     global.addEventListener('pageshow', startLoop);
+    global.addEventListener('blur', stopLoop);
+    global.addEventListener('focus', startLoop);
 
     /* Tap iron table during open-load to fast-forward, or tap centerpiece revolver while armed to pull trigger */
     bindDown(el.canvas, function (evt) {
@@ -4553,6 +4978,7 @@
 
     bindTactilePress(el.btnAimDealer);
     bindTactilePress(el.btnAimSelf);
+    bindTactilePress(el.btnWager);
 
     bindDown(el.playerItems, function (evt) {
       var btn = evt.target;
@@ -4614,6 +5040,9 @@
     el.btnAimSelf.addEventListener('click', function () {
       selectPlayerTarget('player');
     });
+    if (el.btnWager) {
+      el.btnWager.addEventListener('click', togglePlayerWager);
+    }
 
     /* Player item delegation + desktop hover description */
     el.playerItems.addEventListener('click', function (evt) {
@@ -4854,6 +5283,13 @@
         return;
       }
 
+      /* E -> Toggle Blind Black-Pact Wager */
+      if (key === 'e' || key === 'E' || code === 69) {
+        evt.preventDefault();
+        togglePlayerWager();
+        return;
+      }
+
       /* W / ArrowUp -> Aim at Dealer */
       if (key === 'w' || key === 'W' || key === 'ArrowUp' || code === 38) {
         evt.preventDefault();
@@ -4878,17 +5314,6 @@
         confirmPlayerFire();
       }
     });
-  }
-
-  /* ==================== Debug Inspection Interface ==================== */
-  function countChamberType(type) {
-    var n = 0;
-    for (var i = 0; i < state.chamber.length; i++) {
-      if (state.chamber[i] === type) {
-        n++;
-      }
-    }
-    return n;
   }
 
   /* ==================== Bootstrap ==================== */

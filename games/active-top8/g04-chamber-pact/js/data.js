@@ -158,38 +158,56 @@
       desc: '强行反转当前膛内子弹属性（红变蓝、蓝变红），不改变明面初装数。',
       color: '#c47dff',
       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5"/><path d="M12 12l8-4.5"/><path d="M12 12v9"/><path d="M12 12L4 7.5"/></svg>'
+    },
+    scramble: {
+      id: 'scramble',
+      name: '乱序拨轮',
+      shortName: '拨轮',
+      miniHint: '重洗暗膛',
+      desc: '拨动黄铜棘轮重洗剩余弹仓顺序，抹除双方偷看情报并额外得 +80 筹码（剩≥2发可用）。',
+      color: '#f2a949',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.5v3"/><path d="M12 18.5v3"/><path d="M2.5 12h3"/><path d="M18.5 12h3"/><path d="M5.3 5.3l2.1 2.1"/><path d="M16.6 16.6l2.1 2.1"/></svg>'
+    },
+    siphon: {
+      id: 'siphon',
+      name: '黄铜窃械钩',
+      shortName: '窃械',
+      miniHint: '夺取道具',
+      desc: '弹出黄铜抓钩，从对手托盘直接夺取 1 件高价值道具收入己方铁槽。',
+      color: '#ff7e5f',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L16 8"/><path d="M13 5h6v6"/><path d="M9 11l4 4"/><circle cx="5" cy="19" r="2"/></svg>'
     }
   };
 
-  var ITEM_ORDER = ['prism', 'chain', 'saw', 'eject', 'serum', 'invert'];
+  var ITEM_ORDER = ['prism', 'chain', 'saw', 'eject', 'serum', 'invert', 'scramble', 'siphon'];
 
   var ACTS = [
     {
       act: 1,
       name: '第一幕 · 铁馆初契',
       shortTitle: '铁馆初契',
-      subtitle: '明牌装弹 · 基础道具 · 熟悉虚实节奏',
+      subtitle: '明牌装弹 · 六种道具 · 黑契加码博弈',
       hp: 3,
       minShells: 3,
       maxShells: 5,
       itemsPerLoad: 2,
-      itemPool: ['prism', 'saw', 'eject', 'serum'],
+      itemPool: ['prism', 'saw', 'eject', 'serum', 'scramble', 'siphon'],
       deadwireAt: 0,
       clearChips: 1200,
       intelLevel: 1,
-      openingLine: '「又来一个押命换钱的。看清这几发铁壳，别第一轮就手抖。」',
+      openingLine: '「又来一个押命换钱的。看清这几发铁壳，敢不敢在暗膛里押上黑契？」',
       clearWhisper: '「……手居然没抖。上一位能走到第二幕的客人，桌沿还留着他的刻痕。」'
     },
     {
       act: 2,
       name: '第二幕 · 齿轮变局',
       shortTitle: '齿轮变局',
-      subtitle: '全六种道具齐发 · 庄家启动精算推演',
+      subtitle: '全八种道具齐发 · 锁链与魔方入局 · 庄家精算',
       hp: 4,
       minShells: 4,
       maxShells: 6,
       itemsPerLoad: 3,
-      itemPool: ['prism', 'chain', 'saw', 'eject', 'serum', 'invert'],
+      itemPool: ['prism', 'chain', 'saw', 'eject', 'serum', 'invert', 'scramble', 'siphon'],
       deadwireAt: 0,
       clearChips: 2800,
       intelLevel: 2,
@@ -205,7 +223,7 @@
       minShells: 4,
       maxShells: 6,
       itemsPerLoad: 4,
-      itemPool: ['prism', 'chain', 'saw', 'eject', 'serum', 'invert'],
+      itemPool: ['prism', 'chain', 'saw', 'eject', 'serum', 'invert', 'scramble', 'siphon'],
       deadwireAt: 2,
       clearChips: 6000,
       intelLevel: 3,
@@ -325,6 +343,39 @@
       '「棱镜不会说谎——这发的颜色，很有意思。」',
       '「铜镜一照，暗膛无所遁形。」',
       '「原来如此……这颗铁壳，正好合我心意。」'
+    ],
+    prismLive: [
+      '「……面具里的发条忽然转紧了。这一发，我可不会客气。」',
+      '「镜片映出一抹炽热——你的脉搏最好稳一点。」',
+      '「呵……齿轮咬死了。正好省去推算的功夫。」'
+    ],
+    prismBlank: [
+      '「……呼，蒸汽阀泄了半口冷气。倒不必急着把枪口转向你。」',
+      '「镜光发冷……看来这一拍，规矩允许我多走一步。」',
+      '「嗯？轻飘飘的一发……恰好合我的节奏。」'
+    ],
+    scramble: [
+      '「把你的算盘拨散吧——转轮重洗，谁也别想偷步。」',
+      '「棘轮咔嗒一响，刚才偷看的颜色全作废了。」',
+      '「太笃定的赌客容易大意。重新洗过，再赌一回。」'
+    ],
+    siphon: [
+      '「你盘里这件家伙太碍眼——铁馆暂代保管了。」',
+      '「黄铜抓钩从不空手而归。多谢慷慨相赠。」',
+      '「借你一件趁手道具，让你尝尝自己的算计。」'
+    ],
+    wagerSeal: [
+      '「暗膛里敢押黑契？有胆色——失手我可连道具一并收走。」',
+      '「火漆落印，加倍博弈。让我看看你是不是真不怕死。」',
+      '「盲押黑契……铁馆最喜欢你这种赌命的疯子。」'
+    ],
+    wagerWin: [
+      '「……竟让你在暗膛里押中了！金箱和道具都归你。」',
+      '「好毒的直觉——黑契加码，这一局是我看走眼了。」'
+    ],
+    wagerLose: [
+      '「哈哈，盲押反噬！筹码扣下，你这件补给也归铁馆了。」',
+      '「黑契落空——多谢你的加码，让我白赚一件好家伙。」'
     ],
     chain: [
       '「别急着起身，下一拍仍归我执枪。」',
