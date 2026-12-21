@@ -1076,22 +1076,53 @@
     }
   }
 
-  function handleVisibilityChange() {
+  function playGoldSealSuccess() {
+    if (!soundEnabled || isPageHidden()) {
+      return;
+    }
+    playWaxSealSuccess();
+    var shimmer = [739.99, 880.00, 1174.66];
+    var i;
+    for (i = 0; i < shimmer.length; i++) {
+      playTone(shimmer[i], 'sine', 0.24 + i * 0.055, 0.95, 0.068, 0, true);
+    }
+  }
+
+  function playSwapWords() {
+    if (!soundEnabled || isPageHidden()) {
+      return;
+    }
+    playNoiseBurst(0.032, jitterPitch(1950), 1.8, jitterGain(0.075), 0, false);
+    playTone(jitterPitch(360), 'triangle', 0, 0.065, jitterGain(0.11), jitterPitch(540), false);
+    playTone(jitterPitch(520), 'sine', 0.04, 0.075, jitterGain(0.095), jitterPitch(680), false);
+  }
+
+  function suspendAudioCtx() {
+    pauseAmbienceTimers();
     if (!ctx) {
-      if (isPageHidden()) {
-        pauseAmbienceTimers();
-      }
       return;
     }
     try {
-      if (isPageHidden()) {
-        pauseAmbienceTimers();
-        if (ctx.state === 'running') {
-          safeCatch(ctx.suspend());
+      if (ctx.state === 'running' && typeof ctx.suspend === 'function') {
+        var sp = ctx.suspend();
+        if (sp && typeof sp.catch === 'function') {
+          sp.catch(function () {});
         }
-      } else if (soundEnabled && unlocked) {
-        if (ctx.state === 'suspended') {
-          safeCatch(ctx.resume());
+      }
+    } catch (e) {}
+  }
+
+  function resumeAudioCtx() {
+    if (!ctx || isPageHidden()) {
+      return;
+    }
+    try {
+      if (soundEnabled && unlocked) {
+        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+          var rp = ctx.resume();
+          if (rp && typeof rp.catch === 'function') {
+            rp.catch(function () {});
+          }
         }
         if (ambienceRunning && ambienceEnabled) {
           scheduleTick();
@@ -1101,16 +1132,26 @@
     } catch (e) {}
   }
 
-  function handlePageHide() {
-    pauseAmbienceTimers();
-    if (!ctx) {
-      return;
+  function handleVisibilityChange() {
+    if (isPageHidden()) {
+      suspendAudioCtx();
+    } else {
+      resumeAudioCtx();
     }
-    try {
-      if (ctx.state === 'running') {
-        safeCatch(ctx.suspend());
-      }
-    } catch (e) {}
+  }
+
+  function handlePageHide() {
+    suspendAudioCtx();
+  }
+
+  function handleWindowBlur() {
+    suspendAudioCtx();
+  }
+
+  function handleWindowFocus() {
+    if (!isPageHidden()) {
+      resumeAudioCtx();
+    }
   }
 
   if (typeof document !== 'undefined' && document.addEventListener) {
@@ -1119,6 +1160,8 @@
   if (global && global.addEventListener) {
     global.addEventListener('pagehide', handlePageHide, false);
     global.addEventListener('pageshow', handleVisibilityChange, false);
+    global.addEventListener('blur', handleWindowBlur, false);
+    global.addEventListener('focus', handleWindowFocus, false);
   }
 
   global.SnowAudio = {
@@ -1132,6 +1175,7 @@
     playInspectClose: playInspectClose,
     playCollect: playCollect,
     playPlaceWord: playPlaceWord,
+    playSwapWords: playSwapWords,
     playSlotFullBounce: playSlotFullBounce,
     playRemoveWord: playRemoveWord,
     playPageFlip: playPageFlip,
@@ -1141,6 +1185,7 @@
     playWrong: playWrong,
     playWaxDropWhoosh: playWaxDropWhoosh,
     playWaxSealSuccess: playWaxSealSuccess,
+    playGoldSealSuccess: playGoldSealSuccess,
     playEndingChord: playEndingChord
   };
 }(typeof window !== 'undefined' ? window : global));
