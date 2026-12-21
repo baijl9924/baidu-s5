@@ -1400,7 +1400,7 @@
   var PENTATONIC_MAJOR = [0, 2, 4, 7, 9, 12, 14, 16];
   var PENTATONIC_MINOR = [0, 3, 5, 7, 10, 12, 15, 17];
 
-  function playPerfectSfx(combo, keyRootMidi, isMinor) {
+  function playPerfectSfx(combo, keyRootMidi, isMinor, overdriveTier) {
     if (muted) return;
     var ctx = ensureContext();
     if (!ctx || ctx.state !== 'running' || !sfxGain) return;
@@ -1409,12 +1409,13 @@
     var rootMidi = (typeof keyRootMidi === 'number' && isFinite(keyRootMidi)) ? keyRootMidi : 60;
     var stepIdx = Math.min(scale.length - 1, Math.floor(Math.max(0, (combo || 1) - 1) / 2));
     var baseMidi = rootMidi + scale[stepIdx];
+    var odTier = Number(overdriveTier) || 0;
 
     /* Crisp electric defibrillator snap with 2.5ms anti-click attack ramp */
     var snap = ctx.createOscillator();
     var sG = ctx.createGain();
     snap.type = 'triangle';
-    snap.frequency.setValueAtTime(1600, now);
+    snap.frequency.setValueAtTime(odTier >= 2 ? 1850 : 1600, now);
     snap.frequency.exponentialRampToValueAtTime(420, now + 0.035);
     sG.gain.setValueAtTime(0.0001, now);
     sG.gain.linearRampToValueAtTime(0.32, now + 0.0025);
@@ -1424,9 +1425,9 @@
     snap.start(now);
     snap.stop(now + 0.05);
 
-    /* Key-aware harmonious root + fifth + octave sparkle (100% diatonic in major & minor!) */
-    var intervals = [0, 7, 12];
-    var voiceGains = [0.17, 0.14, 0.16];
+    /* Key-aware harmonious root + fifth + octave (+ Overdrive harmonic shimmer bells!) */
+    var intervals = odTier >= 2 ? [0, 7, 12, 19, 24] : (odTier >= 1 ? [0, 7, 12, 19] : [0, 7, 12]);
+    var voiceGains = odTier >= 2 ? [0.16, 0.13, 0.15, 0.10, 0.08] : (odTier >= 1 ? [0.16, 0.13, 0.15, 0.10] : [0.17, 0.14, 0.16]);
     var i;
     for (i = 0; i < intervals.length; i++) {
       var o = ctx.createOscillator();
@@ -1436,11 +1437,35 @@
       o.frequency.setValueAtTime(midiToFreq(baseMidi + intervals[i]), t0);
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.linearRampToValueAtTime(voiceGains[i], t0 + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (i >= 3 ? 0.42 : 0.34));
       o.connect(g);
       g.connect(sfxGain);
       o.start(t0);
-      o.stop(now + 0.38);
+      o.stop(now + 0.45);
+    }
+  }
+
+  function playOverdriveSurge(tier, keyRootMidi) {
+    if (muted) return;
+    var ctx = ensureContext();
+    if (!ctx || ctx.state !== 'running' || !sfxGain) return;
+    var now = ctx.currentTime;
+    var root = (typeof keyRootMidi === 'number' && isFinite(keyRootMidi)) ? keyRootMidi : 60;
+    var notes = tier >= 2 ? [0, 7, 12, 16, 19] : [0, 7, 12, 16];
+    var i;
+    for (i = 0; i < notes.length; i++) {
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      var t0 = now + i * 0.032;
+      o.type = (i % 2 === 0) ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(midiToFreq(root + notes[i]), t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+      o.connect(g);
+      g.connect(sfxGain);
+      o.start(t0);
+      o.stop(t0 + 0.32);
     }
   }
 
@@ -1949,6 +1974,15 @@
     triggerActPreviewMotif(ctx, actIndex, !!isMystery);
   }
 
+  if (typeof global !== 'undefined' && global.addEventListener) {
+    global.addEventListener('blur', suspendForBackground);
+    global.addEventListener('focus', function () {
+      if (!isRunning || isPaused) {
+        resumeFromBackground();
+      }
+    });
+  }
+
   global.BeatSevenAudio = {
     unlockAudio: unlockAudio,
     suspendNow: suspendNow,
@@ -1969,6 +2003,7 @@
     getOffsetMs: getOffsetMs,
     setBlackoutSoftening: setBlackoutSoftening,
     playPerfectSfx: playPerfectSfx,
+    playOverdriveSurge: playOverdriveSurge,
     playOkSfx: playOkSfx,
     playMissSfx: playMissSfx,
     playFlatlineSfx: playFlatlineSfx,

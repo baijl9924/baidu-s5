@@ -42,8 +42,11 @@
         <div class="title-action-col">
           <div class="ward-status-card">
             <div class="ward-status-head">
-              <span>今晚夜班病历</span>
-              <span id="title-ward-status">已治愈 0 / 5</span>
+              <div class="ward-status-title-group">
+                <span>今晚夜班病历</span>
+                <span id="title-ward-status" class="ward-progress-pill">已治愈 0 / 5</span>
+              </div>
+              <button id="btn-pro-mode" class="mode-switch-btn" type="button" aria-pressed="false" title="切换标准值班与主治医师进阶判定">标准值班</button>
             </div>
             <div id="title-patient-pips" class="patient-pips"></div>
           </div>
@@ -127,7 +130,7 @@
               <span class="defib-bolt"><svg class="btn-ico btn-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11.5 14 10.5 22 20 10 12.5 10 13 2"/></svg></span>
               <span class="defib-text">除颤起搏</span>
             </span>
-            <span class="defib-hint">数到第 7 拍按下<span class="kb-hint"> · SPACE / J</span></span>
+            <span id="defib-hint-text" class="defib-hint">数到第 7 拍按下<span class="kb-hint"> · SPACE / J</span></span>
           </button>
         </div>
       </div>
@@ -303,6 +306,14 @@
         </div>
 
         <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name">主治医师进阶模式</div>
+              <div class="setting-hint">严格判定 ±52ms / 5 格稳定值，解锁金漆 S+★ 荣誉印</div>
+            </div>
+            <button id="set-pro-btn" class="toggle-btn" type="button">关闭</button>
+          </div>
+
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-name">合成器音效</div>

@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-20T19:28:05+0800",
+ "checked_at": "2026-12-21T15:58:06+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 5,
-  "bytes": 329175,
+  "bytes": 342135,
   "digest": "71fd5ee84f3110d5ff96a662c284c5bc"
  },
  "orientation": {
@@ -44,7 +44,7 @@
    {
     "api": "localStorage",
     "file": "js/game.js",
-    "line": 45,
+    "line": 60,
     "kind": "storage",
     "rights": [
      4

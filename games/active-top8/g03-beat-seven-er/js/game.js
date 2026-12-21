@@ -10,11 +10,26 @@
 
   var STORAGE_KEY = 'beat_seven_er_save_v1';
   var MAX_HP = 6;
+  var PRO_MAX_HP = 5;
   var PERFECT_SEC = 0.070;
   var OK_SEC = 0.145;
+  var PRO_PERFECT_SEC = 0.052;
+  var PRO_OK_SEC = 0.110;
   var EARLY_MISS_SEC = 0.240;
   var OFFSET_MIN_MS = -120;
   var OFFSET_MAX_MS = 180;
+
+  function getActiveMaxHp() {
+    return (saveState && saveState.settings && saveState.settings.proMode) ? PRO_MAX_HP : MAX_HP;
+  }
+
+  function getPerfectSec() {
+    return (saveState && saveState.settings && saveState.settings.proMode) ? PRO_PERFECT_SEC : PERFECT_SEC;
+  }
+
+  function getOkSec() {
+    return (saveState && saveState.settings && saveState.settings.proMode) ? PRO_OK_SEC : OK_SEC;
+  }
 
   /* ==================== PERSISTENCE (appInfo.rights GATE + SAFE MEMORY) ==================== */
   var memoryFallbackStore = {};
@@ -98,6 +113,7 @@
       reduceShake: false,
       reduceGlitch: false,
       reduceFlash: false,
+      proMode: false,
       offsetMs: 0
     },
     records: {},
@@ -119,6 +135,10 @@
     score: 0,
     combo: 0,
     maxCombo: 0,
+    perfectStreak: 0,
+    overdriveTier: 0, /* 0: normal | 1: x1.5 (streak>=3) | 2: x2.0 (streak>=6) */
+    overdriveHeals: 0,
+    lastDefibHintMode: '',
     perfectCount: 0,
     okCount: 0,
     missCount: 0,
@@ -176,6 +196,7 @@
     el.screenPlay = document.getElementById('screen-play');
     el.titleCanvas = document.getElementById('title-ecg-canvas');
     el.titleProgressText = document.getElementById('title-ward-status');
+    el.btnProMode = document.getElementById('btn-pro-mode');
     el.titlePips = document.getElementById('title-patient-pips');
     el.btnStartDuty = document.getElementById('btn-start-duty');
     el.btnStartLabel = document.getElementById('btn-start-label');
@@ -197,6 +218,7 @@
     el.hudSync = document.getElementById('hud-sync');
     el.hudProgress = document.getElementById('hud-progress');
     el.btnDefib = document.getElementById('btn-defib');
+    el.defibHintText = document.getElementById('defib-hint-text');
 
     el.overlayStory = document.getElementById('overlay-story');
     el.storyActBadge = document.getElementById('story-act-badge');
@@ -252,6 +274,7 @@
     el.overlaySettings = document.getElementById('overlay-settings');
     el.btnSettingsClose = document.getElementById('btn-settings-close');
     el.btnSettingsDone = document.getElementById('btn-settings-done');
+    el.setProBtn = document.getElementById('set-pro-btn');
     el.setSoundBtn = document.getElementById('set-sound-btn');
     el.setShakeBtn = document.getElementById('set-shake-btn');
     el.setGlitchBtn = document.getElementById('set-glitch-btn');
@@ -723,13 +746,24 @@
     return 'distressed';
   }
 
+  function setOverlayOpen(node, open) {
+    if (!node) return;
+    if (open) {
+      node.classList.add('overlay-open');
+      node.setAttribute('aria-hidden', 'false');
+    } else {
+      node.classList.remove('overlay-open');
+      node.setAttribute('aria-hidden', 'true');
+    }
+  }
+
   function closeAllOverlays() {
-    el.overlayStory.classList.remove('overlay-open');
-    el.overlayPause.classList.remove('overlay-open');
-    el.overlayResult.classList.remove('overlay-open');
-    el.overlayEnding.classList.remove('overlay-open');
-    el.overlayMusicbox.classList.remove('overlay-open');
-    el.overlaySettings.classList.remove('overlay-open');
+    setOverlayOpen(el.overlayStory, false);
+    setOverlayOpen(el.overlayPause, false);
+    setOverlayOpen(el.overlayResult, false);
+    setOverlayOpen(el.overlayEnding, false);
+    setOverlayOpen(el.overlayMusicbox, false);
+    setOverlayOpen(el.overlaySettings, false);
     state.modalStack = null;
   }
 
@@ -746,11 +780,12 @@
   /* ==================== UI REFRESH ==================== */
   function ensureHpCells() {
     if (!el.hudHpBar) return;
-    if (el.hpCells && el.hpCells.length === MAX_HP) return;
+    var capHp = getActiveMaxHp();
+    if (el.hpCells && el.hpCells.length === capHp) return;
     el.hudHpBar.innerHTML = '';
     el.hpCells = [];
     var i;
-    for (i = 0; i < MAX_HP; i++) {
+    for (i = 0; i < capHp; i++) {
       var cell = document.createElement('span');
       cell.className = 'hp-cell hp-high';
       el.hudHpBar.appendChild(cell);
@@ -808,6 +843,12 @@
     }
 
     el.titleProgressText.textContent = '已治愈 ' + cleared + ' / 5';
+    if (el.btnProMode) {
+      var isPro = !!saveState.settings.proMode;
+      el.btnProMode.textContent = isPro ? '主治 ±52ms ★' : '标准值班';
+      el.btnProMode.className = 'mode-switch-btn' + (isPro ? ' is-pro' : '');
+      el.btnProMode.setAttribute('aria-pressed', isPro ? 'true' : 'false');
+    }
 
     if (cleared === 0) {
       el.btnStartLabel.textContent = '开始夜班值守';
@@ -831,16 +872,26 @@
     ensureHpCells();
     el.hudActCode.textContent = state.activeSong.code;
     el.hudActName.textContent = state.activeSong.shortName;
-    el.hudMechanicTag.textContent = state.activeSong.mechanicTag;
-    el.hudCombo.textContent = String(state.combo);
+    el.hudMechanicTag.textContent = saveState.settings.proMode
+      ? ('主治 ±52ms · ' + state.activeSong.mechanicTag)
+      : state.activeSong.mechanicTag;
+    el.hudCombo.textContent = state.overdriveTier >= 2
+      ? (state.combo + ' ×2')
+      : (state.overdriveTier === 1 ? (state.combo + ' ×1.5') : String(state.combo));
+    if (state.overdriveTier >= 1) {
+      el.hudCombo.classList.add('tel-overdrive');
+    } else {
+      el.hudCombo.classList.remove('tel-overdrive');
+    }
     el.hudSync.textContent = calcSyncRate() + '%';
     el.hudProgress.textContent = state.judgedCount + '/' + state.activeSong.notes.length;
     syncMuteIcon();
 
-    var hpTier = (state.hp >= 5) ? 'hp-high' : ((state.hp >= 3) ? 'hp-mid' : 'hp-low');
+    var capHp = getActiveMaxHp();
+    var hpTier = (state.hp >= Math.max(4, capHp - 1)) ? 'hp-high' : ((state.hp >= 3) ? 'hp-mid' : 'hp-low');
     var lostJustNow = (state.hp < state.prevHp);
     var i;
-    for (i = 0; i < MAX_HP; i++) {
+    for (i = 0; i < capHp; i++) {
       var cell = el.hpCells[i];
       if (!cell) continue;
       if (i >= state.hp) {
@@ -860,6 +911,10 @@
 
   function refreshSettingsUI() {
     var s = saveState.settings;
+    if (el.setProBtn) {
+      el.setProBtn.textContent = s.proMode ? '主治 ±52ms' : '标准值班';
+      el.setProBtn.className = 'toggle-btn' + (s.proMode ? ' toggle-on' : '');
+    }
     el.setSoundBtn.textContent = s.muted ? '静音' : '开启';
     el.setSoundBtn.className = 'toggle-btn' + (s.muted ? '' : ' toggle-on');
 
@@ -1004,7 +1059,7 @@
     pCtx.imageSmoothingEnabled = false;
     drawPixelPortrait(pCtx, act.portraitId, 'distressed', 0, 0, 96, 0);
 
-    el.overlayStory.classList.add('overlay-open');
+    setOverlayOpen(el.overlayStory, true);
     blurFocusedControl();
   }
 
@@ -1027,11 +1082,19 @@
   }
 
   function resetRunStats() {
-    state.hp = MAX_HP;
-    state.prevHp = MAX_HP;
+    var capHp = getActiveMaxHp();
+    state.hp = capHp;
+    state.prevHp = capHp;
     state.score = 0;
     state.combo = 0;
     state.maxCombo = 0;
+    state.perfectStreak = 0;
+    state.overdriveTier = 0;
+    state.overdriveHeals = 0;
+    state.lastDefibHintMode = '';
+    if (el.defibHintText) {
+      el.defibHintText.innerHTML = '数到第 7 拍按下<span class="kb-hint"> · SPACE / J</span>';
+    }
     state.perfectCount = 0;
     state.okCount = 0;
     state.missCount = 0;
@@ -1116,13 +1179,13 @@
     Audio.pauseSong();
     el.pauseActTitle.textContent = state.activeSong ? state.activeSong.title : '急诊监护';
     el.pauseReasonTag.textContent = reasonText || '心电时钟已精准锁定';
-    el.overlayPause.classList.add('overlay-open');
+    setOverlayOpen(el.overlayPause, true);
   }
 
   function resumeGameplay() {
     if (state.screen !== 'playing' || !state.paused) return;
-    el.overlayPause.classList.remove('overlay-open');
-    el.overlaySettings.classList.remove('overlay-open');
+    setOverlayOpen(el.overlayPause, false);
+    setOverlayOpen(el.overlaySettings, false);
     state.paused = false;
     Audio.resumeSong();
     blurFocusedControl();
@@ -1185,12 +1248,13 @@
     rCtx.imageSmoothingEnabled = false;
 
     if (passed) {
-      el.resultStatusPill.textContent = '抢救成功 · 心律回稳';
-      el.resultStatusPill.className = 'pill-badge';
-      el.resultGradeStamp.textContent = grade;
-      el.resultGradeStamp.className = 'grade-stamp';
+      var isProClear = !!saveState.settings.proMode;
+      el.resultStatusPill.textContent = isProClear ? '主治医师 · 抢救成功' : '抢救成功 · 心律回稳';
+      el.resultStatusPill.className = 'pill-badge' + (isProClear ? ' pill-gold' : '');
+      el.resultGradeStamp.textContent = (isProClear && grade === 'S+') ? 'S+★' : grade;
+      el.resultGradeStamp.className = 'grade-stamp' + (isProClear ? ' grade-pro-gold' : '');
       void el.resultGradeStamp.offsetWidth;
-      el.resultGradeStamp.className = 'grade-stamp stamp-animate';
+      el.resultGradeStamp.className = 'grade-stamp stamp-animate' + (isProClear ? ' grade-pro-gold' : '');
       el.echoLabel.textContent = '诊后回响手记';
       drawPixelPortrait(rCtx, song.portraitId, 'smiling', 0, 0, 56, 0);
 
@@ -1231,7 +1295,7 @@
       state.resultNextIsEnding = false;
     }
 
-    el.overlayResult.classList.add('overlay-open');
+    setOverlayOpen(el.overlayResult, true);
     blurFocusedControl();
   }
 
@@ -1264,7 +1328,7 @@
     }
     el.endingRibbon.innerHTML = rib;
 
-    el.overlayEnding.classList.add('overlay-open');
+    setOverlayOpen(el.overlayEnding, true);
     renderEndingCanvas(endData.id);
     Audio.playEndingTheme(endData.id);
   }
@@ -1632,9 +1696,11 @@
     var errMs = Math.round(errSec * 1000);
     var grade = 'miss';
 
-    if (absErr <= PERFECT_SEC) {
+    var perfectWin = getPerfectSec();
+    var okWin = getOkSec();
+    if (absErr <= perfectWin) {
       grade = 'perfect';
-    } else if (absErr <= OK_SEC) {
+    } else if (absErr <= okWin) {
       grade = 'ok';
     } else {
       grade = 'miss';
@@ -1668,21 +1734,46 @@
       : !!(activeSong && activeSong.isMinor);
 
     var prevCombo = state.combo;
+    var prevOverdrive = state.overdriveTier;
+    var healedByOverdrive = false;
+    var proMult = saveState.settings.proMode ? 1.25 : 1.0;
     if (grade === 'perfect') {
       state.perfectCount++;
       state.combo++;
+      state.perfectStreak++;
       if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-      state.score += 300 + state.combo * 15;
-      Audio.playPerfectSfx(state.combo, keyRootMidi, isMinor);
+      state.overdriveTier = state.perfectStreak >= 6 ? 2 : (state.perfectStreak >= 3 ? 1 : 0);
+      var odMult = state.overdriveTier === 2 ? 2.0 : (state.overdriveTier === 1 ? 1.5 : 1.0);
+      state.score += Math.round((300 + state.combo * 15) * odMult * proMult);
+      Audio.playPerfectSfx(state.combo, keyRootMidi, isMinor, state.overdriveTier);
+      if (state.overdriveTier > prevOverdrive) {
+        Audio.playOverdriveSurge(state.overdriveTier, keyRootMidi);
+        state.tempoCalloutText = state.overdriveTier === 2 ? '⚡ 满频共振 ×2.0!' : '⚡ 心律超频 ×1.5!';
+        state.tempoCalloutColor = '#ffd166';
+        state.tempoCalloutTimer = 1.65;
+      }
+      /* Every 3 consecutive Perfects during Overdrive heals +1 HP if wounded */
+      if (state.perfectStreak > 0 && state.perfectStreak % 3 === 0 && state.hp < getActiveMaxHp()) {
+        state.hp = Math.min(getActiveMaxHp(), state.hp + 1);
+        state.overdriveHeals++;
+        healedByOverdrive = true;
+        state.tempoCalloutText = '⚡ 超频稳心 · 心率稳定 +1!';
+        state.tempoCalloutColor = '#2ef2a4';
+        state.tempoCalloutTimer = 1.75;
+      }
     } else if (grade === 'ok') {
       state.okCount++;
       state.combo++;
+      state.perfectStreak = Math.min(state.perfectStreak, 2);
+      state.overdriveTier = 0;
       if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-      state.score += 150 + state.combo * 8;
+      state.score += Math.round((150 + state.combo * 8) * proMult);
       Audio.playOkSfx(errSec < 0, keyRootMidi);
     } else {
       state.missCount++;
       state.combo = 0;
+      state.perfectStreak = 0;
+      state.overdriveTier = 0;
       if (!note.tutorial) {
         state.hp = Math.max(0, state.hp - 1);
       }
@@ -1755,6 +1846,7 @@
     var i;
 
     /* Chronological priority for double-beats (6.5 -> 7.0) + closest-unjudged arbitration */
+    var activeOkWin = getOkSec();
     for (i = 0; i < notes.length; i++) {
       var n = notes[i];
       if (n.judged) continue;
@@ -1771,18 +1863,18 @@
         ? Math.min(0.18, gapToPrev * 0.55)
         : EARLY_MISS_SEC;
       if (isUnjudgedPairSecond) {
-        var capAfterFirst = Math.max(0, n.time - (prevNote.time + OK_SEC));
+        var capAfterFirst = Math.max(0, n.time - (prevNote.time + activeOkWin));
         if (earlyLimit > capAfterFirst) {
           earlyLimit = capAfterFirst;
         }
       }
       var err = now - n.time;
-      if (n.type === 'double_first' && Math.abs(err) <= OK_SEC) {
+      if (n.type === 'double_first' && Math.abs(err) <= activeOkWin) {
         firstDoubleInWindow = n;
         firstDoubleErr = err;
         break;
       }
-      if (err >= -earlyLimit && err <= OK_SEC) {
+      if (err >= -earlyLimit && err <= activeOkWin) {
         var absErr = Math.abs(err);
         if (!candidate || absErr < candidateAbs) {
           candidate = n;
@@ -1820,13 +1912,17 @@
 
   function resizeGameCanvas() {
     if (!el.gameCanvas || !el.gameCanvas.parentElement) return;
-    var rect = el.gameCanvas.parentElement.getBoundingClientRect();
+    var rect = el.gameCanvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) {
+      var pEl = el.gameCanvas.parentElement;
+      rect = { width: pEl.clientWidth, height: pEl.clientHeight };
+    }
     if (rect.width < 10 || rect.height < 10) return;
     canvasDpr = Math.min(global.devicePixelRatio || 1, 2);
-    canvasW = Math.floor(rect.width);
-    canvasH = Math.floor(rect.height);
-    el.gameCanvas.width = Math.floor(canvasW * canvasDpr);
-    el.gameCanvas.height = Math.floor(canvasH * canvasDpr);
+    canvasW = rect.width;
+    canvasH = rect.height;
+    el.gameCanvas.width = Math.max(1, Math.round(canvasW * canvasDpr));
+    el.gameCanvas.height = Math.max(1, Math.round(canvasH * canvasDpr));
   }
 
   function getLayoutMetrics() {
@@ -2538,19 +2634,23 @@
         ctx.fillStyle = (state.combo >= 4) ? 'rgba(255, 209, 102, 0.65)' : 'rgba(46, 242, 164, 0.62)';
         ctx.fillRect(bx, y0 + 17 - bh, 3, bh);
       }
-      ctx.fillStyle = (state.combo >= 4) ? 'rgba(255, 226, 138, 0.82)' : 'rgba(46, 242, 164, 0.78)';
+      ctx.fillStyle = (state.overdriveTier >= 1 || state.combo >= 4) ? 'rgba(255, 226, 138, 0.92)' : 'rgba(46, 242, 164, 0.78)';
       ctx.font = '800 9.5px "SF Mono", Menlo, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
-      ctx.fillText('SYNC ×' + state.combo, rightEdge - barCount * 5 - 4, y0 + 7);
+      var syncTag = state.overdriveTier === 2
+        ? ('⚡满频×2 · ' + state.combo)
+        : (state.overdriveTier === 1 ? ('⚡超频×1.5 · ' + state.combo) : ('SYNC ×' + state.combo));
+      ctx.fillText(syncTag, rightEdge - barCount * 5 - 4, y0 + 7);
     }
     ctx.restore();
   }
 
   function drawRailTrack(ctx, trackIdx, isDual, song, phrase, localBeat, isActiveRail, m) {
     var cy = getTrackCenterY(trackIdx, isDual, m);
-    var railColor = (trackIdx === 1) ? '#ffd166' : '#2ef2a4';
-    var dimColor = (trackIdx === 1) ? 'rgba(255, 209, 102, 0.25)' : 'rgba(46, 242, 164, 0.25)';
+    var isOverdriveVisual = (state.overdriveTier >= 1);
+    var railColor = (trackIdx === 1 || isOverdriveVisual) ? '#ffd166' : '#2ef2a4';
+    var dimColor = (trackIdx === 1 || isOverdriveVisual) ? 'rgba(255, 209, 102, 0.28)' : 'rgba(46, 242, 164, 0.25)';
     var isCompactDual = isDual && m.isLandscape;
 
     /* Track header label */
@@ -2627,16 +2727,25 @@
         targets.push({ beat: 7.0, label: '靶心', labelPos: 'below', color: railColor, r: stdR });
       }
 
-      /* Draw double-beat electric bridge */
+      /* Draw double-beat pulsing electric cyan-gold bridge arc */
       if (mode === 'double') {
         var x65 = localBeatToX(6.5, m);
         var x70 = localBeatToX(7.0, m);
-        ctx.strokeStyle = 'rgba(56, 228, 255, 0.8)';
-        ctx.lineWidth = 2.5;
+        var arcMidX = (x65 + x70) * 0.5;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 228, 255, 0.88)';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.moveTo(x65, cy);
         ctx.lineTo(x70, cy);
         ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 209, 102, ' + (0.55 + state.beatPulse * 0.35).toFixed(3) + ')';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x65, cy - 4);
+        ctx.quadraticCurveTo(arcMidX, cy - 16 - state.beatPulse * 4, x70, cy - 4);
+        ctx.stroke();
+        ctx.restore();
       }
 
       /* Draw syncopation shift chevron from beat 7 */
@@ -2899,10 +3008,24 @@
           ctx.stroke();
 
           /* Crisp phosphor core */
-          ctx.strokeStyle = stg.coreColor;
+          ctx.strokeStyle = (isOverdriveVisual && stIdx >= 1) ? '#fff4c4' : stg.coreColor;
           ctx.lineWidth = stg.coreW;
           ctx.globalAlpha = stg.coreA;
           ctx.stroke();
+
+          /* Tier-2 Full Overdrive dual harmonic emerald overtone trace */
+          if (state.overdriveTier >= 2 && stIdx === 2) {
+            ctx.strokeStyle = 'rgba(46, 242, 164, 0.62)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            for (pi = 0; pi < pts.length; pi++) {
+              var hox = localBeatToX(pts[pi], m);
+              var hoy = cy + ecgWaveOffset(pts[pi], phraseSpikes) * waveScale - 4.5;
+              if (pi === 0) ctx.moveTo(hox, hoy);
+              else ctx.lineTo(hox, hoy);
+            }
+            ctx.stroke();
+          }
         }
 
         /* Extra emerald-gold glow highlight directly on every stamped Perfect QRS spike */
@@ -2931,12 +3054,13 @@
           }
         }
 
-        /* Check beat-relative amber pre-charge halo on ECG head orb before target */
+        /* Check beat-relative amber pre-charge halo on ECG head orb before target (suppressed during blackout blind-count!) */
+        var isBlackoutActive = !!(phrase.blackoutStart > 0 && !phraseAlreadyJudged && visualHeadBeat >= phrase.blackoutStart - 0.35);
         var orbPreCharge = false;
         var nextTargetBeat = (phrase.mode === 'double' || phrase.mode === 'sync_early')
           ? 6.5
           : ((phrase.mode === 'sync_late') ? 7.5 : 7.0);
-        if (!phraseAlreadyJudged && visualHeadBeat >= nextTargetBeat - 1.05 && visualHeadBeat <= nextTargetBeat + 0.15) {
+        if (!isBlackoutActive && !phraseAlreadyJudged && visualHeadBeat >= nextTargetBeat - 1.05 && visualHeadBeat <= nextTargetBeat + 0.15) {
           orbPreCharge = true;
         }
 
@@ -3504,8 +3628,8 @@
       }
     }
 
-    /* Aliasing-free sweeping trace */
-    var head = Math.min(7.2, cycleBeat);
+    /* Aliasing-free sweeping trace cleanly centered on Beat 7 bullseye */
+    var head = Math.min(7.0, cycleBeat);
     var tPts = buildEcgSampleBeats(1.0, head, null);
     ctx.save();
     ctx.lineJoin = 'round';
@@ -3670,24 +3794,53 @@
       el.hudBpmLed.classList.remove('led-on');
     }
 
-    /* 2. Check for missed notes past +OK_SEC */
+    /* 2. Check for missed notes past +activeOkWin + dynamic next-note defib hint */
     var notes = song.notes;
+    var activeOkWin = getOkSec();
     var chargeActive = false;
+    var nextHintMode = shouldSoftenBlackout ? 'blackout' : 'standard';
+    var nextUnjudgedFound = false;
     var i;
     for (i = 0; i < notes.length; i++) {
       var n = notes[i];
       if (n.judged) continue;
       var delta = now - n.time;
-      if (delta > OK_SEC) {
+      if (delta > activeOkWin) {
         judgeNote(n, delta, false);
         if (state.songFinished || state.failingOut) return;
-      } else if (curBeat >= n.beat - 1.05 && delta <= OK_SEC) {
-        chargeActive = true;
+      } else {
+        if (!nextUnjudgedFound) {
+          nextUnjudgedFound = true;
+          if (!shouldSoftenBlackout) {
+            if (n.type === 'double_first' || n.type === 'double_second') nextHintMode = 'double';
+            else if (n.type === 'sync_early') nextHintMode = 'sync_early';
+            else if (n.type === 'sync_late') nextHintMode = 'sync_late';
+            else nextHintMode = 'standard';
+          }
+        }
+        if (curBeat >= n.beat - 1.05 && delta <= activeOkWin) {
+          chargeActive = true;
+        }
       }
     }
 
-    /* Highlight Defib pad when target beat is imminent */
-    if (chargeActive) {
+    if (el.defibHintText && nextHintMode !== state.lastDefibHintMode) {
+      state.lastDefibHintMode = nextHintMode;
+      if (nextHintMode === 'blackout') {
+        el.defibHintText.innerHTML = '🎧 屏幕断片 · 听怀表节拍盲数起搏';
+      } else if (nextHintMode === 'double') {
+        el.defibHintText.innerHTML = '⚡ 危急双拍 · 6.5 + 7 连续按两下！';
+      } else if (nextHintMode === 'sync_early') {
+        el.defibHintText.innerHTML = '⚡ 抢拍切分 · 提前在 6.5 拍按下！';
+      } else if (nextHintMode === 'sync_late') {
+        el.defibHintText.innerHTML = '⚡ 反拍切分 · 延后至 7.5 拍按下！';
+      } else {
+        el.defibHintText.innerHTML = '数到第 7 拍按下<span class="kb-hint"> · SPACE / J</span>';
+      }
+    }
+
+    /* Highlight Defib pad when target beat is imminent (strictly suppressed during blackout blind-count!) */
+    if (chargeActive && !shouldSoftenBlackout) {
       el.btnDefib.classList.add('pad-charge');
     } else {
       el.btnDefib.classList.remove('pad-charge');
@@ -3777,13 +3930,26 @@
   /* ==================== EVENTS & INPUT BINDINGS ==================== */
   function openSettingsModal(returnTo) {
     state.settingsReturnTo = returnTo;
+    state.modalStack = 'settings';
     refreshSettingsUI();
-    el.overlaySettings.classList.add('overlay-open');
+    setOverlayOpen(el.overlaySettings, true);
   }
 
   function closeSettingsModal() {
-    el.overlaySettings.classList.remove('overlay-open');
+    setOverlayOpen(el.overlaySettings, false);
     state.settingsReturnTo = null;
+    if (state.modalStack === 'settings') state.modalStack = null;
+  }
+
+  function openMusicboxModal() {
+    state.modalStack = 'musicbox';
+    refreshMusicboxUI();
+    setOverlayOpen(el.overlayMusicbox, true);
+  }
+
+  function closeMusicboxModal() {
+    setOverlayOpen(el.overlayMusicbox, false);
+    if (state.modalStack === 'musicbox') state.modalStack = null;
   }
 
   /* Zero-latency pointerdown with primary-button guard & touchstart/mousedown fallback */
@@ -3836,7 +4002,7 @@
         }
         if (el.overlayMusicbox.classList.contains('overlay-open')) {
           e.preventDefault();
-          el.overlayMusicbox.classList.remove('overlay-open');
+          closeMusicboxModal();
           return;
         }
       }
@@ -3925,6 +4091,23 @@
       }
     });
 
+    global.addEventListener('blur', function () {
+      if (state.screen === 'playing' && !state.paused && !state.failingOut) {
+        pauseGameplay('窗口失焦已自动锁定节拍');
+      }
+      Audio.suspendForBackground();
+      stopMainLoop();
+    });
+
+    global.addEventListener('focus', function () {
+      if (typeof document === 'undefined' || !document.hidden) {
+        if (state.screen !== 'playing' || state.paused) {
+          Audio.resumeFromBackground();
+        }
+        startMainLoop();
+      }
+    });
+
     /* Title screen buttons */
     el.btnStartDuty.addEventListener('click', function () {
       Audio.unlockAudio();
@@ -3945,9 +4128,19 @@
     el.btnOpenMusicbox.addEventListener('click', function () {
       Audio.unlockAudio();
       Audio.playUiClick();
-      refreshMusicboxUI();
-      el.overlayMusicbox.classList.add('overlay-open');
+      openMusicboxModal();
     });
+
+    if (el.btnProMode) {
+      el.btnProMode.addEventListener('click', function () {
+        Audio.unlockAudio();
+        Audio.playUiClick();
+        saveState.settings.proMode = !saveState.settings.proMode;
+        safeSaveData(saveState);
+        refreshTitleUI();
+        refreshSettingsUI();
+      });
+    }
 
     el.btnOpenSettings.addEventListener('click', function () {
       Audio.unlockAudio();
@@ -4023,8 +4216,7 @@
     el.btnResHome.addEventListener('click', function () {
       Audio.playUiClick();
       goToTitle();
-      refreshMusicboxUI();
-      el.overlayMusicbox.classList.add('overlay-open');
+      openMusicboxModal();
     });
 
     el.btnResNext.addEventListener('click', function () {
@@ -4040,9 +4232,8 @@
     /* Ending modal buttons */
     el.btnEndingMusicbox.addEventListener('click', function () {
       Audio.playUiClick();
-      el.overlayEnding.classList.remove('overlay-open');
-      refreshMusicboxUI();
-      el.overlayMusicbox.classList.add('overlay-open');
+      setOverlayOpen(el.overlayEnding, false);
+      openMusicboxModal();
     });
 
     el.btnEndingHome.addEventListener('click', function () {
@@ -4053,7 +4244,7 @@
     /* Music Box modal */
     el.btnMusicboxClose.addEventListener('click', function () {
       Audio.playUiClick();
-      el.overlayMusicbox.classList.remove('overlay-open');
+      closeMusicboxModal();
     });
 
     el.btnMusicboxViewEnding.addEventListener('click', function () {
@@ -4086,6 +4277,17 @@
       Audio.playUiClick();
       closeSettingsModal();
     });
+
+    if (el.setProBtn) {
+      el.setProBtn.addEventListener('click', function () {
+        Audio.unlockAudio();
+        Audio.playUiClick();
+        saveState.settings.proMode = !saveState.settings.proMode;
+        safeSaveData(saveState);
+        refreshTitleUI();
+        refreshSettingsUI();
+      });
+    }
 
     el.setSoundBtn.addEventListener('click', function () {
       Audio.unlockAudio();
@@ -4174,6 +4376,7 @@
         saveState.settings.reduceShake = !!loaded.settings.reduceShake;
         saveState.settings.reduceGlitch = !!loaded.settings.reduceGlitch;
         saveState.settings.reduceFlash = !!loaded.settings.reduceFlash;
+        saveState.settings.proMode = !!loaded.settings.proMode;
         var loadedOffset = parseInt(loaded.settings.offsetMs, 10) || 0;
         saveState.settings.offsetMs = Math.max(OFFSET_MIN_MS, Math.min(OFFSET_MAX_MS, loadedOffset));
       }

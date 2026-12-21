@@ -286,7 +286,7 @@
       '保温杯里的红枣茶还冒着热气',
       '车灯穿过黎明前的细雨，节奏越来越稳',
       '“大夫，我好像不那么喘了……”',
-      '最后两段，把陈叔的心跳稳稳送回正轨！',
+      '危急双拍！听清 5.5 预警，6.5 + 7 连续双击起搏！',
       '平安抵达！明早准时送女儿去考场！'
     ];
     var i;
@@ -296,7 +296,7 @@
         startBeat: 2 + i * 8,
         endBeat: 10 + i * 8,
         track: 0,
-        mode: 'standard',
+        mode: i === 8 ? 'double' : 'standard',
         tutorial: i < 2,
         blackoutStart: 0,
         keyRootMidi: 65,
@@ -407,8 +407,8 @@
       ageRole: '52岁 · 夜班出租车司机',
       bpmLabel: '96 BPM',
       genreLabel: '温柔 Lo-Fi 摇摆',
-      mechanicTag: '标准 7 拍',
-      mechanicDesc: '听清 1-2-3-4-5-6 节拍，在脉冲抵达【第 7 拍靶心】时按下除颤键！前两小节含温柔教学引导。',
+      mechanicTag: '7拍 · 危急双拍',
+      mechanicDesc: '听清 1-6 拍，第 7 拍按下除颤！3/6 连完美触发超频回血，末段含 6.5+7 双拍高潮。',
       accentColor: '#2ef2a4',
       themeColor: '#f7b754',
       portraitId: 'chen',
