@@ -619,6 +619,50 @@
       accent: '#c48bff',
       desc: '计分含 3 种以上花色时倍率 ×2.5',
       lore: '三象交辉，星盘定鼎'
+    },
+    {
+      id: 'xuleifu',
+      name: '蓄雷符',
+      glyph: '雷',
+      tag: '蓄雷',
+      rarity: 'rare',
+      cost: 5,
+      accent: '#ffd866',
+      desc: '本重每重掷1次，总倍率永久 +0.35×',
+      lore: '弃旧蓄雷，一落破霄'
+    },
+    {
+      id: 'ranyuyin',
+      name: '染玉印',
+      glyph: '染',
+      tag: '染玉',
+      rarity: 'rare',
+      cost: 6,
+      accent: '#5de8ff',
+      desc: '清一色/清龙顺 +40筹，且首牌临时琉璃重触',
+      lore: '同象染玉，清响重鸣'
+    },
+    {
+      id: 'wuxinglian',
+      name: '连环顺符',
+      glyph: '环',
+      tag: '阶×',
+      rarity: 'rare',
+      cost: 6,
+      accent: '#4be39c',
+      desc: '五连顺/清龙顺每含1枚≥6点牌，总倍 ×1.25',
+      lore: '高位连环，阶乘破阵'
+    },
+    {
+      id: 'dujieyin',
+      name: '誓劫金印',
+      glyph: '誓',
+      tag: '誓×2',
+      rarity: 'legend',
+      cost: 7,
+      accent: '#ff6e6e',
+      desc: '立誓破局时总倍 ×2.0；未立誓时 +10倍',
+      lore: '血誓为引，翻倍定鼎'
     }
   ];
 
@@ -929,10 +973,15 @@
     return count;
   }
 
-  function estimateHandScore(tiles, handLevels, talismans, stageConfig, stateSnap, heldTiles) {
+  function previewHandResonance(tiles, handLevels, talismans, stageConfig, stateSnap, heldTiles) {
     var evalRes = evaluateHand(tiles, handLevels, talismans, stageConfig);
+    var slotFlags = [];
+    var i, tIdx;
+    for (tIdx = 0; tIdx < (talismans ? talismans.length : 0); tIdx++) {
+      slotFlags.push(false);
+    }
     if (!evalRes || !evalRes.ruleValid) {
-      return -1;
+      return { total: -1, chips: 0, mult: 0, resonanceCount: 0, slotFlags: slotFlags };
     }
     var chips = evalRes.baseChips;
     var mult = evalRes.baseMult;
@@ -940,7 +989,10 @@
     var firstZhuqueCut = false;
     var firstTileSeen = false;
     var scoredSuits = {};
-    var i, j, tile, triggers, tIdx, effId;
+    var isFlushHand = (evalRes.isFlush || evalRes.typeId === 'flush' || evalRes.typeId === 'straight_flush');
+    var isStraightHand = (evalRes.typeId === 'straight' || evalRes.typeId === 'straight_flush');
+    var highRankCount = 0;
+    var j, tile, triggers, effId;
 
     for (i = 0; i < tiles.length; i++) {
       tile = tiles[i];
@@ -951,6 +1003,9 @@
         continue;
       }
       scoredSuits[tile.suit] = true;
+      if (tile.rank >= 6) {
+        highRankCount++;
+      }
       triggers = 1;
       if (tile.jade === 'glass') {
         triggers += 1;
@@ -958,8 +1013,13 @@
       if (!firstTileSeen) {
         firstTileSeen = true;
         for (tIdx = 0; tIdx < talismans.length; tIdx++) {
-          if (resolveTalismanEffectId(talismans, tIdx) === 'shuangsheng') {
+          effId = resolveTalismanEffectId(talismans, tIdx);
+          if (effId === 'shuangsheng') {
             triggers += 1;
+            slotFlags[tIdx] = true;
+          } else if (effId === 'ranyuyin' && isFlushHand) {
+            triggers += 1;
+            slotFlags[tIdx] = true;
           }
         }
       }
@@ -977,19 +1037,27 @@
         }
         for (tIdx = 0; tIdx < talismans.length; tIdx++) {
           effId = resolveTalismanEffectId(talismans, tIdx);
-          if (effId === 'chiyan' && tile.suit === 'zhuque') mult = Math.round((mult + 4) * 10) / 10;
-          else if (effId === 'xuanshui' && tile.suit === 'xuanwu') chips += 30;
-          else if (effId === 'baihuxiao' && tile.suit === 'baihu') mult = Math.round((mult + 4) * 10) / 10;
-          else if (effId === 'qinglongyin' && tile.suit === 'qinglong') chips += 30;
-          else if (effId === 'qimen' && (tile.rank % 2 === 1)) {
+          if (effId === 'chiyan' && tile.suit === 'zhuque') {
+            mult = Math.round((mult + 4) * 10) / 10;
+            slotFlags[tIdx] = true;
+          } else if (effId === 'xuanshui' && tile.suit === 'xuanwu') {
+            chips += 30;
+            slotFlags[tIdx] = true;
+          } else if (effId === 'baihuxiao' && tile.suit === 'baihu') {
+            mult = Math.round((mult + 4) * 10) / 10;
+            slotFlags[tIdx] = true;
+          } else if (effId === 'qinglongyin' && tile.suit === 'qinglong') {
+            chips += 30;
+            slotFlags[tIdx] = true;
+          } else if (effId === 'qimen' && (tile.rank % 2 === 1)) {
             chips += 22;
             mult = Math.round((mult + 2) * 10) / 10;
+            slotFlags[tIdx] = true;
           }
         }
       }
     }
 
-    /* Held-in-hand Iron tiles (+5 Mult each) */
     if (heldTiles && heldTiles.length > 0) {
       for (i = 0; i < heldTiles.length; i++) {
         if (heldTiles[i].jade === 'iron') {
@@ -1000,42 +1068,87 @@
 
     var suitCount = Object.keys(scoredSuits).length;
     var rerollsLeft = stateSnap ? stateSnap.rerollsLeft : 0;
+    var rerollsUsed = stateSnap ? (stateSnap.stageRerollsUsed || 0) : 0;
     var playsLeft = stateSnap ? stateSnap.playsLeft : 2;
     var coins = stateSnap ? stateSnap.coins : 0;
     var jadeCount = stateSnap ? stateSnap.deckJadeCount : 3;
     var snowballMult = stateSnap ? stateSnap.snowballMult : 4;
     var diceUsed = stateSnap ? stateSnap.stageDiceUsed : 0;
+    var oathActive = !!(stateSnap && stateSnap.oathActive);
 
     for (tIdx = 0; tIdx < talismans.length; tIdx++) {
       effId = resolveTalismanEffectId(talismans, tIdx);
       if (effId === 'suanpangui' && rerollsLeft > 0) {
         mult = Math.round((mult + rerollsLeft * 6) * 10) / 10;
+        slotFlags[tIdx] = true;
       } else if (effId === 'pofu' && playsLeft === 1) {
         mult = Math.round(mult * 3 * 10) / 10;
-      } else if (effId === 'lianshun' && (evalRes.typeId === 'straight' || evalRes.typeId === 'straight_flush')) {
+        slotFlags[tIdx] = true;
+      } else if (effId === 'lianshun' && isStraightHand) {
         chips += 50;
         mult = Math.round((mult + 14) * 10) / 10;
-      } else if (effId === 'qingyisezun' && (evalRes.isFlush || evalRes.typeId === 'flush' || evalRes.typeId === 'straight_flush')) {
+        slotFlags[tIdx] = true;
+      } else if (effId === 'qingyisezun' && isFlushHand) {
         mult = Math.round(mult * 2.2 * 10) / 10;
+        slotFlags[tIdx] = true;
       } else if (effId === 'yujiangyin' && jadeCount > 0) {
         var yMul = Math.round((1 + jadeCount * 0.15) * 100) / 100;
         mult = Math.round(mult * yMul * 10) / 10;
+        slotFlags[tIdx] = true;
       } else if (effId === 'gunxueqiu') {
         mult = Math.round((mult + snowballMult) * 10) / 10;
+        slotFlags[tIdx] = true;
       } else if (effId === 'chengshuang' && (evalRes.typeId === 'pair' || evalRes.typeId === 'two_pair' || evalRes.typeId === 'full_house' || evalRes.typeId === 'four_kind')) {
         mult = Math.round((mult + 8) * 10) / 10;
+        slotFlags[tIdx] = true;
       } else if (effId === 'jubaopen' && coins > 0) {
         mult = Math.round((mult + Math.min(20, coins)) * 10) / 10;
+        slotFlags[tIdx] = true;
       } else if (effId === 'lingquan' && diceUsed > 0) {
         mult = Math.round((mult + diceUsed * 4) * 10) / 10;
+        slotFlags[tIdx] = true;
       } else if (effId === 'huntianyi') {
         chips += 45;
+        slotFlags[tIdx] = true;
       } else if (effId === 'tiansuan' && suitCount >= 3) {
         mult = Math.round(mult * 2.5 * 10) / 10;
+        slotFlags[tIdx] = true;
+      } else if (effId === 'xuleifu' && rerollsUsed > 0) {
+        var xMul = Math.round((1 + rerollsUsed * 0.35) * 100) / 100;
+        mult = Math.round(mult * xMul * 10) / 10;
+        slotFlags[tIdx] = true;
+      } else if (effId === 'ranyuyin' && isFlushHand) {
+        chips += 40;
+        slotFlags[tIdx] = true;
+      } else if (effId === 'wuxinglian' && isStraightHand && highRankCount > 0) {
+        var wMul = Math.round(Math.pow(1.25, highRankCount) * 100) / 100;
+        mult = Math.round(mult * wMul * 10) / 10;
+        slotFlags[tIdx] = true;
+      } else if (effId === 'dujieyin') {
+        if (oathActive) {
+          mult = Math.round(mult * 2 * 10) / 10;
+        } else {
+          mult = Math.round((mult + 10) * 10) / 10;
+        }
+        slotFlags[tIdx] = true;
       }
     }
 
-    return Math.round(chips * mult);
+    var resCount = 0;
+    for (tIdx = 0; tIdx < slotFlags.length; tIdx++) {
+      if (slotFlags[tIdx]) resCount++;
+    }
+    return {
+      total: Math.round(chips * mult),
+      chips: chips,
+      mult: mult,
+      resonanceCount: resCount,
+      slotFlags: slotFlags
+    };
+  }
+
+  function estimateHandScore(tiles, handLevels, talismans, stageConfig, stateSnap, heldTiles) {
+    return previewHandResonance(tiles, handLevels, talismans, stageConfig, stateSnap, heldTiles).total;
   }
 
   function findBestSelection(hand, handLevels, talismans, stageConfig, stateSnap) {
@@ -1082,7 +1195,7 @@
     };
   }
 
-  function getDominantSuit(hand, excludeUid, excludeSuit) {
+  function getDominantSuit(hand, excludeUid, excludeSuit, sealedSuit) {
     var counts = { zhuque: 0, xuanwu: 0, baihu: 0, qinglong: 0 };
     var i;
     for (i = 0; i < hand.length; i++) {
@@ -1092,13 +1205,16 @@
       if (excludeSuit && hand[i].suit === excludeSuit) {
         continue;
       }
+      if (sealedSuit && hand[i].suit === sealedSuit) {
+        continue;
+      }
       counts[hand[i].suit] = (counts[hand[i].suit] || 0) + 1;
     }
     var bestSuit = null;
     var bestVal = 0;
     for (i = 0; i < SUIT_ORDER.length; i++) {
       var sid = SUIT_ORDER[i];
-      if (excludeSuit && sid === excludeSuit) {
+      if ((excludeSuit && sid === excludeSuit) || (sealedSuit && sid === sealedSuit)) {
         continue;
       }
       if (counts[sid] > bestVal) {
@@ -1133,6 +1249,7 @@
     evaluateHand: evaluateHand,
     resolveTalismanEffectId: resolveTalismanEffectId,
     countDeckJades: countDeckJades,
+    previewHandResonance: previewHandResonance,
     estimateHandScore: estimateHandScore,
     findBestSelection: findBestSelection,
     getDominantSuit: getDominantSuit

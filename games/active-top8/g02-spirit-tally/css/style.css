@@ -492,11 +492,11 @@ button:focus-visible {
   padding-right: var(--side-pad-right);
 }
 
-/* Top bar with strict Baidu capsule avoidance on mobile & >=12px gap to dealer-card */
+/* Top bar with strict Baidu 116x56 capsule avoidance on mobile & >=12px gap to dealer-card */
 .top-bar {
   padding-top: calc(var(--safe-top) + 8px);
   padding-left: var(--side-pad-left);
-  padding-right: calc(var(--safe-right) + 104px);
+  padding-right: calc(var(--safe-right) + 118px);
   padding-bottom: 8px;
 }
 
@@ -504,19 +504,19 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding-right: 12px;
+  gap: 5px;
+  padding-right: 4px;
 }
 
 .stage-pill {
   pointer-events: auto;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 10px;
   background: linear-gradient(180deg, rgba(16, 52, 39, 0.94), rgba(8, 29, 22, 0.96));
   border: 1px solid rgba(229, 183, 90, 0.52);
   color: var(--gold-bright);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
@@ -524,7 +524,7 @@ button:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 152px;
+  max-width: 142px;
 }
 
 .top-tools {
@@ -543,6 +543,12 @@ button:focus-visible {
   background: var(--panel-bg);
   border: 1px solid rgba(229, 183, 90, 0.44);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dealer-card.oath-active {
+  border-color: rgba(255, 92, 92, 0.82);
+  box-shadow: 0 0 16px rgba(239, 71, 71, 0.36), inset 0 0 12px rgba(239, 71, 71, 0.14);
 }
 
 .dealer-head {
@@ -874,6 +880,23 @@ button:focus-visible {
   box-shadow: 0 0 14px rgba(255, 82, 102, 0.55);
 }
 
+.tal-slot.resonating {
+  border-color: #ffe28a;
+  box-shadow: 0 0 13px rgba(246, 203, 90, 0.65), inset 0 0 8px rgba(246, 203, 90, 0.22);
+  transform: translateY(-2px);
+}
+
+.tal-slot.resonating::after {
+  content: '✦';
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 9px;
+  line-height: 1;
+  color: #ffe791;
+  pointer-events: none;
+}
+
 .tal-pop {
   position: absolute;
   top: -16px;
@@ -969,17 +992,63 @@ button:focus-visible {
 .score-machine-top {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 6px;
   margin-bottom: 4px;
-  min-height: 17px;
+  min-height: 28px;
+}
+
+.score-hand-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.oath-btn {
+  pointer-events: auto;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 114, 98, 0.78);
+  background: linear-gradient(180deg, rgba(132, 27, 27, 0.92), rgba(76, 14, 18, 0.96));
+  color: #ffe8a8;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  box-shadow: 0 0 10px rgba(239, 71, 71, 0.32);
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.oath-btn:active {
+  transform: scale(0.95);
+}
+
+.oath-btn.active {
+  border-color: #ffd970;
+  background: linear-gradient(180deg, rgba(176, 38, 32, 0.96), rgba(108, 20, 20, 0.98));
+  color: #fff3c4;
+  box-shadow: 0 0 14px rgba(255, 198, 86, 0.55);
+}
+
+.oath-btn.hidden {
+  display: none;
 }
 
 .hand-label {
   font-size: 12px;
   font-weight: 800;
   color: var(--ivory);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hand-label.warning {
