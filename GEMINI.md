@@ -25,10 +25,14 @@
 
 ---
 
-## 3. 工程协作与单一真相源纪律
-- **唯一主线真相源（Single Source of Truth）**：本仓库（`github.com/baijl9924/baidu-s5`）与本地 `games/` 目录现为 **唯一精修与封包真相源**（全部 11 款主力与候选已拉齐并修完 P0/P1 红线）。`s36:/srv/game-iter/` 上的自动化守护进程因额度耗尽与低采纳率已不再作为主线真相源；若今后重新启用 `s36` 自动迭代，必须单向合并回本仓并通过 `python tools/s5_preflight.py check <目录>` 门禁，严禁双向乱写。`s36:/srv/baidu-s5` 仅作本仓的只读/Linux 压测与打包镜像。
-- **先备后改、隔离单款**：大改任何一款游戏前，通过 Git 提交形成可回滚快照（并保留 `.v0.bak` 习惯，但不入库）；单次任务严禁串改其他游戏目录；完整保留 `bjh_meta/` 与 `check_result.data`。
-- **真盲评原则**：做版本对比评审时，使用 `.agents/skills/s5-blind-ab-evolution/scripts/blind_ab.py`（自动抹平所有文件 mtime、剥离历史日志与元数据），采用匿名随机 A/B 对照 + 实机截图 + 源码核验，拒绝自嗨打分。
+## 3. 工程协作与 GitHub 版本管理纪律（`baijl9924/baidu-s5`）
+- **唯一主线真相源（Single Source of Truth）**：GitHub 私有仓 **`https://github.com/baijl9924/baidu-s5`**（`main` 分支）是唯一版本真相源；主开发与实测工坊已迁至 **`jp-any:/srv/baidu-s5`**（Antigravity App `SSH: jp-any` 直接打开），本地 `C:\Users\baiji\Desktop\野生比赛\baidu-s5` 通过 `git pull/push` 保持同步。`s36` 已归档为只读冷备，不再写入。
+- **玩法改造必须走「独立分支 + GitHub PR + 人工试玩拍板」**：
+  1. 严禁把未验证的大改直接提交到 `main`；每次针对某一款游戏的玩法重构或机制升级，先确保 `main` 与 `origin/main` 同步，再切独立分支 **`feat/<slug>-<short-topic>`**（例如 `feat/g01-spirit-rank`、`feat/g08-vibe-streak`）；
+  2. 每轮只改**单一款游戏**（严禁串改其它游戏目录），并保留 `bjh_meta/` 与 `check_result.data`；
+  3. 改造完成后必须通过 `check.py`（`hard: 0` 且不增 `soft`）和四视口 + 断权实机探针（`.venv/bin/python .agents/skills/s5-playtest-qa/scripts/s5_qa_probe.py` 或 `/srv/game-iter/scripts/playtest_harness.mjs`），再推送分支 `git push -u origin feat/<...>` 并用 `gh pr create` 提 PR 到 `main`（自动触发 GitHub Actions `s5-preflight.yml` CI）；
+  4. **禁止模型给自己打分或擅自合并 PR**：PR 正文只写客观事实（改动机制、60 秒触发步骤、实机截图、红线门禁结果、对比试玩路径 `/cand/<分支名>/`），由作者亲自上手玩后决定合并（`gh pr merge`）还是打回继续迭代。
+- **禁止模型打分 / 实机为准**：不再使用 GPT 或任何模型输出分数决定晋级；所有玩法迭代由作者实玩拍板，所有红线与缺陷修复以客观探针和 GitHub Actions CI 为准。
 
 ---
 
