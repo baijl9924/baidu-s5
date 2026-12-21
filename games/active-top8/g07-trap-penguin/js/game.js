@@ -183,6 +183,8 @@
 
   var hudExitsBadge = document.getElementById('hud-exits-badge');
   var hudDistBadge = document.getElementById('hud-dist-badge');
+  var btnDecoy = document.getElementById('btn-decoy');
+  var decoyLabel = document.getElementById('decoy-label');
   var btnDoubleSeal = document.getElementById('btn-double-seal');
   var doubleSealLabel = document.getElementById('double-seal-label');
   var doubleSealPips = document.getElementById('double-seal-pips');
@@ -302,6 +304,8 @@
     return {
       usedUndo: false,
       usedDoubleSeal: false,
+      usedDecoy: false,
+      decoyBaited: 0,
       portalSealed: false,
       trapBaited: 0,
       usedAutoSweep: false,
@@ -313,6 +317,8 @@
     return {
       usedUndo: !!rs.usedUndo,
       usedDoubleSeal: !!rs.usedDoubleSeal,
+      usedDecoy: !!rs.usedDecoy,
+      decoyBaited: rs.decoyBaited || 0,
       portalSealed: !!rs.portalSealed,
       trapBaited: rs.trapBaited || 0,
       usedAutoSweep: !!rs.usedAutoSweep,
@@ -371,7 +377,10 @@
     sealedIsland: [],
     sealedCageWalls: [],
 
-    // Original Tactical Skill: Dorm Double-Seal (宿管双封) + Choke-Cut + Border Rescue Guard
+    // Original Tactical Skills: Fake Campus Gate Decoy (纸板假校门) + Dorm Double-Seal (宿管双封)
+    decoyLeft: 1,
+    decoyArmed: false,
+    stunKind: 'freeze',       // 'freeze' | 'decoy'
     tacticalEnergy: 0,        // 0..2
     doubleSealArmed: false,
     doubleSealPending: 0,     // 1 while waiting for the 2nd free wall
@@ -1040,6 +1049,9 @@
       tacticalEnergy: state.tacticalEnergy,
       doubleSealArmed: state.doubleSealArmed,
       doubleSealPending: state.doubleSealPending,
+      decoyLeft: state.decoyLeft,
+      decoyArmed: state.decoyArmed,
+      stunKind: state.stunKind,
       interceptStreak: state.interceptStreak,
       roundStats: cloneRoundStats(state.roundStats),
       turnRngState: (state.turnRng && typeof state.turnRng.getState === 'function') ? state.turnRng.getState() : null,
@@ -1068,6 +1080,9 @@
     state.tacticalEnergy = snap.tacticalEnergy || 0;
     state.doubleSealArmed = !!snap.doubleSealArmed;
     state.doubleSealPending = snap.doubleSealPending || 0;
+    state.decoyLeft = (typeof snap.decoyLeft === 'number') ? snap.decoyLeft : 1;
+    state.decoyArmed = !!snap.decoyArmed;
+    state.stunKind = snap.stunKind || 'freeze';
     state.interceptStreak = snap.interceptStreak || 0;
     state.borderRescueWarnedAt = 0;
     if (snap.roundStats) {
@@ -1156,11 +1171,47 @@
     }
 
     state.doubleSealArmed = !state.doubleSealArmed;
+    if (state.doubleSealArmed) state.decoyArmed = false;
     Audio.playUI();
     triggerHaptic(10, false);
     if (state.doubleSealArmed) {
       var p2 = cellToPixel(state.pos.r, state.pos.c);
       floaters.spawn(p2.x, p2.y - metrics.hexR * 1.55, '宿管双封已备！连拍 2 格', '#7c2d12', '#fde047', 13);
+    }
+    updateHUD();
+    return true;
+  }
+
+  function toggleDecoy() {
+    if (state.screen !== 'playing') return false;
+    if (state.autoSweep.active || state.autoSweep.pending) return false;
+    if (state.sealed) return false;
+    if (modalSettings && !modalSettings.classList.contains('hidden')) return false;
+    if (state.doubleSealPending > 0) return false;
+
+    Audio.init();
+    if (state.decoyLeft <= 0) {
+      Audio.playReject();
+      var pt = cellToPixel(state.pos.r, state.pos.c);
+      floaters.spawn(pt.x, pt.y - metrics.hexR * 1.5, '本局纸板假校门已用完', '#78350f', '#fef9c3', 11);
+      return false;
+    }
+    if (AI.isBorderCell(state.pos.r, state.pos.c, BOARD_SIZE) && state.frozenTurns === 0) {
+      Audio.playReject();
+      return false;
+    }
+    if (state.anim.active && (state.anim.kind === 'escape' || AI.isBorderCell(state.anim.toR, state.anim.toC, BOARD_SIZE))) {
+      Audio.playReject();
+      return false;
+    }
+
+    state.decoyArmed = !state.decoyArmed;
+    if (state.decoyArmed) state.doubleSealArmed = false;
+    Audio.playUI();
+    triggerHaptic(10, false);
+    if (state.decoyArmed) {
+      var dp = cellToPixel(state.pos.r, state.pos.c);
+      floaters.spawn(dp.x, dp.y - metrics.hexR * 1.55, '假校门已备！点内圈绿格立牌', '#0c4a6e', '#bae6fd', 12.5);
     }
     updateHUD();
     return true;
@@ -1198,6 +1249,9 @@
     state.tacticalEnergy = 0;
     state.doubleSealArmed = false;
     state.doubleSealPending = 0;
+    state.decoyLeft = 1;
+    state.decoyArmed = false;
+    state.stunKind = 'freeze';
     state.interceptStreak = 0;
     state.borderRescueWarnedAt = 0;
     state.touchAim.active = false;
@@ -1366,6 +1420,7 @@
 
     if (state.sealed) {
       state.doubleSealArmed = false;
+      state.decoyArmed = false;
     }
 
     rebuildDynamicMasks();
@@ -1383,7 +1438,7 @@
       });
       floaters.spawn(pt.x, pt.y - metrics.hexR * 1.6, '封死！一键收网', '#14532d', '#bbf7d0', 13);
       setBubble(pickMoodQuip('PANIC'), 2.0);
-    } else if (!silent && prevMood !== state.mood && state.screen === 'playing') {
+    } else if (!silent && prevMood !== state.mood && state.screen === 'playing' && state.clock >= state.bubbleUntil - 0.15) {
       setBubble(pickMoodQuip(state.mood), 2.0);
     }
 
@@ -1559,6 +1614,7 @@
     state.autoSweep.pending = false;
     state.queuedCell = null;
     state.doubleSealArmed = false;
+    state.decoyArmed = false;
     state.roundStats.usedAutoSweep = true;
 
     var openNbs = AI.getHexNeighbors(state.pos.r, state.pos.c, BOARD_SIZE).filter(function (nb) {
@@ -1709,7 +1765,13 @@
         animKind = 'slip';
         Audio.playSlip();
       } else if (lastEv.type === 'freeze') {
+        state.stunKind = 'freeze';
         Audio.playFreeze();
+      } else if (lastEv.type === 'decoy') {
+        animKind = 'decoy';
+        state.stunKind = 'decoy';
+        state.roundStats.decoyBaited++;
+        Audio.playDecoyBonk();
       }
     } else if (curInterval >= 0.06 || state.autoSweep.stepNum % 2 === 0) {
       // Avoid audio voice clutter during ultra-fast final domino acceleration
@@ -1743,8 +1805,101 @@
   }
 
   // =========================================================================
-  // Core Turn Execution (Border Guard -> Stamp -> Choke-Cut/Double-Seal -> AI)
+  // Core Turn Execution (Fake Gate Decoy -> Border Guard -> Stamp -> AI)
   // =========================================================================
+  function tryPlaceDecoy(r, c) {
+    if (AI.isBorderCell(r, c, BOARD_SIZE)) {
+      rejectPlacement(r, c, '假校门要立在内圈引诱！');
+      return false;
+    }
+    if (activeSpecialIdx[r * BOARD_SIZE + c] >= 0) {
+      rejectPlacement(r, c, '这格已有校园地形！');
+      return false;
+    }
+
+    Audio.init();
+    state.undoStack.push(createBoardSnapshot());
+    if (state.undoStack.length > 4) {
+      state.undoStack.shift();
+    }
+
+    state.decoyArmed = false;
+    state.decoyLeft = Math.max(0, state.decoyLeft - 1);
+    state.steps++;
+    state.roundStats.usedDecoy = true;
+    state.specials.push({ type: 'decoy', r: r, c: c, used: false });
+
+    var pt = cellToPixel(r, c);
+    Audio.playDecoyPlace();
+    camera.add(0.14);
+    triggerHaptic(12, false);
+    ripples.spawn(pt.x, pt.y, metrics.hexR * 0.6, metrics.hexR * 2.4, '#f59e0b', 0.34);
+    particles.burst(pt.x, pt.y, 9, ['#fde047', '#f59e0b', '#38bdf8', '#ffffff'], {
+      minSpeed: 42, maxSpeed: 145, size: 4.5, maxLife: 0.44, gravity: 150, shape: 'star'
+    });
+    var dToChar = AI.hexRingDist(state.pos.r, state.pos.c, r, c);
+    floaters.spawn(pt.x, pt.y - 18, dToChar <= 2 ? '立起假校门！诱饵生效!' : '伏击假校门已立！', '#78350f', '#fef08a', 12.5);
+
+    refreshBoardAnalysis(false, { skipIntent: true });
+    updateHUD();
+
+    var aiDecision = AI.chooseAIMove({
+      grid: state.grid,
+      pos: state.pos,
+      specials: state.specials,
+      frozenTurns: state.frozenTurns,
+      size: BOARD_SIZE
+    }, getActiveAIDepth());
+
+    if (aiDecision.action === 'trapped') {
+      handleWin();
+      return true;
+    }
+    if (aiDecision.action === 'frozen') {
+      var wasDecoyStun = state.stunKind === 'decoy';
+      state.frozenTurns = Math.max(0, state.frozenTurns - 1);
+      if (state.frozenTurns === 0) state.stunKind = 'freeze';
+      var fPt = cellToPixel(state.pos.r, state.pos.c);
+      Audio.playFreeze();
+      floaters.spawn(fPt.x, fPt.y - 24, wasDecoyStun ? '撞晕冒星星！跳过回合' : '断网卡顿！跳过回合', '#0369a1', '#bae6fd', 13);
+      refreshBoardAnalysis(true);
+      updateHUD();
+      return true;
+    }
+    if (aiDecision.action === 'escape') {
+      Audio.playStep('COCKY', state.skin);
+      startCharAnim('escape', state.pos.r, state.pos.c, aiDecision.target.r, aiDecision.target.c, 0.28, aiDecision.escapeDir, function () {
+        if (state.screen !== 'playing') return;
+        handleLoss('escape');
+      });
+      updateHUD();
+      return true;
+    }
+
+    var dest = aiDecision.target;
+    Audio.playStep(state.mood, state.skin);
+    startCharAnim('hop', state.pos.r, state.pos.c, dest.r, dest.c, 0.175, null, function () {
+      if (state.screen !== 'playing') return;
+      state.pos = { r: dest.r, c: dest.c };
+      state.squashX = 1.24;
+      state.squashY = 0.78;
+
+      var resolved = AI.resolveTileLanding({
+        grid: state.grid,
+        specials: state.specials,
+        size: BOARD_SIZE
+      }, dest.r, dest.c, state.turnRng);
+
+      if (resolved.events.length > 0) {
+        processSpecialEvents(resolved);
+      } else {
+        finishAITurn();
+      }
+    });
+
+    return true;
+  }
+
   function tryPlaceWall(r, c) {
     if (state.screen !== 'playing') return false;
     if (state.autoSweep.active || state.autoSweep.pending) return false;
@@ -1809,6 +1964,10 @@
       });
       updateHUD();
       return true;
+    }
+
+    if (state.decoyArmed && state.decoyLeft > 0 && !state.sealed && state.doubleSealPending === 0) {
+      return tryPlaceDecoy(r, c);
     }
 
     Audio.init();
@@ -1878,6 +2037,8 @@
       floaters.spawn(pt.x, pt.y - 16, '覆盖断网格', '#0c4a6e', '#e0f2fe', 11);
     } else if (sealedSpecial === 'slip') {
       floaters.spawn(pt.x, pt.y - 16, '覆盖手抖格', '#9a3412', '#ffedd5', 11);
+    } else if (sealedSpecial === 'decoy') {
+      floaters.spawn(pt.x, pt.y - 16, '覆盖假校门', '#78350f', '#fef08a', 11);
     }
 
     // 3. Evaluate Honest Choke-Cut Tactician Reward (disabled on Double-Seal's own walls to prevent self-recharge!)
@@ -1944,11 +2105,13 @@
     }
 
     if (aiDecision.action === 'frozen') {
+      var isDecoyStun = state.stunKind === 'decoy';
       state.frozenTurns = Math.max(0, state.frozenTurns - 1);
+      if (state.frozenTurns === 0) state.stunKind = 'freeze';
       var fPt = cellToPixel(state.pos.r, state.pos.c);
       Audio.playFreeze();
-      floaters.spawn(fPt.x, fPt.y - 24, '断网卡顿！跳过回合', '#0369a1', '#bae6fd', 13);
-      setBubble(pickSkinEventQuip('freeze'), 1.8);
+      floaters.spawn(fPt.x, fPt.y - 24, isDecoyStun ? '撞晕冒星星！跳过回合' : '断网卡顿！跳过回合', isDecoyStun ? '#78350f' : '#0369a1', isDecoyStun ? '#fef08a' : '#bae6fd', 13);
+      setBubble(pickSkinEventQuip(isDecoyStun ? 'decoy' : 'freeze'), 1.8);
       refreshBoardAnalysis(true);
       updateHUD();
       return true;
@@ -1993,8 +2156,38 @@
     var ev0 = resolved.events[0];
     var finalPos = resolved.pos;
 
+    if (ev0.type === 'decoy') {
+      state.frozenTurns = resolved.frozenTurns;
+      state.stunKind = 'decoy';
+      state.roundStats.decoyBaited++;
+      var dFromPt = cellToPixel(ev0.from.r, ev0.from.c);
+      Audio.playDecoyBonk();
+      hitStop.trigger(46, 0.1);
+      camera.add(0.26);
+      flasher.trigger('#fde047', 0.22);
+      triggerHaptic([16, 18, 24], false);
+      ripples.spawn(dFromPt.x, dFromPt.y, metrics.hexR * 0.55, metrics.hexR * 3.1, '#f59e0b', 0.45);
+      particles.burst(dFromPt.x, dFromPt.y, 16, ['#fde047', '#f97316', '#ef4444', '#ffffff'], {
+        minSpeed: 65, maxSpeed: 195, size: 5.2, maxLife: 0.56, gravity: 170, shape: 'star'
+      });
+      floaters.spawn(dFromPt.x, dFromPt.y - metrics.hexR * 1.55, '撞上假校门！弹退+晕1回合!', '#78350f', '#fde047', 13.5);
+      if (!AI.isBorderCell(finalPos.r, finalPos.c, BOARD_SIZE)) {
+        grantTrapBaitBonus(dFromPt);
+      }
+      setBubble(pickSkinEventQuip('decoy'), 2.2);
+      startCharAnim('decoy', ev0.from.r, ev0.from.c, finalPos.r, finalPos.c, 0.21, null, function () {
+        if (state.screen !== 'playing') return;
+        state.pos = { r: finalPos.r, c: finalPos.c };
+        state.squashX = 1.32;
+        state.squashY = 0.72;
+        finishAITurn();
+      });
+      return;
+    }
+
     if (ev0.type === 'freeze') {
       state.frozenTurns = resolved.frozenTurns;
+      state.stunKind = 'freeze';
       var fp = cellToPixel(finalPos.r, finalPos.c);
       Audio.playFreeze();
       camera.add(0.18);
@@ -2087,6 +2280,7 @@
           if (ev1.type === 'freeze') {
             state.pos = { r: finalPos.r, c: finalPos.c };
             state.frozenTurns = resolved.frozenTurns;
+            state.stunKind = 'freeze';
             var p2 = cellToPixel(finalPos.r, finalPos.c);
             Audio.playFreeze();
             particles.burst(p2.x, p2.y, 12, ['#38bdf8', '#bae6fd', '#ffffff'], {
@@ -2130,6 +2324,7 @@
       state.queuedCell = null;
       state.autoSweep.pending = false;
       state.doubleSealArmed = false;
+      state.decoyArmed = false;
       state.borderRescueWarnedAt = 0;
       if (state.frozenTurns === 0 && (state.undoLeft <= 0 || state.undoStack.length === 0)) {
         var escDec = AI.chooseAIMove({
@@ -2298,6 +2493,7 @@
       if (stars === 3) pills.push({ text: '满星门神', cls: '' });
       if (!state.roundStats.usedUndo) pills.push({ text: '零撤回完美', cls: 'is-cool' });
       if (state.roundStats.usedDoubleSeal) pills.push({ text: '宿管双封', cls: 'is-epic' });
+      if (state.roundStats.decoyBaited > 0) pills.push({ text: '纸板影帝', cls: 'is-epic' });
       if (state.roundStats.portalSealed) pills.push({ text: '焊死传送门', cls: 'is-epic' });
       if (state.roundStats.trapBaited > 0) pills.push({ text: '诱捕×' + state.roundStats.trapBaited, cls: 'is-cool' });
       if (state.roundStats.chokeCuts >= 2) pills.push({ text: '要道截断×' + state.roundStats.chokeCuts, cls: '' });
@@ -2676,32 +2872,49 @@
       var lvl = Data.CAMPAIGN_LEVELS[state.levelIndex];
       hudModeLabel.innerHTML = '5关围剿 · ' + STAR_SVG_XXS + totalStars + '/15';
       hudLevelVal.textContent = '第' + lvl.id + '关 / 5';
-      hudExtraChip.classList.remove('urgent');
-      hudExtraChip.classList.remove('bonus-flash');
-      hudExtraLabel.textContent = '本关最少';
+      hudExtraChip.classList.remove('urgent', 'bonus-flash', 'par-3star', 'par-2star', 'par-1star');
       var b = getCampaignBest(state.levelIndex);
-      hudExtraVal.textContent = b > 0 ? (b + ' 步') : ('目标 ≤' + lvl.parSteps);
+      hudExtraLabel.textContent = b > 0 ? ('最佳 ' + b + '步 · 目标') : '实时星级线';
+      if (state.steps <= lvl.parSteps) {
+        hudExtraVal.textContent = '★★★ ≤' + lvl.parSteps;
+        hudExtraChip.classList.add('par-3star');
+      } else if (state.steps <= lvl.parSteps + 4) {
+        hudExtraVal.textContent = '★★ ≤' + (lvl.parSteps + 4);
+        hudExtraChip.classList.add('par-2star');
+      } else {
+        hudExtraVal.textContent = '★ 稳健拿下';
+        hudExtraChip.classList.add('par-1star');
+      }
       if (desktopParText) {
         desktopParText.innerHTML =
           STAR_SVG_XXS + STAR_SVG_XXS + STAR_SVG_XXS + ' ≤' + lvl.parSteps + '步 · ' +
-          STAR_SVG_XXS + STAR_SVG_XXS + ' ≤' + (lvl.parSteps + 4) + '步 · 截断要道/诱捕充能【宿管双封】';
+          STAR_SVG_XXS + STAR_SVG_XXS + ' ≤' + (lvl.parSteps + 4) + '步 · 假校门(F) 诱撞弹退 · 双封(Q) 连拍';
       }
     } else if (state.mode === 'daily') {
       var dInfo = state.dailyInfo || AI.getDailySeedInfo();
       var rec = state.dailyRecord;
       hudModeLabel.textContent = '每日同题 · 连签' + (rec.streak || 0) + '天';
       hudLevelVal.textContent = dInfo.code;
-      hudExtraChip.classList.remove('urgent');
-      hudExtraChip.classList.remove('bonus-flash');
-      hudExtraLabel.textContent = '今日标杆';
+      hudExtraChip.classList.remove('urgent', 'bonus-flash', 'par-3star', 'par-2star', 'par-1star');
       var tb = (rec.todayDate === dInfo.dateKey && rec.todayBest > 0) ? rec.todayBest : 0;
-      hudExtraVal.textContent = tb > 0 ? ('最佳 ' + tb + '步') : ('≤' + state.dailyPar + ' 步');
+      hudExtraLabel.textContent = tb > 0 ? ('今日最佳 ' + tb + '步') : '今日星级线';
+      if (state.steps <= state.dailyPar) {
+        hudExtraVal.textContent = '★★★ ≤' + state.dailyPar;
+        hudExtraChip.classList.add('par-3star');
+      } else if (state.steps <= state.dailyPar + 4) {
+        hudExtraVal.textContent = '★★ ≤' + (state.dailyPar + 4);
+        hudExtraChip.classList.add('par-2star');
+      } else {
+        hudExtraVal.textContent = '★ 稳健拿下';
+        hudExtraChip.classList.add('par-1star');
+      }
       if (desktopParText) {
-        desktopParText.innerHTML = '今日同题 ' + dInfo.dateKey + ' · ' + STAR_SVG_XXS + STAR_SVG_XXS + STAR_SVG_XXS + ' ≤' + state.dailyPar + '步 · 截断/诱捕充能【双封】';
+        desktopParText.innerHTML = '今日同题 ' + dInfo.dateKey + ' · ' + STAR_SVG_XXS + STAR_SVG_XXS + STAR_SVG_XXS + ' ≤' + state.dailyPar + '步 · 假校门(F) 诱撞弹退';
       }
     } else {
       hudModeLabel.textContent = '30秒极速连胜';
       hudLevelVal.textContent = '连胜 ' + state.blitzStreak + ' 盘';
+      hudExtraChip.classList.remove('par-3star', 'par-2star', 'par-1star');
       hudExtraLabel.textContent = '本盘倒计时';
       var tVal = Math.max(0, state.blitzTimeLeft).toFixed(1);
       hudExtraVal.textContent = tVal + 's';
@@ -2715,7 +2928,7 @@
         hudExtraChip.classList.remove('bonus-flash');
       }
       if (desktopParText) {
-        desktopParText.textContent = '极速最高 ' + state.blitzBestStreak + ' 连胜 · 诱踩陷阱 +3.0s & 双封充能 +1！';
+        desktopParText.textContent = '极速最高 ' + state.blitzBestStreak + ' 连胜 · 假校门(F)/陷阱诱捕 +3.0s & 双封 +1！';
       }
     }
 
@@ -2747,10 +2960,23 @@
       }
     }
 
-    // Prime Tactical Action Slot: swap between Dorm Double-Seal & Auto-Sweep seamlessly!
+    // Prime Tactical Action Slot: Fake Gate Decoy + Dorm Double-Seal <-> Auto-Sweep seamlessly!
     var showSweep = (state.screen === 'playing' && state.sealed && !state.autoSweep.active && !state.autoSweep.pending);
     if (btnAutoSweep) {
       btnAutoSweep.classList.toggle('hidden', !showSweep);
+    }
+    if (btnDecoy) {
+      btnDecoy.classList.toggle('hidden', showSweep);
+      var decoyAvail = state.decoyLeft > 0 && !state.sealed && state.screen === 'playing' && state.doubleSealPending === 0;
+      var decoyArmNow = state.decoyArmed && decoyAvail;
+      btnDecoy.classList.toggle('is-armed', decoyArmNow);
+      btnDecoy.classList.toggle('is-used', state.decoyLeft <= 0);
+      btnDecoy.disabled = !(decoyAvail || decoyArmNow);
+      if (decoyLabel) {
+        if (decoyArmNow) decoyLabel.textContent = '立牌中';
+        else if (state.decoyLeft > 0) decoyLabel.textContent = '假校门×' + state.decoyLeft;
+        else decoyLabel.textContent = '已立牌';
+      }
     }
     if (btnDoubleSeal) {
       btnDoubleSeal.classList.toggle('hidden', showSweep);
@@ -2779,6 +3005,7 @@
     }
     if (boardWrap) {
       boardWrap.classList.toggle('is-double-seal', state.screen === 'playing' && (state.doubleSealArmed || state.doubleSealPending > 0));
+      boardWrap.classList.toggle('is-decoy-armed', state.screen === 'playing' && state.decoyArmed && state.decoyLeft > 0);
     }
 
     // Undo button state + Urgent Border Rescue Pulse
@@ -2818,6 +3045,9 @@
       } else if (state.doubleSealArmed) {
         aiBanner.classList.add('sealed-alert');
         aiBannerText.textContent = '宿管双封已备！点任意空位连拍2块路障！';
+      } else if (state.decoyArmed) {
+        aiBanner.classList.add('sealed-alert');
+        aiBannerText.textContent = Data.EVENT_QUIPS.decoyArmed;
       } else if (state.sealed) {
         aiBanner.classList.add('sealed-alert');
         aiBannerText.textContent = Data.EVENT_QUIPS.sealedAlert;
@@ -3383,6 +3613,37 @@
       ctx.lineTo(-stR * 0.32, -stR * 0.32);
       ctx.closePath();
       ctx.fill();
+    } else if (sp.type === 'decoy') {
+      // Pop-Comic Yellow Cardboard Fake Campus Gate Signpost (EXIT ->)
+      var swayD = state.reduceFlash ? 0 : Math.sin(nowSec * 5.2 + sp.c) * 0.08;
+      ctx.rotate(swayD);
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = Math.max(2.2, ir * 0.20);
+      ctx.beginPath();
+      ctx.moveTo(0, ir * 0.05);
+      ctx.lineTo(0, ir * 0.50);
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#1b1b2f';
+      ctx.lineWidth = Math.max(1.8, ir * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(-ir * 0.52, -ir * 0.36);
+      ctx.lineTo(ir * 0.24, -ir * 0.36);
+      ctx.lineTo(ir * 0.56, -ir * 0.06);
+      ctx.lineTo(ir * 0.24, ir * 0.24);
+      ctx.lineTo(-ir * 0.52, ir * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = Math.max(1.8, ir * 0.15);
+      ctx.beginPath();
+      ctx.moveTo(-ir * 0.28, -ir * 0.06);
+      ctx.lineTo(ir * 0.24, -ir * 0.06);
+      ctx.moveTo(ir * 0.04, -ir * 0.22);
+      ctx.lineTo(ir * 0.26, -ir * 0.06);
+      ctx.lineTo(ir * 0.04, ir * 0.10);
+      ctx.stroke();
     }
     ctx.restore();
 
@@ -3834,17 +4095,68 @@
       ctx.restore();
     }
 
-    // Frozen Wi-Fi spinner ring
-    if (isFrozen) {
+    // Shrink-Cage Panic Comic Sweat Drops (arcing blue beads when PANIC or sealed!)
+    if (!isSurrender && !isEscaped && !isFrozen && (mood === 'PANIC' || (state.sealed && state.screen === 'playing'))) {
+      var dropPhase = state.reduceFlash ? 0.35 : ((nowSec * 2.4) % 1);
+      var dropAlpha = 1 - Math.abs(dropPhase * 2 - 1) * 0.45;
       ctx.save();
-      ctx.translate(0, -r * 0.2);
-      ctx.rotate(state.reduceFlash ? 0 : nowSec * 6);
-      ctx.strokeStyle = '#0ea5e9';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.92, 0, Math.PI * 1.35);
-      ctx.stroke();
+      ctx.globalAlpha = dropAlpha;
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#1b1b2f';
+      ctx.lineWidth = 1.4;
+      for (var sdi = -1; sdi <= 1; sdi += 2) {
+        var dxSw = sdi * (r * 0.68 + dropPhase * r * 0.26);
+        var dySw = -r * 0.62 - Math.sin(dropPhase * Math.PI) * r * 0.22 + dropPhase * r * 0.18;
+        ctx.beginPath();
+        ctx.moveTo(dxSw, dySw - r * 0.15);
+        ctx.quadraticCurveTo(dxSw + r * 0.11, dySw + r * 0.05, dxSw, dySw + r * 0.11);
+        ctx.quadraticCurveTo(dxSw - r * 0.11, dySw + r * 0.05, dxSw, dySw - r * 0.15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
+    }
+
+    // Frozen Wi-Fi spinner ring OR Fake-Gate Dizzy Orbiting Comic Stars
+    if (isFrozen) {
+      if (state.stunKind === 'decoy') {
+        ctx.save();
+        ctx.translate(0, -r * 0.92);
+        var starSpin = state.reduceFlash ? 0 : nowSec * 5.2;
+        for (var dsi = 0; dsi < 3; dsi++) {
+          var sa = starSpin + dsi * (Math.PI * 2 / 3);
+          var sx = Math.cos(sa) * r * 0.56;
+          var sy = Math.sin(sa) * r * 0.19;
+          var sr = r * 0.17;
+          ctx.fillStyle = dsi === 0 ? '#fde047' : (dsi === 1 ? '#fb923c' : '#ffffff');
+          ctx.strokeStyle = '#1b1b2f';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - sr);
+          ctx.lineTo(sx + sr * 0.34, sy - sr * 0.34);
+          ctx.lineTo(sx + sr, sy);
+          ctx.lineTo(sx + sr * 0.34, sy + sr * 0.34);
+          ctx.lineTo(sx, sy + sr);
+          ctx.lineTo(sx - sr * 0.34, sy + sr * 0.34);
+          ctx.lineTo(sx - sr, sy);
+          ctx.lineTo(sx - sr * 0.34, sy - sr * 0.34);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.translate(0, -r * 0.2);
+        ctx.rotate(state.reduceFlash ? 0 : nowSec * 6);
+        ctx.strokeStyle = '#0ea5e9';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.92, 0, Math.PI * 1.35);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -4552,6 +4864,8 @@
       charY = aFromY + (aToY - aFromY) * ease;
       if (state.anim.kind === 'hop' || state.anim.kind === 'escape') {
         charY -= Math.sin(prog * Math.PI) * metrics.hexR * 0.95;
+      } else if (state.anim.kind === 'decoy') {
+        charY -= Math.sin(prog * Math.PI) * metrics.hexR * 1.25;
       } else if (state.anim.kind === 'slip') {
         charY -= Math.sin(prog * Math.PI) * metrics.hexR * 0.35;
       }
@@ -4608,6 +4922,11 @@
             if (spTile.type === 'freeze') fill = '#7dd3fc';
             else if (spTile.type === 'slip') fill = '#fdba74';
             else if (spTile.type === 'portal') fill = '#d8b4fe';
+            else if (spTile.type === 'decoy') {
+              fill = '#fef08a';
+              stroke = '#b45309';
+              lineW = Math.max(2.3, r * 0.14);
+            }
           }
           if (isDangerBorder) {
             fill = '#fff3b0';
@@ -4640,12 +4959,30 @@
         }
 
         if (showEmeraldCage && sealedIslandMask[idx]) {
+          var tightCageBoost = state.sealedIsland.length <= 10 ? 0.10 : 0;
           ctx.save();
-          ctx.globalAlpha = 0.14 + 0.12 * cagePulse;
+          ctx.globalAlpha = 0.14 + tightCageBoost + 0.12 * cagePulse;
           traceHex(px, py, r * 0.86);
-          ctx.fillStyle = '#34d399';
+          ctx.fillStyle = state.sealedIsland.length <= 10 ? '#10b981' : '#34d399';
           ctx.fill();
           ctx.restore();
+        }
+
+        // Highlight 2-ring magnetic lure sweet spot when Fake Gate Decoy is armed!
+        if (state.screen === 'playing' && state.decoyArmed && !spTile && !AI.isBorderCell(row, col, BOARD_SIZE) &&
+            !(row === state.pos.r && col === state.pos.c)) {
+          var lureD = AI.hexRingDist(state.pos.r, state.pos.c, row, col);
+          if (lureD <= 2) {
+            ctx.save();
+            ctx.globalAlpha = lureD === 1 ? 0.82 : 0.45;
+            traceHex(px, py, r * 0.84);
+            ctx.strokeStyle = lureD === 1 ? '#0284c7' : '#d97706';
+            ctx.lineWidth = lureD === 1 ? 2.2 : 1.5;
+            ctx.setLineDash([4, 3]);
+            ctx.lineDashOffset = state.reduceFlash ? 0 : -nowSec * 16;
+            ctx.stroke();
+            ctx.restore();
+          }
         }
       }
     }
@@ -4736,15 +5073,17 @@
       var pvIdx = previewCell.r * BOARD_SIZE + previewCell.c;
       var pvX = cellX[pvIdx];
       var pvY = cellY[pvIdx];
-      var canPlace = state.grid[previewCell.r][previewCell.c] === 0 &&
-                     !(previewCell.r === state.pos.r && previewCell.c === state.pos.c);
       var isDSMode = state.doubleSealArmed || state.doubleSealPending > 0;
+      var isDecoyMode = state.decoyArmed && state.decoyLeft > 0 && !state.sealed && state.doubleSealPending === 0;
+      var canPlace = state.grid[previewCell.r][previewCell.c] === 0 &&
+                     !(previewCell.r === state.pos.r && previewCell.c === state.pos.c) &&
+                     (!isDecoyMode || (!AI.isBorderCell(previewCell.r, previewCell.c, BOARD_SIZE) && activeSpecialIdx[pvIdx] < 0));
       ctx.save();
       traceHex(pvX, pvY, r * 0.95);
-      ctx.fillStyle = !canPlace ? 'rgba(255, 89, 94, 0.28)' : (isDSMode ? 'rgba(249, 115, 22, 0.42)' : 'rgba(255, 214, 10, 0.40)');
+      ctx.fillStyle = !canPlace ? 'rgba(255, 89, 94, 0.28)' : (isDecoyMode ? 'rgba(56, 189, 248, 0.40)' : (isDSMode ? 'rgba(249, 115, 22, 0.42)' : 'rgba(255, 214, 10, 0.40)'));
       ctx.fill();
-      ctx.strokeStyle = !canPlace ? '#dc2626' : (isDSMode ? '#ea580c' : '#1b1b2f');
-      ctx.lineWidth = isDSMode ? 3.2 : 2.8;
+      ctx.strokeStyle = !canPlace ? '#dc2626' : (isDecoyMode ? '#0284c7' : (isDSMode ? '#ea580c' : '#1b1b2f'));
+      ctx.lineWidth = (isDSMode || isDecoyMode) ? 3.2 : 2.8;
       ctx.setLineDash([4, 3]);
       ctx.stroke();
       if (canPlace && isDSMode) {
@@ -4753,6 +5092,12 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(state.doubleSealPending > 0 ? '2/2' : '×2', pvX, pvY);
+      } else if (canPlace && isDecoyMode) {
+        ctx.fillStyle = '#0c4a6e';
+        ctx.font = '900 ' + Math.max(9, Math.round(r * 0.46)) + 'px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('假门', pvX, pvY);
       }
 
       // Anti-Thumb-Occlusion Finger-Offset Crosshair Callout during Touch Aim-Preview!
@@ -4760,7 +5105,7 @@
         var popBelow = (pvY - r * 2.55) < 18;
         var callY = popBelow ? (pvY + r * 2.35) : (pvY - r * 2.35);
         var callX = Math.max(36, Math.min(metrics.w - 36, pvX));
-        var callTxt = !canPlace ? '不可拍' : (isDSMode ? (state.doubleSealPending > 0 ? '双封2/2' : '双封×2') : '松手拍障');
+        var callTxt = !canPlace ? (isDecoyMode ? '需内圈空位' : '不可拍') : (isDecoyMode ? '立假校门' : (isDSMode ? (state.doubleSealPending > 0 ? '双封2/2' : '双封×2') : '松手拍障'));
         ctx.setLineDash([3, 2.5]);
         ctx.strokeStyle = '#1b1b2f';
         ctx.lineWidth = 2;
@@ -5221,8 +5566,9 @@
     }
 
     if (key === 'Escape') {
-      if (state.doubleSealArmed) {
+      if (state.doubleSealArmed || state.decoyArmed) {
         state.doubleSealArmed = false;
+        state.decoyArmed = false;
         updateHUD();
       }
       return;
@@ -5257,6 +5603,15 @@
         ev.preventDefault();
         blurActiveButton();
         toggleDoubleSeal();
+      }
+      return;
+    }
+
+    if (ev.code === 'KeyF' || key === 'f' || key === 'F') {
+      if (state.screen === 'playing') {
+        ev.preventDefault();
+        blurActiveButton();
+        toggleDecoy();
       }
       return;
     }
@@ -5559,6 +5914,14 @@
       initBoard();
     }
   });
+
+  if (btnDecoy) {
+    btnDecoy.addEventListener('click', function () {
+      hasUserGesture = true;
+      blurActiveButton();
+      toggleDecoy();
+    });
+  }
 
   if (btnDoubleSeal) {
     btnDoubleSeal.addEventListener('click', function () {

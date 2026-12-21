@@ -308,6 +308,11 @@ body {
   box-shadow: 0 0 0 3px #fde047, 5px 5px 0 var(--ink);
 }
 
+.board-wrap.is-decoy-armed {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px #38bdf8, 5px 5px 0 var(--ink);
+}
+
 @media (max-width: 719px) and (min-height: 760px) {
   .main-stage {
     justify-content: center;
@@ -370,6 +375,9 @@ body {
 .chip-mode { background: #dcfce7; }
 .chip-steps { background: #fef9c3; }
 .chip-extra { background: #e0f2fe; }
+.chip-extra.par-3star { background: #fef9c3; border-color: #ca8a04; }
+.chip-extra.par-2star { background: #e0f2fe; border-color: #0284c7; }
+.chip-extra.par-1star { background: #f1f5f9; border-color: #64748b; }
 
 .chip-extra.urgent {
   background: #ffe4e6;
@@ -514,8 +522,16 @@ body {
 .intel-left {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
+  flex-shrink: 1;
+}
+
+.intel-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .dist-badge,
@@ -523,10 +539,10 @@ body {
   display: inline-flex;
   align-items: center;
   height: 23px;
-  padding: 0 7px;
+  padding: 0 6px;
   border-radius: 999px;
   border: 2px solid var(--ink);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 900;
   white-space: nowrap;
   color: var(--ink);
@@ -540,6 +556,53 @@ body {
 .exits-badge.is-danger { background: #ffedd5; border-color: #ea580c; color: #9a3412; }
 .exits-badge.is-sealed { background: #bbf7d0; border-color: #15803d; color: #14532d; }
 
+/* Fake Campus Gate Decoy Tactical Button (1 charge per board, hotkey F) */
+.decoy-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 32px;
+  padding: 0 8px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fef9c3 0%, #fde047 100%);
+  box-shadow: 2px 2px 0 var(--ink);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.14s ease;
+}
+
+.decoy-btn.hidden {
+  display: none;
+}
+
+.decoy-btn.is-armed {
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  color: #ffffff;
+  border-color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  animation: sweepPulse 0.85s ease-in-out infinite alternate;
+}
+
+.decoy-btn.is-used,
+.decoy-btn:disabled {
+  background: #f1f5f9;
+  color: #64748b;
+  box-shadow: none;
+  opacity: 0.72;
+  cursor: default;
+}
+
+.decoy-btn:not(:disabled):active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
 /* Dorm Double-Seal Chargeable Tactical Skill Button (Battery Pips + Generous Touch Pill!) */
 .double-seal-btn {
   position: relative;
@@ -547,13 +610,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 30px;
-  padding: 0 11px;
+  height: 32px;
+  padding: 0 9px;
   border: 2px solid var(--ink);
   border-radius: 999px;
   background: #f1f5f9;
   color: #475569;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 900;
   white-space: nowrap;
   cursor: pointer;
@@ -621,7 +684,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
   border: 2.2px solid #14532d;
   border-radius: 999px;
@@ -636,6 +699,7 @@ body {
 }
 
 .app-shell.reduce-flash .auto-sweep-btn,
+.app-shell.reduce-flash .decoy-btn.is-armed,
 .app-shell.reduce-flash .double-seal-btn.is-ready,
 .app-shell.reduce-flash .util-btn.is-rescue-urgent,
 .app-shell.reduce-shake .result-card,
@@ -1299,9 +1363,10 @@ body {
   .quip-text { font-size: 10.6px; }
   .banner-text { font-size: 10px; }
 
-  .board-intel-bar { min-height: 31px; padding: 3px 7px; }
+  .board-intel-bar { min-height: 36px; padding: 3px 6px; }
+  .decoy-btn,
   .double-seal-btn,
-  .auto-sweep-btn { height: 26px; }
+  .auto-sweep-btn { height: 32px; }
   .control-dock { gap: 5px; }
 
   .skin-btn,
@@ -1505,6 +1570,7 @@ body {
   }
 
   .dleg-pill b { font-weight: 900; }
+  .dleg-pill.tag-decoy  { background: #fef9c3; border-color: #b45309; color: #78350f; }
   .dleg-pill.tag-freeze { background: #e0f2fe; border-color: #0369a1; color: #0c4a6e; }
   .dleg-pill.tag-slip   { background: #ffedd5; border-color: #c2410c; color: #7c2d12; }
   .dleg-pill.tag-portal { background: #f3e8ff; border-color: #6b21a8; color: #581c87; }
@@ -1940,6 +2006,26 @@ body {
 .rotate-icon { margin-bottom: 8px; }
 .rotate-card p { margin: 0 0 4px; font-size: 16px; font-weight: 900; }
 .rotate-card span { font-size: 12px; color: #4b5563; }
+
+@media (max-width: 400px) {
+  .board-intel-bar {
+    padding: 4px 6px;
+    gap: 3px;
+  }
+  .dist-badge,
+  .exits-badge {
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+  .intel-actions {
+    gap: 4px;
+  }
+  .decoy-btn,
+  .double-seal-btn {
+    padding: 0 7px;
+    font-size: 10px;
+  }
+}
 
 @media (pointer: coarse) and (max-height: 520px) and (orientation: landscape) {
   .rotate-hint { display: flex; }

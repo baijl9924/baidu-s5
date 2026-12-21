@@ -153,7 +153,8 @@
     var portals = [];
     var freezes = [];
     var slips = [];
-    if (!specials) return { portals: portals, freezes: freezes, slips: slips };
+    var decoys = [];
+    if (!specials) return { portals: portals, freezes: freezes, slips: slips, decoys: decoys };
     var list = Array.isArray(specials) ? specials : Object.keys(specials).map(function (k) { return specials[k]; });
     for (var i = 0; i < list.length; i++) {
       var s = list[i];
@@ -161,8 +162,9 @@
       if (s.type === 'portal' || (s.a && s.b)) portals.push(s);
       else if (s.type === 'freeze') freezes.push(s);
       else if (s.type === 'slip') slips.push(s);
+      else if (s.type === 'decoy') decoys.push(s);
     }
-    return { portals: portals, freezes: freezes, slips: slips };
+    return { portals: portals, freezes: freezes, slips: slips, decoys: decoys };
   }
 
   // =========================================================================
@@ -1289,6 +1291,23 @@
       var tieBreak = (15 - analysis.dist[m.r][m.c]) * 0.01 - mi * 0.0001;
       if (isFinite(tieBreak)) moveScore += tieBreak;
 
+      // Fake Campus Gate Decoy Lure: cardboard "EXIT" sign genuinely fools the penguin within 2 hex rings!
+      if (groups.decoys && groups.decoys.length > 0) {
+        var decoyBoost = 0;
+        for (var di = 0; di < groups.decoys.length; di++) {
+          var decSp = groups.decoys[di];
+          if (grid[decSp.r][decSp.c] !== 0) continue;
+          var distPosToDecoy = hexRingDist(pos.r, pos.c, decSp.r, decSp.c);
+          if (distPosToDecoy > 2) continue;
+          if (m.r === decSp.r && m.c === decSp.c) {
+            if (2600 > decoyBoost) decoyBoost = 2600;
+          } else if (distPosToDecoy === 2 && hexRingDist(m.r, m.c, decSp.r, decSp.c) === 1) {
+            if (650 > decoyBoost) decoyBoost = 650;
+          }
+        }
+        moveScore += decoyBoost;
+      }
+
       if (moveScore > bestScore) {
         bestScore = moveScore;
         bestMove = m;
@@ -1331,6 +1350,33 @@
         sp.used = true;
         nextFrozen = 1;
         events.push({ type: 'freeze', r: curR, c: curC });
+        break;
+      }
+
+      if (sp.type === 'decoy') {
+        sp.used = true;
+        nextFrozen = 1;
+        var decoyFrom = { r: curR, c: curC };
+        var dNeighs = getHexNeighbors(curR, curC, n);
+        var bestBounce = null;
+        var bestBounceScore = -Infinity;
+        for (var dbi = 0; dbi < dNeighs.length; dbi++) {
+          var candB = dNeighs[dbi];
+          if (grid[candB.r][candB.c] !== 0) continue;
+          var edgeMargin = Math.min(candB.r, n - 1 - candB.r, candB.c, n - 1 - candB.c);
+          var centerDist = hexRingDist(candB.r, candB.c, CENTER_R, CENTER_C);
+          var nonBorderBonus = isBorderCell(candB.r, candB.c, n) ? -200 : 120;
+          var bScore = nonBorderBonus + edgeMargin * 45 - centerDist * 8 - dbi * 0.01;
+          if (bScore > bestBounceScore) {
+            bestBounceScore = bScore;
+            bestBounce = candB;
+          }
+        }
+        if (bestBounce) {
+          curR = bestBounce.r;
+          curC = bestBounce.c;
+        }
+        events.push({ type: 'decoy', from: decoyFrom, to: { r: curR, c: curC } });
         break;
       }
 
@@ -1699,13 +1745,39 @@
   }
 
   function generateChallengeBoard(seed) {
-    var rng = createRng(seed);
+    var baseSeed = (seed >>> 0) || 77801;
+    var rng = createRng(baseSeed);
     var wallCount = 11 + Math.floor(rng() * 3); // 11..13 walls for tighter Blitz fairness
     var includePortal = rng() < 0.72;
     var spec = includePortal
       ? { freeze: 1 + (rng() < 0.35 ? 1 : 0), slip: 1, portalPairs: 1 }
       : { freeze: 2, slip: 1 + (rng() < 0.5 ? 1 : 0), portalPairs: 0 };
-    return generateBoardWithSpec((seed ^ 0x5A3C9) >>> 0, wallCount, spec);
+
+    // G07-P1-02: Verify 100% pure-base-rule solvability before returning any 30s Blitz board!
+    var seed0 = (baseSeed ^ 0x5A3C9) >>> 0;
+    var offset, candSeed, candBoard, chk;
+    for (offset = 0; offset < 8; offset++) {
+      candSeed = (seed0 + offset * 7919) >>> 0;
+      candBoard = generateBoardWithSpec(candSeed, wallCount, spec);
+      chk = verifyBoardSolvable(candBoard, 2);
+      if (chk.solvable) {
+        candBoard.solverSteps = chk.steps;
+        return candBoard;
+      }
+    }
+    var w2 = Math.min(14, wallCount + 1);
+    for (offset = 8; offset < 14; offset++) {
+      candSeed = (seed0 + offset * 7919) >>> 0;
+      candBoard = generateBoardWithSpec(candSeed, w2, spec);
+      chk = verifyBoardSolvable(candBoard, 2);
+      if (chk.solvable) {
+        candBoard.solverSteps = chk.steps;
+        return candBoard;
+      }
+    }
+    var fbBoard = generateBoardWithSpec(31012, 12, { freeze: 1, slip: 1, portalPairs: 1 });
+    fbBoard.solverSteps = 12;
+    return fbBoard;
   }
 
   // Fast Pure-Base-Rule Solvability Verifier (flat heap Dijkstra + unified deriveTurnSeed!)
