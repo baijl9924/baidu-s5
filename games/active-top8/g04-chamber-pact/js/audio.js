@@ -459,6 +459,32 @@
     noiseBurst(0.05, 'bandpass', 1800, 900, 2.2, 0.2, lockTime);
   }
 
+  function playTableOpening() {
+    if (!canPlay()) {
+      return;
+    }
+    var j = jitter(0.03);
+    /* Gaslamp ignition whoosh + iron table latch clack + warm low D2 brass undertone */
+    playCashboxLatch(0);
+    noiseBurst(0.15, 'bandpass', 1100 * j, 2500 * j, 1.4, 0.11, 0.02);
+    tone(73.42, 110.0, 0.42, 'triangle', 0.14, 0.02, {
+      type: 'lowpass',
+      freq: 380,
+      q: 0.9,
+      attack: 0.04
+    });
+    /* Crisp decelerating revolver cylinder spin ticks -> solid brass chamber lock-in */
+    var spinTimes = [0.16, 0.215, 0.278, 0.352, 0.44, 0.545];
+    for (var i = 0; i < spinTimes.length; i++) {
+      var pitch = (1920 - i * 115) * j;
+      tone(pitch, pitch * 0.6, 0.024, 'square', 0.088, spinTimes[i], { type: 'bandpass', freq: 2600, q: 3.2 });
+      noiseBurst(0.016, 'bandpass', (2850 - i * 130) * j, 1550, 3.4, 0.082, spinTimes[i]);
+    }
+    tone(740 * j, 220 * j, 0.085, 'triangle', 0.26, 0.68);
+    tone(1660 * j, 940 * j, 0.055, 'sine', 0.16, 0.68);
+    noiseBurst(0.045, 'bandpass', 1850, 920, 2.2, 0.18, 0.68);
+  }
+
   function playAimRotate(toSelf) {
     var j = jitter(0.04);
     noiseBurst(0.09, 'bandpass', 720 * j, 480 * j, 2.0, 0.1, 0);
@@ -725,6 +751,8 @@
   if (typeof global !== 'undefined' && global.addEventListener) {
     global.addEventListener('pagehide', suspendForBackground);
     global.addEventListener('pageshow', handleVisibilityChange);
+    global.addEventListener('blur', suspendForBackground);
+    global.addEventListener('focus', handleVisibilityChange);
   }
 
   global.ChamberAudio = {
@@ -736,6 +764,7 @@
     playDealerThink: playDealerThink,
     playShellLoad: playShellLoad,
     playCylinderSpin: playCylinderSpin,
+    playTableOpening: playTableOpening,
     playAimRotate: playAimRotate,
     playHeartbeat: playHeartbeat,
     startHeartbeatLoop: startHeartbeatLoop,

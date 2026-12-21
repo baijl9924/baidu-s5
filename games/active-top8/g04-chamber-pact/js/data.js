@@ -214,12 +214,6 @@
     }
   ];
 
-  var PROLOGUE = [
-    '浓雾压过地下蒸汽铁馆，头顶瓦斯灯在铆钉铁桌上方缓缓摇曳；冰冷的桌沿，密密麻麻刻满失约者的旧痕。',
-    '一纸无名血契滑到你掌心——以脉搏作押，明牌装弹，生死二选，只为换取那口黄铜金箱的钥匙。',
-    '对面黄铜面具里的齿轮咬合轻响，琥珀双灯缓缓抬起。你准备好摁下指印了吗？'
-  ];
-
   var ENDINGS = {
     safe_exit: {
       id: 'safe_exit',
@@ -663,7 +657,6 @@
     ITEMS: ITEMS,
     ITEM_ORDER: ITEM_ORDER,
     ACTS: ACTS,
-    PROLOGUE: PROLOGUE,
     ENDINGS: ENDINGS,
     ENDING_ORDER: ENDING_ORDER,
     DEALER_LINES: DEALER_LINES,

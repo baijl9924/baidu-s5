@@ -75,10 +75,6 @@
     el.endlessBtnLabel = q('endless-btn-label');
     el.btnOpenArchive = q('btn-open-archive');
 
-    el.screenPrologue = q('screen-prologue');
-    el.prologueLines = q('prologue-lines');
-    el.btnPrologueGo = q('btn-prologue-go');
-
     el.modalActClear = q('modal-act-clear');
     el.actClearKicker = q('act-clear-kicker');
     el.actClearTitle = q('act-clear-title');
@@ -149,7 +145,7 @@
   }
 
   var state = {
-    screen: 'title', /* title | prologue | playing | act_clear | final_choice | endless_choice | ending */
+    screen: 'title', /* title | playing | act_clear | final_choice | endless_choice | ending */
     paused: false,
     archiveOpen: false,
     archiveTab: 'endings',
@@ -160,7 +156,7 @@
     act: 1,
     loadIndex: 0,
 
-    phase: 'idle', /* idle | loading | player_turn | dealer_turn | firing | transition */
+    phase: 'idle', /* idle | intro | loading | player_turn | dealer_turn | firing | transition */
     turn: 'player', /* player | dealer */
     armedTarget: null, /* null | 'dealer' | 'player' */
     dealerAimTarget: null, /* null | 'dealer' | 'player' */
@@ -258,6 +254,12 @@
     loadBannerAlpha: 0,
     reloadGlint: 0,
 
+    introActive: false,
+    introTime: 0,
+    introDur: 1.2,
+    introBanner: '',
+    fxDirty: false,
+
     particles: [],
     casings: [],
     floatingTexts: [],
@@ -266,7 +268,40 @@
     steam: []
   };
 
+  var steamSprite = null;
+  var tableBoundsCache = null;
+
+  function invalidateTableBounds() {
+    tableBoundsCache = null;
+  }
+
+  function buildSteamSprite() {
+    if (steamSprite || typeof document === 'undefined') {
+      return;
+    }
+    try {
+      var off = document.createElement('canvas');
+      off.width = 64;
+      off.height = 64;
+      var octx = off.getContext('2d');
+      if (!octx) {
+        return;
+      }
+      var g = octx.createRadialGradient(32, 32, 2, 32, 32, 32);
+      g.addColorStop(0, 'rgba(185, 175, 155, 1)');
+      g.addColorStop(1, 'rgba(185, 175, 155, 0)');
+      octx.fillStyle = g;
+      octx.beginPath();
+      octx.arc(32, 32, 32, 0, Math.PI * 2);
+      octx.fill();
+      steamSprite = off;
+    } catch (e) {
+      steamSprite = null;
+    }
+  }
+
   function initSteam() {
+    buildSteamSprite();
     vis.steam = [];
     for (var i = 0; i < 12; i++) {
       vis.steam.push({
@@ -540,11 +575,13 @@
     el.dealerSpeech.textContent = text;
     el.dealerSpeech.className = 'dealer-speech';
     state.speechTimer = (durationMs || 2400) / 1000;
+    invalidateTableBounds();
   }
 
   function hideSpeech() {
     el.dealerSpeech.className = 'dealer-speech hidden';
     state.speechTimer = 0;
+    invalidateTableBounds();
   }
 
   /* ==================== VFX Spawners ==================== */
@@ -736,6 +773,9 @@
   }
 
   function getTableBounds() {
+    if (tableBoundsCache) {
+      return tableBoundsCache;
+    }
     var isLandscape = vis.h <= 520 && vis.w > vis.h;
     if (isLandscape) {
       var lTop = Math.max(46, vis.h * 0.46);
@@ -745,7 +785,7 @@
       var lBoxY = Math.max(lTop + 4, Math.min(lBot - 4 - lBoxH, (lTop + lBot) * 0.5 - lBoxH * 0.5));
       var lBoxW = vis.w * 0.46;
       var lCenterX = vis.w * 0.25;
-      return {
+      tableBoundsCache = {
         topLimit: lTop,
         botLimit: lBot,
         availH: lAvailH,
@@ -756,19 +796,20 @@
         centerX: lCenterX,
         centerY: lBoxY + lBoxH * 0.5
       };
+      return tableBoundsCache;
     }
 
     var topLimit = vis.h * 0.37;
     var botLimit = vis.h * 0.66;
-    if (state.screen === 'playing' && el.hudMid && el.controlDeck && el.stage) {
-      var stageRect = el.stage.getBoundingClientRect();
+    if (state.screen === 'playing' && el.hudMid && el.controlDeck && el.canvas) {
+      var canvasRect = el.canvas.getBoundingClientRect();
       var midRect = el.hudMid.getBoundingClientRect();
       var deckRect = el.controlDeck.getBoundingClientRect();
-      if (midRect.height > 0 && deckRect.height > 0) {
+      if (midRect.height > 0 && deckRect.height > 0 && canvasRect.height > 0) {
         var rawGap = deckRect.top - midRect.bottom;
         var toastLane = Math.max(6, Math.min(38, rawGap - 196));
-        topLimit = midRect.bottom - stageRect.top + 6;
-        botLimit = deckRect.top - stageRect.top - toastLane;
+        topLimit = midRect.bottom - canvasRect.top + 6;
+        botLimit = deckRect.top - canvasRect.top - toastLane;
       }
     }
 
@@ -786,7 +827,7 @@
     var padX = 16;
     var boxW = Math.max(180, vis.w - padX * 2);
     var centerX = vis.w * 0.5;
-    return {
+    tableBoundsCache = {
       topLimit: topLimit,
       botLimit: botLimit,
       availH: availH,
@@ -797,6 +838,7 @@
       centerX: centerX,
       centerY: boxY + boxH * 0.5
     };
+    return tableBoundsCache;
   }
 
   function getGunScale(bounds) {
@@ -942,7 +984,7 @@
       var id = state.dealerItems[i];
       if (id && Data.ITEMS[id]) {
         var item = Data.ITEMS[id];
-        html += '<button type="button" class="dealer-item-chip" data-dealer-item="' + id + '" style="color:' + item.color + '" title="' + item.name + '：' + item.desc + '" aria-label="庄家道具 ' + item.name + '">' + item.svg + '</button>';
+        html += '<span class="dealer-item-chip" data-dealer-item="' + id + '" style="color:' + item.color + '" title="' + item.name + '：' + item.desc + '">' + item.svg + '</span>';
       } else {
         html += '<span class="dealer-item-chip empty-chip"></span>';
       }
@@ -1109,7 +1151,10 @@
 
     el.sawBadge.className = state.sawedOff ? 'saw-badge' : 'saw-badge hidden';
 
-    if (state.phase === 'loading') {
+    if (state.phase === 'intro') {
+      el.turnPill.textContent = '契约已立';
+      el.turnPill.className = 'turn-pill';
+    } else if (state.phase === 'loading') {
       el.turnPill.textContent = '明牌装弹';
       el.turnPill.className = 'turn-pill';
     } else if (state.turn === 'dealer') {
@@ -1133,6 +1178,7 @@
     updateStatusTags();
     updateAimButtons();
     updateAudioTension();
+    invalidateTableBounds();
     if (state.toastTimer > 0) {
       positionToastBanner();
     }
@@ -1195,7 +1241,6 @@
     el.controlDeck.className = 'control-deck' + (playing ? '' : ' hidden');
 
     el.screenTitle.className = 'overlay-screen title-screen' + (name === 'title' ? '' : ' hidden');
-    el.screenPrologue.className = 'overlay-screen modal-backdrop' + (name === 'prologue' ? '' : ' hidden');
     el.modalActClear.className = 'overlay-screen modal-backdrop' + (name === 'act_clear' ? '' : ' hidden');
     el.modalFinalChoice.className = 'overlay-screen modal-backdrop' + (name === 'final_choice' ? '' : ' hidden');
     el.modalEndlessChoice.className = 'overlay-screen modal-backdrop' + (name === 'endless_choice' ? '' : ' hidden');
@@ -1205,6 +1250,7 @@
       el.act1Tip.className = 'act1-tip hidden';
       Audio.stopHeartbeatLoop();
     }
+    invalidateTableBounds();
     updateAudioTension();
     syncSafeFooterVisibility();
   }
@@ -1292,18 +1338,6 @@
   }
 
   /* ==================== Flow: Start / Acts / Reload ==================== */
-  function startStoryPrologue() {
-    Audio.unlock();
-    Audio.playUiClick();
-    clearTasks();
-    var pHtml = '';
-    for (var i = 0; i < Data.PROLOGUE.length; i++) {
-      pHtml += '<p>' + Data.PROLOGUE[i] + '</p>';
-    }
-    el.prologueLines.innerHTML = pHtml;
-    setVisibleScreen('prologue');
-  }
-
   function startNewStoryRun() {
     Audio.unlock();
     Audio.playUiClick();
@@ -1321,7 +1355,7 @@
     state.runStats = { actsCleared: 0, selfBlanks: 0, itemsUsed: 0, shotsFired: 0 };
     state.act1FirstTurnTipShown = false;
 
-    beginAct(1);
+    beginAct(1, true);
   }
 
   function startEndlessRun() {
@@ -1346,7 +1380,7 @@
     state.runStats = { actsCleared: 0, selfBlanks: 0, itemsUsed: 0, shotsFired: 0 };
     state.act1FirstTurnTipShown = true;
 
-    beginAct(1);
+    beginAct(1, true);
   }
 
   function resetVisualTransientState(loadOffsetY, eyeMode) {
@@ -1375,6 +1409,10 @@
     vis.loadShells = [];
     vis.loadBannerAlpha = 0;
     vis.reloadGlint = 0;
+    vis.introActive = false;
+    vis.introTime = 0;
+    vis.introBanner = '';
+    vis.fxDirty = true;
     vis.casings = [];
     vis.particles = [];
     vis.floatingTexts = [];
@@ -1382,8 +1420,30 @@
     vis.eyeMode = eyeMode || 'idle';
   }
 
-  function beginAct(actNum) {
+  function finishCinematicIntro(skipped) {
+    if (!vis.introActive && state.phase !== 'intro') {
+      return;
+    }
+    vis.introActive = false;
+    vis.introTime = vis.introDur;
+    vis.eyeMode = 'idle';
+    if (skipped) {
+      vis.cylinderSpinVel = Math.min(vis.cylinderSpinVel, 6);
+    }
+    if (state.screen !== 'playing') {
+      return;
+    }
+    var cfg = getActConfig();
+    if (cfg && cfg.openingLine) {
+      dealerSpeak(cfg.openingLine, 2600);
+    }
+    triggerReload('player');
+  }
+
+  function beginAct(actNum, withCinematicIntro) {
     clearTasks();
+    hideToast();
+    hideSpeech();
     state.act = actNum;
     state.loadIndex = 0;
     state.selfBlankStreak = 0;
@@ -1413,8 +1473,28 @@
     state.armedTarget = null;
     state.dealerAimTarget = null;
     state.turn = 'player';
-    state.phase = 'loading';
 
+    if (withCinematicIntro) {
+      state.phase = 'intro';
+      resetVisualTransientState(0, 'think');
+      vis.introActive = true;
+      vis.introTime = 0;
+      vis.introDur = 1.2;
+      vis.introBanner = state.endlessMode
+        ? ('无尽倍投 · 第 ' + state.endlessRound + ' 轮契约已立')
+        : '第一幕 · 铁桌契约已立';
+      vis.cylinderSpinVel = 24;
+
+      setVisibleScreen('playing');
+      el.itemDescBar.textContent = isDesktopPointer()
+        ? '轻点铁桌或按 Space 跳过开场 · 即将明牌装弹'
+        : '轻点铁桌可跳过开场 · 即将明牌装弹';
+      syncHud();
+      Audio.playTableOpening();
+      return;
+    }
+
+    state.phase = 'loading';
     resetVisualTransientState(18, 'idle');
 
     setVisibleScreen('playing');
@@ -1709,6 +1789,7 @@
     }
     Audio.unlock();
     el.act1Tip.className = 'act1-tip hidden';
+    invalidateTableBounds();
 
     if (state.armedTarget === target) {
       /* Second tap on same target -> pull trigger! */
@@ -1769,6 +1850,7 @@
     }
 
     el.act1Tip.className = 'act1-tip hidden';
+    invalidateTableBounds();
     if (el.playerItems && el.stage) {
       var slotBtn = el.playerItems.querySelector('[data-slot="' + slotIndex + '"]');
       if (slotBtn) {
@@ -2151,9 +2233,11 @@
         /* Shot opponent with blank -> hand over turn */
         spawnFloatText('空响！', center.x, center.y - 16, '#8ae4fc', 20);
         if (shooter === 'player') {
+          el.itemDescBar.textContent = usedSaw ? '空弹落空 · 锯管已复原，回合交予庄家' : '空弹落空 · 回合交予庄家';
           dealerSpeak(Data.pickLine('playerMissDealer', tier), 1850);
           showToast('空弹！击针空响，回合交予庄家', 'ice', 1450);
         } else {
+          el.itemDescBar.textContent = '庄家击针空响 · 准备迎接你的回合';
           dealerSpeak(Data.pickLine('dealerMissPlayer', tier), 1850);
           showToast('空弹！你逃过一劫，轮到你行动', 'ice', 1450);
         }
@@ -2168,7 +2252,6 @@
 
   function applyDamage(target, dmg) {
     var deadwireTriggeredNow = false;
-    var center = getGunCenter();
 
     if (target === 'dealer') {
       if (state.dealerDeadwired) {
@@ -2699,16 +2782,27 @@
 
   /* ==================== Canvas Rendering Engine ==================== */
   function resizeCanvas() {
-    var rect = el.stage.getBoundingClientRect();
+    var rect = el.canvas ? el.canvas.getBoundingClientRect() : null;
+    if (!rect || rect.width < 2 || rect.height < 2) {
+      var cw = el.stage ? (el.stage.clientWidth || el.stage.getBoundingClientRect().width) : 390;
+      var ch = el.stage ? (el.stage.clientHeight || el.stage.getBoundingClientRect().height) : 844;
+      rect = { width: cw, height: ch };
+    }
     vis.w = Math.max(240, rect.width);
     vis.h = Math.max(240, rect.height);
     vis.dpr = Math.min(2, global.devicePixelRatio || 1);
-    el.canvas.width = Math.floor(vis.w * vis.dpr);
-    el.canvas.height = Math.floor(vis.h * vis.dpr);
-    if (el.fxCanvas) {
-      el.fxCanvas.width = Math.floor(vis.w * vis.dpr);
-      el.fxCanvas.height = Math.floor(vis.h * vis.dpr);
+    var bufW = Math.max(1, Math.round(vis.w * vis.dpr));
+    var bufH = Math.max(1, Math.round(vis.h * vis.dpr));
+    if (el.canvas.width !== bufW || el.canvas.height !== bufH) {
+      el.canvas.width = bufW;
+      el.canvas.height = bufH;
     }
+    if (el.fxCanvas && (el.fxCanvas.width !== bufW || el.fxCanvas.height !== bufH)) {
+      el.fxCanvas.width = bufW;
+      el.fxCanvas.height = bufH;
+      vis.fxDirty = true;
+    }
+    invalidateTableBounds();
     if (state.toastTimer > 0) {
       positionToastBanner();
     }
@@ -2861,26 +2955,30 @@
     ctx.fillRect(0, 0, w, h * 0.78);
     ctx.restore();
 
-    /* Subtle drifting steam wisps */
+    /* Subtle drifting steam wisps (pre-baked radial sprite to avoid per-frame gradient allocations) */
     ctx.save();
     for (var i = 0; i < vis.steam.length; i++) {
       var st = vis.steam[i];
       var sx = st.x * w;
       var sy = st.y * h;
-      var sg = ctx.createRadialGradient(sx, sy, 2, sx, sy, st.r);
-      sg.addColorStop(0, 'rgba(185, 175, 155, ' + st.alpha.toFixed(3) + ')');
-      sg.addColorStop(1, 'rgba(185, 175, 155, 0)');
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
-      ctx.fill();
+      if (steamSprite) {
+        ctx.globalAlpha = st.alpha;
+        ctx.drawImage(steamSprite, sx - st.r, sy - st.r, st.r * 2, st.r * 2);
+      } else {
+        var sg = ctx.createRadialGradient(sx, sy, 2, sx, sy, st.r);
+        sg.addColorStop(0, 'rgba(185, 175, 155, ' + st.alpha.toFixed(3) + ')');
+        sg.addColorStop(1, 'rgba(185, 175, 155, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
 
   function drawIronTabletop(ctx, w, h) {
     var bounds = getTableBounds();
-    var center = getGunCenter();
     var tableTop = Math.max(h * 0.28, bounds.boxY - 26);
     var tableGrad = ctx.createLinearGradient(0, tableTop, 0, h);
     tableGrad.addColorStop(0, 'rgba(12, 13, 16, 0)');
@@ -3916,12 +4014,30 @@
     var fxCtx = el.fxCtx;
     var w = vis.w;
     var h = vis.h;
-    fxCtx.clearRect(0, 0, el.fxCanvas.width, el.fxCanvas.height);
 
-    if (state.screen !== 'playing' && state.screen !== 'act_clear' &&
-        state.screen !== 'final_choice' && state.screen !== 'endless_choice') {
+    var inActiveScreen = (state.screen === 'playing' || state.screen === 'act_clear' ||
+        state.screen === 'final_choice' || state.screen === 'endless_choice');
+
+    var hasFgParticle = false;
+    for (var pi = 0; pi < vis.particles.length; pi++) {
+      if ((vis.particles[pi].layer || 'bg') === 'fg') {
+        hasFgParticle = true;
+        break;
+      }
+    }
+    var hasFgItemFx = !!(vis.itemFx && (vis.itemFx.type === 'chain' || vis.itemFx.type === 'serum'));
+    var hasContent = inActiveScreen && (hasFgParticle || hasFgItemFx || vis.goldHalo > 0.01 || vis.floatingTexts.length > 0);
+
+    if (!hasContent) {
+      if (vis.fxDirty) {
+        fxCtx.clearRect(0, 0, el.fxCanvas.width, el.fxCanvas.height);
+        vis.fxDirty = false;
+      }
       return;
     }
+
+    fxCtx.clearRect(0, 0, el.fxCanvas.width, el.fxCanvas.height);
+    vis.fxDirty = true;
 
     fxCtx.save();
     fxCtx.scale(vis.dpr, vis.dpr);
@@ -4051,6 +4167,168 @@
     fxCtx.restore();
   }
 
+  function drawCinematicIntro(ctx, w, h) {
+    if (!vis.introActive || state.screen !== 'playing' || state.phase !== 'intro') {
+      return;
+    }
+    var p = Math.max(0, Math.min(1, vis.introTime / Math.max(0.01, vis.introDur)));
+    var bounds = getTableBounds();
+    var gunScale = getGunScale(bounds);
+
+    /* 1. Overhead warm brass gaslamp ignition & flicker cone */
+    var lampEnv;
+    if (p < 0.25) {
+      lampEnv = p / 0.25;
+    } else if (p < 0.78) {
+      lampEnv = 1;
+    } else {
+      lampEnv = Math.max(0, (1 - p) / 0.22);
+    }
+    var flickerMod = 1;
+    if (!save.reducedFlash && p < 0.34) {
+      /* Authentic 2-beat gaslamp mantle ignition flicker */
+      var dip1 = Math.exp(-Math.pow((p - 0.085) / 0.024, 2)) * 0.52;
+      var dip2 = Math.exp(-Math.pow((p - 0.195) / 0.02, 2)) * 0.34;
+      flickerMod = Math.max(0.28, 1 - dip1 - dip2);
+    }
+    var lampAlpha = lampEnv * flickerMod * (save.reducedFlash ? 0.14 : 0.26);
+    if (lampAlpha > 0.005) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      var cone = ctx.createRadialGradient(
+        bounds.centerX,
+        bounds.boxY - 24,
+        10,
+        bounds.centerX,
+        bounds.centerY,
+        Math.max(w * 0.65, bounds.boxH * 1.45)
+      );
+      cone.addColorStop(0, 'rgba(255, 214, 128, ' + lampAlpha.toFixed(3) + ')');
+      cone.addColorStop(0.45, 'rgba(224, 158, 62, ' + (lampAlpha * 0.45).toFixed(3) + ')');
+      cone.addColorStop(1, 'rgba(12, 13, 16, 0)');
+      ctx.fillStyle = cone;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    /* 2. Moody cinematic vignette opening from dark iron hall -> illuminated table */
+    var vigAlpha = Math.pow(1 - p, 1.35) * 0.82;
+    if (vigAlpha > 0.01) {
+      var vig = ctx.createRadialGradient(
+        bounds.centerX,
+        bounds.centerY,
+        Math.min(w, h) * (0.14 + p * 0.24),
+        bounds.centerX,
+        bounds.centerY,
+        Math.max(w, h) * 0.78
+      );
+      vig.addColorStop(0, 'rgba(6, 7, 10, ' + (vigAlpha * 0.16).toFixed(3) + ')');
+      vig.addColorStop(0.65, 'rgba(6, 7, 10, ' + (vigAlpha * 0.65).toFixed(3) + ')');
+      vig.addColorStop(1, 'rgba(4, 5, 8, ' + Math.min(0.92, vigAlpha).toFixed(3) + ')');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    /* 3. Slim brass-trimmed cinema letterbox rails easing out cleanly by 1.2s (behind HUD) */
+    var barEnv = p < 0.1 ? (p / 0.1) : (p < 0.78 ? 1 : Math.max(0, (1 - p) / 0.22));
+    var barH = Math.min(24, h * 0.036) * barEnv;
+    if (barH > 0.5) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(4, 5, 8, ' + (0.86 * barEnv).toFixed(3) + ')';
+      ctx.fillRect(0, 0, w, barH);
+      ctx.fillRect(0, h - barH, w, barH);
+      ctx.fillStyle = 'rgba(212, 162, 76, ' + (0.38 * barEnv).toFixed(3) + ')';
+      ctx.fillRect(0, barH, w, 1);
+      ctx.fillRect(0, h - barH - 1, w, 1);
+      ctx.restore();
+    }
+
+    /* 4. Concise 1-line brass-engraved act banner seated cleanly above the spinning revolver */
+    var bannerAlpha;
+    if (p < 0.08) {
+      bannerAlpha = 0;
+    } else if (p < 0.24) {
+      bannerAlpha = (p - 0.08) / 0.16;
+    } else if (p < 0.80) {
+      bannerAlpha = 1;
+    } else {
+      bannerAlpha = Math.max(0, (1 - p) / 0.20);
+    }
+    if (bannerAlpha > 0.01 && vis.introBanner) {
+      var slideOffset = p < 0.24 ? (1 - bannerAlpha) * 7 : 0;
+      var isCompactBox = bounds.boxH < 140;
+      var plaqueH = isCompactBox ? 26 : 30;
+      var plaqueW = Math.min(bounds.boxW - 22, isCompactBox ? 236 : 268);
+      var maxCenterY = bounds.centerY - 26 * gunScale - plaqueH * 0.5 - 3;
+      var desiredCenterY = bounds.boxY + Math.max(plaqueH * 0.5 + 8, bounds.boxH * 0.2);
+      var bannerCY = Math.max(bounds.boxY + plaqueH * 0.5 + 5, Math.min(desiredCenterY, maxCenterY)) + slideOffset;
+      var px = bounds.centerX - plaqueW * 0.5;
+      var py = bannerCY - plaqueH * 0.5;
+
+      ctx.save();
+      ctx.globalAlpha = bannerAlpha;
+
+      /* Dark iron engraved plaque with warm brass frame */
+      var bgGrad = ctx.createLinearGradient(px, py, px, py + plaqueH);
+      bgGrad.addColorStop(0, 'rgba(20, 21, 28, 0.94)');
+      bgGrad.addColorStop(1, 'rgba(10, 11, 15, 0.96)');
+      traceRoundedRect(ctx, px, py, plaqueW, plaqueH, 6);
+      ctx.fillStyle = bgGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(232, 186, 98, 0.85)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      /* Inner hairline bevel */
+      traceRoundedRect(ctx, px + 2.5, py + 2.5, plaqueW - 5, plaqueH - 5, 4);
+      ctx.strokeStyle = 'rgba(255, 232, 174, 0.22)';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+
+      /* Subtle metallic sheen sweep across plaque (p: 0.22 -> 0.78) */
+      if (!save.reducedFlash && p >= 0.22 && p <= 0.78) {
+        var sweepT = (p - 0.22) / 0.56;
+        var sweepX = px - 36 + (plaqueW + 72) * sweepT;
+        ctx.save();
+        traceRoundedRect(ctx, px + 1, py + 1, plaqueW - 2, plaqueH - 2, 5);
+        ctx.clip();
+        var sGrad = ctx.createLinearGradient(sweepX - 24, py, sweepX + 24, py + plaqueH);
+        sGrad.addColorStop(0, 'rgba(255, 236, 178, 0)');
+        sGrad.addColorStop(0.5, 'rgba(255, 236, 178, 0.22)');
+        sGrad.addColorStop(1, 'rgba(255, 236, 178, 0)');
+        ctx.fillStyle = sGrad;
+        ctx.fillRect(px, py, plaqueW, plaqueH);
+        ctx.restore();
+      }
+
+      /* 4 tiny brass corner rivets */
+      var rivets = [
+        [px + 7, py + 6.5],
+        [px + plaqueW - 7, py + 6.5],
+        [px + 7, py + plaqueH - 6.5],
+        [px + plaqueW - 7, py + plaqueH - 6.5]
+      ];
+      ctx.fillStyle = 'rgba(240, 196, 108, 0.78)';
+      for (var rv = 0; rv < rivets.length; rv++) {
+        ctx.beginPath();
+        ctx.arc(rivets[rv][0], rivets[rv][1], 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      /* Concise 1-line brass-engraved act title */
+      ctx.font = (isCompactBox ? '700 12px ' : '700 13px ') + '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fillText('◆  ' + vis.introBanner + '  ◆', bounds.centerX, bannerCY + 1.2);
+      ctx.fillStyle = '#fce7b2';
+      ctx.fillText('◆  ' + vis.introBanner + '  ◆', bounds.centerX, bannerCY + 0.2);
+
+      ctx.restore();
+    }
+  }
+
   function drawTensionAndFlashOverlays(ctx, w, h) {
     /* Crimson vignette strictly gated on active gameplay so deadwire NEVER leaks onto Title/Overlays */
     var isPlaying = (state.screen === 'playing');
@@ -4107,6 +4385,16 @@
     }
 
     /* Pause-aware timers & toast/speech decay */
+    if (vis.introActive && state.screen === 'playing' && state.phase === 'intro') {
+      vis.introTime += dt;
+      if (vis.introTime >= 0.65 && vis.eyeMode === 'think') {
+        vis.eyeMode = 'idle';
+      }
+      if (vis.introTime >= vis.introDur) {
+        finishCinematicIntro(false);
+      }
+    }
+
     if (state.toastTimer > 0) {
       state.toastTimer -= dt;
       if (state.toastTimer <= 0) {
@@ -4349,11 +4637,10 @@
     var h = vis.h;
 
     ctx.save();
-    ctx.scale(vis.dpr, vis.dpr);
-
-    /* Base dark charcoal fill */
+    /* Base dark charcoal fill across entire backing store to eliminate fractional subpixel seams */
     ctx.fillStyle = '#0c0d10';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, el.canvas.width, el.canvas.height);
+    ctx.scale(vis.dpr, vis.dpr);
 
     /* Shared camera transform synced between #stage-canvas and #fx-canvas */
     var cam = computeCameraTransform(w, h);
@@ -4378,6 +4665,7 @@
 
     ctx.restore();
 
+    drawCinematicIntro(ctx, w, h);
     drawTensionAndFlashOverlays(ctx, w, h);
     ctx.restore();
     renderForegroundFx(cam);
@@ -4506,6 +4794,31 @@
 
   function bindEvents() {
     global.addEventListener('resize', resizeCanvas);
+    global.addEventListener('orientationchange', resizeCanvas);
+    if (typeof global.ResizeObserver === 'function') {
+      try {
+        var stageRo = new global.ResizeObserver(function () {
+          resizeCanvas();
+          if (rafId === null) {
+            renderFrame();
+          }
+        });
+        if (el.stage) {
+          stageRo.observe(el.stage);
+        }
+        var hudRo = new global.ResizeObserver(function () {
+          invalidateTableBounds();
+        });
+        if (el.hudMid) {
+          hudRo.observe(el.hudMid);
+        }
+        if (el.controlDeck) {
+          hudRo.observe(el.controlDeck);
+        }
+      } catch (e) {
+        /* ignore ResizeObserver unavailability */
+      }
+    }
     if (typeof document !== 'undefined' && document.addEventListener) {
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
@@ -4517,10 +4830,18 @@
     }
     global.addEventListener('pagehide', stopLoop);
     global.addEventListener('pageshow', startLoop);
+    global.addEventListener('blur', stopLoop);
+    global.addEventListener('focus', startLoop);
 
-    /* Tap iron table during open-load to fast-forward, or tap centerpiece revolver while armed to pull trigger */
+    /* Tap iron table during intro to skip, during open-load to fast-forward, or tap revolver while armed to pull trigger */
     bindDown(el.canvas, function (evt) {
       if (state.screen !== 'playing' || state.paused || state.archiveOpen) {
+        return;
+      }
+      if (state.phase === 'intro' && vis.introActive) {
+        Audio.unlock();
+        Audio.playUiClick();
+        finishCinematicIntro(true);
         return;
       }
       if (state.phase === 'loading' && !state.reloadFastForward) {
@@ -4590,12 +4911,10 @@
       }
     });
 
-    el.btnStartStory.addEventListener('click', startStoryPrologue);
+    el.btnStartStory.addEventListener('click', startNewStoryRun);
     el.btnStartEndless.addEventListener('click', startEndlessRun);
     el.btnOpenArchive.addEventListener('click', openArchive);
     el.btnTitleSettings.addEventListener('click', openPause);
-
-    el.btnPrologueGo.addEventListener('click', startNewStoryRun);
 
     el.btnMuteQuick.addEventListener('click', function () {
       Audio.unlock();
@@ -4643,19 +4962,46 @@
       }
     });
 
-    /* Dealer item tap-to-inspect */
-    el.dealerItems.addEventListener('click', function (evt) {
-      var btn = evt.target;
-      while (btn && btn !== el.dealerItems && !btn.getAttribute('data-dealer-item')) {
-        btn = btn.parentNode;
+    /* Dealer item tap-to-inspect (single >=32px accessible container with per-chip inspection) */
+    function inspectDealerItems(targetNode) {
+      var chip = targetNode;
+      while (chip && chip !== el.dealerItems && (!chip.getAttribute || !chip.getAttribute('data-dealer-item'))) {
+        chip = chip.parentNode;
       }
-      if (btn && btn !== el.dealerItems) {
-        var did = btn.getAttribute('data-dealer-item');
+      if (chip && chip !== el.dealerItems) {
+        var did = chip.getAttribute('data-dealer-item');
         if (did && Data.ITEMS[did]) {
           Audio.unlock();
           Audio.playUiClick();
           showToast('庄家持有【' + Data.ITEMS[did].name + '】：' + Data.ITEMS[did].miniHint, 'gold', 1700);
+          return;
         }
+      }
+      if (state.dealerItems.length > 0) {
+        var names = [];
+        for (var di = 0; di < state.dealerItems.length; di++) {
+          var dDef = Data.ITEMS[state.dealerItems[di]];
+          if (dDef) {
+            names.push(dDef.shortName);
+          }
+        }
+        if (names.length > 0) {
+          Audio.unlock();
+          Audio.playUiClick();
+          showToast('庄家道具：' + names.join(' · '), 'gold', 1600);
+        }
+      }
+    }
+    el.dealerItems.addEventListener('click', function (evt) {
+      inspectDealerItems(evt.target);
+    });
+    el.dealerItems.addEventListener('keydown', function (evt) {
+      var k = evt.key || '';
+      var c = evt.keyCode || 0;
+      if (k === 'Enter' || k === ' ' || c === 13 || c === 32) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        inspectDealerItems(null);
       }
     });
 
@@ -4793,14 +5139,16 @@
         var activeEl = document.activeElement;
         if (!activeEl || activeEl === document.body || activeEl === el.btnStartStory || !el.screenTitle.contains(activeEl)) {
           evt.preventDefault();
-          startStoryPrologue();
+          startNewStoryRun();
           return;
         }
       }
 
-      if (state.screen === 'prologue' && (key === ' ' || key === 'Enter' || code === 13 || code === 32)) {
+      if (state.screen === 'playing' && state.phase === 'intro' && vis.introActive && (key === ' ' || key === 'Enter' || code === 32 || code === 13)) {
         evt.preventDefault();
-        startNewStoryRun();
+        Audio.unlock();
+        Audio.playUiClick();
+        finishCinematicIntro(true);
         return;
       }
 
@@ -4878,17 +5226,6 @@
         confirmPlayerFire();
       }
     });
-  }
-
-  /* ==================== Debug Inspection Interface ==================== */
-  function countChamberType(type) {
-    var n = 0;
-    for (var i = 0; i < state.chamber.length; i++) {
-      if (state.chamber[i] === type) {
-        n++;
-      }
-    }
-    return n;
   }
 
   /* ==================== Bootstrap ==================== */
