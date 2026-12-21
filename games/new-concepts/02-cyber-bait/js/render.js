@@ -478,6 +478,7 @@
     this._drawBaits(ctx, sim);
     this._drawEntities(ctx, sim);
     this._drawCornerLotusPads(ctx, sim);
+    this._drawOnboardingGuide(ctx, sim);
     this._drawSwipeStrokeAndCursor(ctx, sim);
     this._drawParticlesAndFlyingProps(ctx, sim);
     this._drawStampsAndTexts(ctx, sim);
@@ -1757,6 +1758,222 @@
       }
 
       ctx.restore();
+    }
+  };
+
+  CyberPondRender.prototype._drawGuidePill = function (ctx, x, y, text, accentColor, pointerDir) {
+    ctx.save();
+    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var tw = ctx.measureText(text).width;
+    var pw = Math.ceil(tw) + 18;
+    var ph = 24;
+    var cx = clamp(x, pw * 0.5 + 8, POND_W - pw * 0.5 - 8);
+    var cy = clamp(y, ph * 0.5 + 8, POND_H - ph * 0.5 - 8);
+
+    ctx.fillStyle = 'rgba(11, 26, 30, 0.42)';
+    ctx.fillRect(cx - pw * 0.5 + 2, cy - ph * 0.5 + 2.5, pw, ph);
+
+    ctx.fillStyle = '#f6efe0';
+    ctx.strokeStyle = accentColor || '#1b2224';
+    ctx.lineWidth = 2;
+    ctx.fillRect(cx - pw * 0.5, cy - ph * 0.5, pw, ph);
+    ctx.strokeRect(cx - pw * 0.5, cy - ph * 0.5, pw, ph);
+
+    // Small directional notch (seamless join with pill box)
+    if (pointerDir === 'down') {
+      ctx.fillStyle = '#f6efe0';
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy + ph * 0.5 - 1.5);
+      ctx.lineTo(cx, cy + ph * 0.5 + 5.5);
+      ctx.lineTo(cx + 5, cy + ph * 0.5 - 1.5);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy + ph * 0.5);
+      ctx.lineTo(cx, cy + ph * 0.5 + 5.5);
+      ctx.lineTo(cx + 5, cy + ph * 0.5);
+      ctx.stroke();
+    } else if (pointerDir === 'up') {
+      ctx.fillStyle = '#f6efe0';
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - ph * 0.5 + 1.5);
+      ctx.lineTo(cx, cy - ph * 0.5 - 5.5);
+      ctx.lineTo(cx + 5, cy - ph * 0.5 + 1.5);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - ph * 0.5);
+      ctx.lineTo(cx, cy - ph * 0.5 - 5.5);
+      ctx.lineTo(cx + 5, cy - ph * 0.5);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#1b2224';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, cy + 0.5);
+    ctx.restore();
+  };
+
+  CyberPondRender.prototype._drawOnboardingGuide = function (ctx, sim) {
+    if (sim.mode !== 'playing') return;
+    var t = sim.time;
+    var g = sim.guide;
+
+    // Wave 4 one-time transient hint on disguised Fake Koi
+    if (g && g.fakeHintTimer > 0 && sim.wave === 4) {
+      for (var fi = 0; fi < sim.entities.length; fi++) {
+        var fe = sim.entities[fi];
+        if (fe.alive && fe.type === 'fake' && fe.fakeState === 'disguised') {
+          var fy = fe.y < 105 ? fe.y + 34 : fe.y - 34;
+          this._drawGuidePill(ctx, fe.x, fy, '假活人？丢米验真！', '#c43726', fe.y < 105 ? 'up' : 'down');
+          break;
+        }
+      }
+    }
+
+    if (!g || !g.enabled) return;
+
+    // Step 1 (or fallback when bait expired before first vortex): guide player to tap among blue fish!
+    if (!g.baited || (!g.vortexed && sim.baits.length === 0)) {
+      var sumX = 0;
+      var sumY = 0;
+      var cnt = 0;
+      for (var i = 0; i < sim.entities.length; i++) {
+        var e = sim.entities[i];
+        if (e.alive && e.type === 'blue') {
+          sumX += e.x;
+          sumY += e.y;
+          cnt++;
+        }
+      }
+      var tx = cnt > 0 ? clamp(sumX / cnt, 96, POND_W - 96) : 206;
+      var ty = cnt > 0 ? clamp(sumY / cnt, 178, POND_H - 94) : 292;
+      var pulse = (t * 1.45) % 1;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 253, 244, ' + (0.85 * (1 - pulse)).toFixed(3) + ')';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 12 + pulse * 30, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffd147';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(tx, ty, 20 + Math.sin(t * 5) * 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#fffdf4';
+      ctx.strokeStyle = '#1b2224';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      this._drawGuidePill(ctx, tx, ty - 38, '① 点这里丢白米聚蓝鱼', '#2056c2', 'down');
+      return;
+    }
+
+    // Step 2: bait is in water, guide player to swipe across it to detonate a whirlpool!
+    if (!g.vortexed && sim.baits.length > 0) {
+      var bestBait = sim.baits[0];
+      for (var bi = 1; bi < sim.baits.length; bi++) {
+        if (sim.baits[bi].orbitCount > bestBait.orbitCount) bestBait = sim.baits[bi];
+      }
+      var bx = bestBait.x;
+      var by = bestBait.y;
+      var ready = bestBait.boiling || bestBait.orbitCount >= 2 || bestBait.age >= 0.45;
+
+      if (ready) {
+        var sx = clamp(bx - 52, 22, POND_W - 22);
+        var sy = clamp(by + 26, 26, POND_H - 26);
+        var ex = clamp(bx + 54, 22, POND_W - 22);
+        var ey = clamp(by - 26, 26, POND_H - 26);
+        var cpx = bx - 8;
+        var cpy = by - 14;
+        var prog = (t * 1.15) % 1;
+        var inv = 1 - prog;
+        var dotX = inv * inv * sx + 2 * inv * prog * cpx + prog * prog * ex;
+        var dotY = inv * inv * sy + 2 * inv * prog * cpy + prog * prog * ey;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 248, 212, 0.88)';
+        ctx.lineWidth = 3.0;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(cpx, cpy, ex, ey);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Arrowhead at end of curved swipe guide
+        var ang = Math.atan2(ey - cpy, ex - cpx);
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#ffd147';
+        ctx.strokeStyle = '#1b2224';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-5, -5.5);
+        ctx.lineTo(-2, 0);
+        ctx.lineTo(-5, 5.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Sliding glowing finger bead along the swipe curve
+        ctx.fillStyle = '#fffdf4';
+        ctx.strokeStyle = '#2056c2';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(dotX, dotY, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        var lbl2 = bestBait.boiling ? '② 划过或再点搅爆！' : '② 按住划过米团搅涡！';
+        var pillY2 = by < 122 ? by + 48 : by - 48;
+        this._drawGuidePill(ctx, bx, pillY2, lbl2, '#c43726', by < 122 ? 'up' : 'down');
+      } else {
+        var pillYw = by < 110 ? by + 36 : by - 36;
+        this._drawGuidePill(ctx, bx, pillYw, '蓝鱼围拢中…准备划爆！', '#2056c2', by < 110 ? 'up' : 'down');
+      }
+      return;
+    }
+
+    // Step 3: first vortex triggered! Guide player to scoop/tap the isolated golden-ring Real Koi!
+    if (!g.rescued) {
+      var koi = null;
+      for (var ki = 0; ki < sim.entities.length; ki++) {
+        if (sim.entities[ki].alive && sim.entities[ki].type === 'koi') {
+          koi = sim.entities[ki];
+          break;
+        }
+      }
+      if (koi && koi.diveTimer <= 0) {
+        var kyAbove = koi.y >= 112;
+        var pillY3 = kyAbove ? koi.y - 38 : koi.y + 38;
+        if (koi.cleanSolo) {
+          var kp = (t * 1.6) % 1;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 209, 71, ' + (0.9 * (1 - kp)).toFixed(3) + ')';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(koi.x, koi.y, 24 + kp * 20, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          this._drawGuidePill(ctx, koi.x, pillY3, '③ 落单了！点或划它捞走', '#c45616', kyAbove ? 'down' : 'up');
+        } else {
+          this._drawGuidePill(ctx, koi.x, pillY3, '蓝鱼太挤！点远处丢米引开', '#c43726', kyAbove ? 'down' : 'up');
+        }
+      }
     }
   };
 

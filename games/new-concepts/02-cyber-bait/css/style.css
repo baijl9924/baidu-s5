@@ -5,6 +5,7 @@
   --paper-line: #d4c5a5;
   --celadon: #2e6d71;
   --celadon-deep: #1b4349;
+  --cobalt: #2056c2;
   --ink: #1b2224;
   --ink-muted: #505859;
   --vermilion: #c43726;
@@ -241,25 +242,48 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 7px 4px;
+  gap: 2px;
+  padding: 6px 4px;
   background: var(--paper-deep);
   border: 1.5px solid var(--ink);
+  text-align: center;
 }
 
 .step-num {
   display: inline-block;
-  padding: 1px 6px;
+  padding: 1px 5px;
   background: var(--celadon-deep);
   color: var(--paper);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
+  line-height: 1.25;
+}
+
+.step-blue {
+  background: #2056c2;
+  background: var(--cobalt);
+}
+
+.step-teal {
+  background: var(--celadon-deep);
+}
+
+.step-gold {
+  background: #c45616;
 }
 
 .step-txt {
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 900;
   color: var(--ink);
+  line-height: 1.25;
+}
+
+.step-sub {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  line-height: 1.2;
 }
 
 .best-line {
