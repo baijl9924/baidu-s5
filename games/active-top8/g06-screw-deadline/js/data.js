@@ -333,6 +333,22 @@
     lose: [
       '暂存5孔全部塞满且道具耗尽，0.1秒重开再拧！',
       '这波节奏稍微卡住，换个拆板顺序绝对稳过！'
+    ],
+    fever_overdrive: [
+      '⚡ 狂暴过载启动！6.5秒双倍得分 + 封箱磁吸清暂存！',
+      '⚡ 电动批头超频！得分 ×2，封箱直接把暂存钉吸空！'
+    ],
+    fever_magnet: [
+      '⚡ 磁吸过载生效！暂存孔螺丝被直接吸走泄压！',
+      '⚡ 过载磁吸清仓！手速不停继续连封！'
+    ],
+    rush_spawn: [
+      '⚡ 导师加急金盒！限时封箱立奖 +250分 +1道具！',
+      '⚡ 加急单空降！抢在倒计时前封箱白赚道具！'
+    ],
+    rush_win: [
+      '⚡ 加急金盒准时交差！+250分并补发道具充能！',
+      '⚡ 导师点赞！加急单秒封，额外道具已入账！'
     ]
   };
 
@@ -348,6 +364,7 @@
     RESCUE: 'AI导演：救场配盒中',
     FLOW: 'AI导演：心流控局中',
     COMBO: 'AI导演：连击喂球中',
+    FEVER: '⚡ 狂暴过载：×2得分 + 磁吸清仓',
     CHALLENGE: 'AI导演：层叠施压中',
     CRISIS: '急救窗口：点道具自救',
     CLEAR: 'AI导演：满绩收工'
@@ -421,8 +438,10 @@
     var stamps = [];
     if (isWin) {
       if (propsUsed === 0) stamps.push({ text: '裸考满绩', tone: 'gold' });
-      if (peakStaging <= 1) stamps.push({ text: '空仓洁癖', tone: 'teal' });
-      if (s.rescueSaved) stamps.push({ text: '绝境翻盘', tone: 'crimson' });
+      if (s.rushCleared > 0 && stamps.length < 3) stamps.push({ text: '加急达人', tone: 'gold' });
+      if (s.feverCount > 0 && stamps.length < 3) stamps.push({ text: '过载狂飙', tone: 'amber' });
+      if (peakStaging <= 1 && stamps.length < 3) stamps.push({ text: '空仓洁癖', tone: 'teal' });
+      if (s.rescueSaved && stamps.length < 3) stamps.push({ text: '绝境翻盘', tone: 'crimson' });
       if (maxCombo >= 2 && stamps.length < 3) stamps.push({ text: '连封 ×' + maxCombo, tone: 'amber' });
       if (stamps.length === 0) stamps.push({ text: '死线压哨过', tone: 'amber' });
     } else {

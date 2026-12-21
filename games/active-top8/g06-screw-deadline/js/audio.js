@@ -173,6 +173,8 @@
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', suspendCtx);
       window.addEventListener('pageshow', resumeCtx);
+      window.addEventListener('blur', suspendCtx);
+      window.addEventListener('focus', resumeCtx);
     }
   }
 
@@ -321,21 +323,22 @@
     },
 
     // ASMR metallic ratchet unscrew clicks with near-field stereo panning
-    playUnscrew: function (combo, holeIndex, logicalX) {
+    playUnscrew: function (combo, holeIndex, logicalX, isFever) {
       bindVisibility();
       var c = ensureContext();
       if (!c) return;
       var t = c.currentTime;
       var bus = getSfxBus(logicalX);
       var holeBoost = (typeof holeIndex === 'number' && holeIndex >= 0) ? (holeIndex * 0.12) : 0;
-      var pitch = jitter(0.03) * (1 + Math.min(combo || 0, 8) * 0.035 + holeBoost);
+      var feverBoost = isFever ? 1.12 : 1.0;
+      var pitch = jitter(0.03) * (1 + Math.min(combo || 0, 8) * 0.035 + holeBoost) * feverBoost;
       playNoiseBurst(c, bus, t, 0.015, 3100 * pitch, 5.0, 0.24);
       playNoiseBurst(c, bus, t + 0.025, 0.015, 3900 * pitch, 5.5, 0.26);
       playNoiseBurst(c, bus, t + 0.048, 0.019, 4700 * pitch, 5.0, 0.28);
       playTone(c, bus, 'sine', 190 * pitch, 110, t, 0.035, 0.12);
       playTone(c, bus, 'triangle', 480 * pitch, 860 * pitch, t + 0.058, 0.08, 0.22);
-      if (holeIndex === 2) {
-        playTone(c, bus, 'sine', 987.77 * jitter(0.02), 1174.66, t + 0.074, 0.095, 0.15);
+      if (holeIndex === 2 || isFever) {
+        playTone(c, bus, 'sine', 987.77 * feverBoost * jitter(0.02), 1174.66 * feverBoost, t + 0.074, 0.095, 0.14);
       }
     },
 
@@ -588,6 +591,45 @@
         playTone(c, uiGain, 'triangle', 659.25, 659.25, t + 0.04, 0.16, 0.13);
         playTone(c, uiGain, 'sine', 987.77, 987.77, t + 0.075, 0.19, 0.13);
       }
+    },
+
+    playFeverTrigger: function () {
+      var c = ensureContext();
+      if (!c) return;
+      var t = c.currentTime;
+      playNoiseSweep(c, sfxGain, t, 0.16, 1600, 5600, 2.4, 0.18, 'bandpass');
+      playTone(c, sfxGain, 'triangle', 523.25, 523.25, t, 0.16, 0.18);
+      playTone(c, sfxGain, 'triangle', 659.25, 659.25, t + 0.055, 0.18, 0.18);
+      playTone(c, sfxGain, 'sine', 783.99, 783.99, t + 0.11, 0.20, 0.18);
+      playTone(c, sfxGain, 'sine', 1046.5, 1046.5, t + 0.165, 0.28, 0.20);
+    },
+
+    playFeverMagnet: function (logicalX) {
+      var c = ensureContext();
+      if (!c) return;
+      var t = c.currentTime;
+      var bus = getSfxBus(logicalX);
+      var p = jitter(0.03);
+      playTone(c, bus, 'sine', 420 * p, 1240 * p, t, 0.13, 0.17);
+      playNoiseSweep(c, bus, t, 0.11, 1800 * p, 4800 * p, 3.0, 0.13, 'bandpass');
+    },
+
+    playRushSuccess: function (logicalX) {
+      var c = ensureContext();
+      if (!c) return;
+      var t = c.currentTime;
+      var bus = getSfxBus(logicalX);
+      playTone(c, bus, 'triangle', 880, 880, t, 0.16, 0.20);
+      playTone(c, bus, 'sine', 1174.66, 1174.66, t + 0.065, 0.18, 0.20);
+      playTone(c, bus, 'sine', 1567.98, 1567.98, t + 0.13, 0.26, 0.18);
+      playNoiseBurst(c, bus, t + 0.06, 0.02, 5200, 3.8, 0.12);
+    },
+
+    playRushExpire: function () {
+      var c = ensureContext();
+      if (!c) return;
+      var t = c.currentTime;
+      playTone(c, uiGain, 'triangle', 440, 320, t, 0.09, 0.10);
     },
 
     playLose: function () {
