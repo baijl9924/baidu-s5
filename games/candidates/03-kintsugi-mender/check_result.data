@@ -1,0 +1,127 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-20T04:05:27+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 6,
+  "bytes": 284134,
+  "digest": "1552b0bbedb89e81f2f531cb0b62a1c8"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (max-height: 520px) and (orientation: landscape"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 49,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 61,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "金缮旧物铺",
+  "intro": "拼合碎瓷描金修复，拼出五件旧物背后故事",
+  "source_mode": "scratch",
+  "confirmed_by_author": true
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.png",
+   "ratio": "1:1",
+   "mime": "image/png",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 1310634,
+   "md5": "57634543f123d5f8f2822abc9ff50138",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.png",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/png",
+   "width": 1080,
+   "height": 1920,
+   "bytes": 2928790,
+   "md5": "15058fbc2ce27fd963ca4e71297a3a8e",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.png",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 2576896,
+   "md5": "177d1686d158092045f517a4dbd6f7e7",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 1268671,
+   "md5": "e2d8f56a1b78d886822719676ee6dd67",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 1154712,
+   "md5": "0860a63561bf145f8d4c058af3d552cb",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}

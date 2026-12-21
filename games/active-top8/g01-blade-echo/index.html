@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>一刃回响</title>
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAb0lEQVR42mNYrSLxfyAxw6BxwBULDTD+/voKnE1tjGz24HMASJKeeDQKRh1ANQf8//5m1AEjxAEgi0jBIyMK8Pl2ZCVCYh1B0xAgxhE0jwJCjqBLGsDnCLolwkFRDmATH20PjDpgtFk+uKNgxPaOAR4RXPAfC/AhAAAAAElFTkSuQmCC">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="ambient-bg" aria-hidden="true"></div>
+
+  <main id="app-shell">
+    <div id="stage-frame">
+      <canvas id="game-canvas" aria-label="一刃回响水墨动作游戏画布"></canvas>
+
+      <!-- 顶部次安全区 HUD（移动端避让右上端胶囊，桌面端均衡全宽） -->
+      <header id="hud-bar" class="hidden" aria-label="战斗状态栏">
+        <div class="hud-left">
+          <div class="hp-petals" id="hp-petals" aria-label="生命花瓣"></div>
+          <div class="chronos-bar" id="dash-orbs" aria-label="凝神慢镜">
+            <span class="chronos-label" aria-hidden="true">凝</span>
+            <span class="chronos-track"><span class="chronos-fill" id="chronos-fill"></span></span>
+          </div>
+        </div>
+        <div class="hud-center">
+          <div class="stage-tag" id="hud-stage">第一折</div>
+          <div class="score-readout" id="hud-score">0</div>
+        </div>
+        <div class="hud-actions">
+          <button type="button" class="icon-btn" id="btn-mute" aria-label="切换声音" title="声音">
+            <span class="ico-sound" aria-hidden="true">音</span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-pause" aria-label="暂停游戏" title="暂停">
+            <span aria-hidden="true">停</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Boss 血条与墨铠层数 -->
+      <div id="boss-hud" class="hidden" role="status" aria-live="polite">
+        <div class="boss-title" id="boss-title-text">残墨大将 · 墨铠护体</div>
+        <div class="boss-bar-track">
+          <div class="boss-bar-fill" id="boss-bar-fill"></div>
+          <div class="boss-bar-ghost" id="boss-bar-ghost"></div>
+        </div>
+      </div>
+
+      <!-- 连击徽章 -->
+      <div id="combo-badge" class="hidden" aria-live="polite">
+        <span class="combo-num" id="combo-num">3</span>
+        <span id="combo-fuse" aria-hidden="true"></span>
+        <span class="combo-label">连斩</span>
+      </div>
+
+      <div id="surge" hidden><span>剑意 · 凝神无尽</span><i id="surge-meter"></i></div>
+
+      <!-- 章节水墨飘带（贴顶非遮挡，首次出刀立即柔隐） -->
+      <div id="chapter-banner" class="hidden" aria-live="polite">
+        <div class="chapter-seal" id="banner-seal">壹</div>
+        <div class="chapter-texts">
+          <div class="chapter-name" id="banner-title">第一折 · 寒竹初试</div>
+          <div class="chapter-hint" id="banner-hint">按住划屏凝神慢镜，松手一刀贯穿</div>
+        </div>
+      </div>
+
+      <!-- 底部操作微提示（自适应移动端/桌面端文案，完成两次挥刃自动柔隐） -->
+      <div id="control-tip" class="hidden"></div>
+
+      <!-- 瞬发弹反朱砂印（pointerdown 零延迟触发，严格位于底部 86px 安全区之上） -->
+      <button type="button" id="btn-parry-seal" class="parry-seal hidden" aria-label="瞬发圆斩弹反" title="圆斩弹反 (空格 / K)">
+        <span class="parry-seal-char" aria-hidden="true">弹</span>
+        <span class="parry-seal-sub" aria-hidden="true">圆斩</span>
+      </button>
+
+      <!-- 封面开始层（中段留白充分展示动态水墨剑客与朱砂剑环） -->
+      <section id="screen-title" class="overlay-screen" aria-label="开始界面">
+        <div class="title-top-block">
+          <div class="title-top-tools">
+            <button type="button" class="pill-btn" id="btn-title-mute" aria-label="切换声音">音效：开</button>
+            <button type="button" class="pill-btn pill-diff" id="btn-title-diff" aria-label="切换难度">墨刃 · 2瓣</button>
+            <button type="button" class="pill-btn" id="btn-title-settings" aria-label="手感设置">设置</button>
+          </div>
+          <div class="title-emblem">
+            <div class="title-lockup">
+              <h1 class="game-title">一刃回响</h1>
+              <div class="vermilion-stamp" aria-hidden="true">归印</div>
+            </div>
+            <svg class="title-ink-rule" viewBox="0 0 260 12" aria-hidden="true">
+              <path d="M12 6 Q68 4.4 116 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.55"/>
+              <path d="M144 6 Q192 7.6 248 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.55"/>
+              <path d="M130 2 L134.5 6 L130 10 L125.5 6 Z" fill="#9e2419" opacity="0.88"/>
+              <circle cx="118.5" cy="6" r="1.15" fill="currentColor" opacity="0.48"/>
+              <circle cx="141.5" cy="6" r="1.15" fill="currentColor" opacity="0.48"/>
+            </svg>
+            <p class="game-subtitle">墨竹七折 · 居合弹反与回响剑痕</p>
+          </div>
+        </div>
+
+        <div class="title-showcase-spacer" aria-hidden="true"></div>
+
+        <div class="title-bottom-block">
+          <div class="title-rules-card">
+            <div class="rule-row">
+              <span class="rule-badge">划</span>
+              <span>随时划屏出刀（0 无敌），命中续滞空、空挥露破绽</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-badge">凝</span>
+              <span>按住或拖动入慢镜凝神，击杀/弹反充能，交错剑痕爆墨莲</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-badge">弹</span>
+              <span>敌人红光突刺不可硬撞，轻点屏幕或空格弹反反杀</span>
+            </div>
+          </div>
+
+          <div class="title-cta-group">
+            <button type="button" class="btn-primary" id="btn-start-story">踏入竹林 · 七折剧情</button>
+            <div class="cta-sub-row">
+              <button type="button" class="btn-secondary" id="btn-start-endless">修罗无尽试炼</button>
+              <button type="button" class="btn-secondary" id="btn-open-codex">七折卷宗</button>
+            </div>
+            <p class="best-record" id="title-best-record">最高战绩：尚未出鞘</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 暂停 / 设置弹层（宣纸线装卷轴） -->
+      <section id="screen-pause" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+        <div class="paper-card scroll-card">
+          <div class="scroll-rod scroll-rod-top" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+          <div class="scroll-sheet">
+          <div class="scroll-header">
+            <span class="scroll-seal" id="pause-seal" aria-hidden="true">歇</span>
+            <div class="scroll-title-wrap">
+              <h2 id="pause-heading" class="card-title">收刀歇息</h2>
+              <p class="scroll-sub" id="pause-subtitle">听觉分轨 · 剑道手感调校</p>
+            </div>
+          </div>
+
+          <div class="scroll-section">
+            <div class="section-label">听觉分轨</div>
+            <div class="settings-list">
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <span class="toggle-title">总声启闭</span>
+                  <span class="toggle-desc">古筝五声、钢刃音效与山雨白描</span>
+                </span>
+                <span class="ink-switch">
+                  <input type="checkbox" id="opt-sound" checked>
+                  <span class="ink-switch-track" aria-hidden="true"><span class="ink-switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <div class="slider-group" id="audio-sliders-box">
+                <label class="slider-row">
+                  <span class="slider-name">古筝配乐</span>
+                  <input type="range" id="opt-vol-music" class="ink-slider" min="0" max="100" step="5" value="100">
+                  <span class="slider-val" id="val-vol-music">100%</span>
+                </label>
+                <label class="slider-row">
+                  <span class="slider-name">刀剑音效</span>
+                  <input type="range" id="opt-vol-sfx" class="ink-slider" min="0" max="100" step="5" value="100">
+                  <span class="slider-val" id="val-vol-sfx">100%</span>
+                </label>
+                <label class="slider-row">
+                  <span class="slider-name">山雨环境</span>
+                  <input type="range" id="opt-vol-rain" class="ink-slider" min="0" max="100" step="5" value="100">
+                  <span class="slider-val" id="val-vol-rain">100%</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="scroll-section">
+            <div class="section-label">手感与难度</div>
+            <div class="settings-list">
+              <div class="seg-row">
+                <span class="toggle-copy">
+                  <span class="toggle-title">敌阵凌厉度</span>
+                  <span class="toggle-desc" id="desc-difficulty">2 瓣险刃 · 精英反打 · 1.0× 计分</span>
+                </span>
+                <div class="ink-seg" id="opt-difficulty" role="radiogroup" aria-label="难度选择">
+                  <button type="button" class="ink-seg-btn" data-diff="gentle" aria-checked="false">清竹</button>
+                  <button type="button" class="ink-seg-btn active" data-diff="normal" aria-checked="true">墨刃</button>
+                  <button type="button" class="ink-seg-btn" data-diff="shura" aria-checked="false">修罗</button>
+                </div>
+              </div>
+
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <span class="toggle-title">手机触感震动</span>
+                  <span class="toggle-desc">击杀、弹反与墨莲绽放轻震提示</span>
+                </span>
+                <span class="ink-switch">
+                  <input type="checkbox" id="opt-haptics" checked>
+                  <span class="ink-switch-track" aria-hidden="true"><span class="ink-switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <span class="toggle-title">减弱震屏幅度</span>
+                  <span class="toggle-desc">柔和相机顿挫，适合长时间连战</span>
+                </span>
+                <span class="ink-switch">
+                  <input type="checkbox" id="opt-reduce-shake">
+                  <span class="ink-switch-track" aria-hidden="true"><span class="ink-switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <span class="toggle-title">减弱反色闪白</span>
+                  <span class="toggle-desc">降低破甲与墨莲高对比瞬闪</span>
+                </span>
+                <span class="ink-switch">
+                  <input type="checkbox" id="opt-reduce-flash">
+                  <span class="ink-switch-track" aria-hidden="true"><span class="ink-switch-thumb"></span></span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card-actions">
+            <button type="button" class="btn-primary" id="btn-resume">继续挥刃</button>
+            <button type="button" class="btn-secondary" id="btn-restart-stage">重战本折</button>
+            <button type="button" class="btn-ghost" id="btn-back-title">返回卷首</button>
+            <button type="button" class="btn-danger-ghost hidden" id="btn-reset-save">重归初鞘 · 清除本地战绩</button>
+          </div>
+          </div>
+          <div class="scroll-rod scroll-rod-bottom" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 七折卷宗（折子签 + 归印总览） -->
+      <section id="screen-codex" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="codex-heading">
+        <div class="paper-card scroll-card codex-card">
+          <div class="scroll-rod scroll-rod-top" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+          <div class="scroll-sheet">
+          <div class="scroll-header">
+            <span class="scroll-seal" aria-hidden="true">卷</span>
+            <div class="scroll-title-wrap">
+              <h2 id="codex-heading" class="card-title">竹林七折 · 归印纪行</h2>
+              <p class="scroll-sub">失落的朱砂古印镇于山巅，信使持残刃连夜破七隘</p>
+            </div>
+          </div>
+          <div class="codex-progress-bar" id="codex-progress"></div>
+          <div class="chapter-grid" id="codex-chapter-list"></div>
+          <div class="card-actions">
+            <button type="button" class="btn-primary" id="btn-close-codex">合上卷宗</button>
+          </div>
+          </div>
+          <div class="scroll-rod scroll-rod-bottom" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 结算层（宗师评鉴卷 · 落印盖章动效） -->
+      <section id="screen-result" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="result-heading">
+        <div class="paper-card scroll-card result-card">
+          <div class="scroll-rod scroll-rod-top" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+          <div class="scroll-sheet">
+          <div class="result-top-bar">
+            <span class="result-mode-tag" id="result-mode-tag">七折剧情 · 战报</span>
+            <div class="result-rank-seal" id="result-rank">甲</div>
+            <h2 id="result-heading" class="card-title">墨尽见山</h2>
+          </div>
+
+          <div class="result-stats">
+            <div class="stat-box">
+              <span class="stat-label">总得分</span>
+              <span class="stat-val" id="res-score">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">最高连斩</span>
+              <span class="stat-val" id="res-combo">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">绝影弹反</span>
+              <span class="stat-val" id="res-parries">0</span>
+            </div>
+          </div>
+
+          <div id="res-extra" class="result-extra-ledger"></div>
+
+          <blockquote class="result-story" id="result-story">朝霞漫过雨后竹梢，朱砂古印重归山门。</blockquote>
+
+          <div class="card-actions">
+            <button type="button" class="btn-primary" id="btn-result-primary">再来一局</button>
+            <button type="button" class="btn-secondary" id="btn-result-endless">挑战修罗无尽</button>
+            <button type="button" class="btn-ghost" id="btn-result-title">返回卷首</button>
+          </div>
+          </div>
+          <div class="scroll-rod scroll-rod-bottom" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./js/audio.js"></script>
+  <script src="./js/levels.js"></script>
+  <script src="./js/game.js"></script>
+</body>
+</html>

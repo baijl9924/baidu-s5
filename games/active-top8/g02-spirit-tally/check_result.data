@@ -1,0 +1,123 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-20T22:28:58-0600",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 5,
+  "bytes": 305225,
+  "digest": "d6ae5d7710113d53d268d0aa4e5ff9b2"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (max-height: 520px) and (orientation: landscape"
+   },
+   {
+    "signal": "media-portrait",
+    "file": "css/style.css",
+    "snippet": "@media (max-height: 700px) and (orientation: portrait"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 18,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "灵筹天算",
+  "intro": "掷骨牌叠灵符倍率，天算惊筹智破六重庄局",
+  "source_mode": "scratch",
+  "confirmed_by_author": true
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.png",
+   "ratio": "1:1",
+   "mime": "image/png",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 1343797,
+   "md5": "4f929634400f0b3667e6a5fc2434117c",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.png",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/png",
+   "width": 1080,
+   "height": 1920,
+   "bytes": 2493579,
+   "md5": "145849a3b42bbd471218ef51f9d1d113",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.png",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 2090395,
+   "md5": "37bedd260285f424f05d77287882089a",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 759755,
+   "md5": "3f846b68a47f6114253bcbbd944c8a0f",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 780736,
+   "md5": "cf4d03bc86e3bdecd85c5ea4d9f7e125",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}

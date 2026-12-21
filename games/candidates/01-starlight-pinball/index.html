@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>星炉弹珠</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="ambient-bg" aria-hidden="true"></div>
+
+  <main id="app-shell">
+    <div id="stage-frame">
+      <canvas id="game-canvas" aria-label="星炉弹珠物理弹射肉鸽画布"></canvas>
+
+      <!-- 顶部次安全区 HUD（移动端避让右上胶囊，桌面端全宽均衡） -->
+      <header id="hud-bar" class="hidden" aria-label="观星状态栏">
+        <div class="hud-chip">
+          <span class="chip-label">星炉</span>
+          <strong class="chip-val" id="hud-stage">1/6</strong>
+        </div>
+        <div class="hud-chip gold-chip">
+          <span class="chip-label">金星</span>
+          <strong class="chip-val" id="hud-gold">0/8</strong>
+        </div>
+        <div class="hud-chip">
+          <span class="chip-label">星珠</span>
+          <strong class="chip-val" id="hud-balls">8</strong>
+        </div>
+        <div class="hud-chip score-chip">
+          <span class="chip-label">星辉</span>
+          <strong class="chip-val" id="hud-score">0</strong>
+        </div>
+        <div class="hud-btns">
+          <button type="button" class="icon-btn" id="btn-mute" aria-label="开关声音">音</button>
+          <button type="button" class="icon-btn" id="btn-pause" aria-label="暂停">停</button>
+        </div>
+      </header>
+
+      <!-- 已装配遗物徽章条 -->
+      <div id="relic-strip" class="hidden" aria-label="已装备星象遗物"></div>
+
+      <!-- 顶部轻提示条（开火即柔隐，绝不遮挡瞄准弹道） -->
+      <div id="stage-toast" class="hidden" aria-live="polite">
+        <div class="toast-title" id="toast-title">第一炉 · 白羊引星</div>
+        <div class="toast-sub" id="toast-sub">击碎所有金色主星即可点亮星炉</div>
+      </div>
+
+      <!-- 底部脉冲能量与倍率控制条（距离底边 >= 88px，位于归星舟轨道正下方无遮挡） -->
+      <div id="bottom-hud" class="hidden">
+        <div class="mult-pill" id="mult-pill">倍率 ×1</div>
+        <button type="button" class="pulse-btn" id="btn-pulse" aria-label="释放星引脉冲">
+          <span class="pulse-fill" id="pulse-fill"></span>
+          <span class="pulse-text" id="pulse-text">星引脉冲 · 就绪（点屏转向/空格）</span>
+        </button>
+      </div>
+
+      <!-- 标题封面（中段留空完整展示旋转黄铜浑天仪） -->
+      <section id="screen-title" class="overlay-screen" aria-label="开始界面">
+        <div class="title-top-block">
+          <div class="top-tools">
+            <button type="button" class="pill-btn" id="btn-title-mute">音效：开</button>
+            <button type="button" class="pill-btn" id="btn-title-journal">观星手记</button>
+          </div>
+
+          <div class="title-header">
+            <div class="brass-crest" aria-hidden="true">✦ 观星工坊 ✦</div>
+            <h1 class="game-title">星炉弹珠</h1>
+            <p class="game-subtitle">黄铜星象仪 · 物理星轨肉鸽</p>
+          </div>
+
+          <div class="lantern-row" id="title-lanterns" aria-label="已点亮星炉进度"></div>
+        </div>
+
+        <div class="title-orrery-spacer" aria-hidden="true"></div>
+
+        <div class="title-bottom-block">
+          <div class="rules-box">
+            <div class="rule-item">
+              <span class="rule-dot gold">1</span>
+              <span>拖动瞄准可预览真实撞钉反弹，单发连击 2 颗金星触发「星轨光弦」</span>
+            </div>
+            <div class="rule-item">
+              <span class="rule-dot cyan">2</span>
+              <span>飞行中轻点屏幕施放定向「星引脉冲」变轨，底舟接珠免消耗</span>
+            </div>
+            <div class="rule-item">
+              <span class="rule-dot amber">3</span>
+              <span>每过一炉三选一「星象遗物」，构筑分裂、星轨、烈焰超级流派</span>
+            </div>
+          </div>
+
+          <div class="cta-col">
+            <button type="button" class="btn-primary" id="btn-start">启动星炉 · 重燃六座星座</button>
+            <button type="button" class="btn-secondary" id="btn-start-endless">无尽星海试炼</button>
+            <p class="best-line" id="title-best">历史最高星辉：0</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 肉鸽三选一遗物工坊 -->
+      <section id="screen-relic" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="relic-heading">
+        <div class="brass-panel relic-panel">
+          <div class="panel-kicker" id="relic-kicker">第一炉已点亮</div>
+          <h2 id="relic-heading" class="panel-title">铭刻星象遗物</h2>
+          <p class="panel-story" id="relic-story">白羊座黄铜齿轮重新咬合，微光映亮了海岸灯塔。</p>
+          <div class="relic-choices" id="relic-choices"></div>
+        </div>
+      </section>
+
+      <!-- 观星手记 -->
+      <section id="screen-journal" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="journal-heading">
+        <div class="brass-panel journal-panel">
+          <h2 id="journal-heading" class="panel-title">观星手记</h2>
+          <p class="panel-story">冬夜海雾吞没六座古星炉。老观星师托你用星珠撞击星钉，点亮星座光弦重启夜空。</p>
+          <div class="journal-list" id="journal-list"></div>
+          <button type="button" class="btn-primary" id="btn-close-journal">合上手记</button>
+        </div>
+      </section>
+
+      <!-- 暂停设置弹层 -->
+      <section id="screen-pause" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+        <div class="brass-panel">
+          <h2 id="pause-heading" class="panel-title">暂歇观星</h2>
+          <label class="toggle-row">
+            <span>星铃音效与星空八音盒</span>
+            <input type="checkbox" id="opt-sound" checked>
+          </label>
+          <label class="toggle-row">
+            <span>减弱震屏幅度</span>
+            <input type="checkbox" id="opt-reduce-shake">
+          </label>
+          <div class="panel-btns">
+            <button type="button" class="btn-primary" id="btn-resume">继续弹射</button>
+            <button type="button" class="btn-secondary" id="btn-retry-stage">重铸本炉</button>
+            <button type="button" class="btn-ghost" id="btn-back-title">返回观星台</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 结算弹层 -->
+      <section id="screen-result" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="result-heading">
+        <div class="brass-panel result-panel">
+          <div class="result-badge" id="result-badge">★</div>
+          <h2 id="result-heading" class="panel-title">星穹重明</h2>
+          <p class="panel-story" id="result-story">六座古星炉次第长鸣，漫天星斗重新照亮冬夜海港。</p>
+          <div class="result-grid">
+            <div class="stat-cell"><span>总星辉</span><strong id="res-score">0</strong></div>
+            <div class="stat-cell"><span>最高单发连击</span><strong id="res-combo">0</strong></div>
+            <div class="stat-cell"><span>点亮星炉</span><strong id="res-stages">0/6</strong></div>
+          </div>
+          <div class="panel-btns">
+            <button type="button" class="btn-primary" id="btn-play-again">再启星炉</button>
+            <button type="button" class="btn-secondary" id="btn-res-endless">挑战无尽星海</button>
+            <button type="button" class="btn-ghost" id="btn-res-title">返回观星台</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./js/audio.js"></script>
+  <script src="./js/data.js"></script>
+  <script src="./js/game.js"></script>
+</body>
+</html>

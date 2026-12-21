@@ -1,0 +1,127 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-20T04:04:47+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 5,
+  "bytes": 113256,
+  "digest": "d6ae5d7710113d53d268d0aa4e5ff9b2"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (max-height: 520px) and (orientation: landscape"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 69,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 85,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "星炉弹珠",
+  "intro": "拉弓弹射星珠连爆，构筑遗物点亮星座",
+  "source_mode": "scratch",
+  "confirmed_by_author": true
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.png",
+   "ratio": "1:1",
+   "mime": "image/png",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 1332001,
+   "md5": "7652573555279d8964f9a95d6c2790b0",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.png",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/png",
+   "width": 1080,
+   "height": 1920,
+   "bytes": 2467193,
+   "md5": "432f00c066e7fe2cf62bff782ef10987",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.png",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 2138080,
+   "md5": "67c0c6d08ce351c978da531ccc7894f5",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 495610,
+   "md5": "016dc1438590c2b05e8f3162b5f14007",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 665105,
+   "md5": "ac67ad5dd7eabf3847ff25e8b680e1e1",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}

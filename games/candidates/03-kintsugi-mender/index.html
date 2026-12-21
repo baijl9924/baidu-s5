@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>金缮旧物铺</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="ambient-bg" aria-hidden="true"></div>
+
+  <main id="app-shell">
+    <div id="stage-frame">
+      <div id="studio-bg" aria-hidden="true"></div>
+      <canvas id="craft-canvas" aria-label="金缮旧物修复工作台画布"></canvas>
+
+      <!-- 顶部次安全区状态栏（单行紧凑防换行） -->
+      <header id="hud-bar" class="hidden" aria-label="旧物铺状态栏">
+        <div class="night-pill" id="hud-night">第一夜 · 1/5</div>
+        <div class="step-track" id="hud-steps" aria-label="修复工序">
+          <span class="step-dot active" data-step="0">拂</span>
+          <span class="step-dot" data-step="1">拼</span>
+          <span class="step-dot" data-step="2">漆</span>
+          <span class="step-dot" data-step="3">语</span>
+        </div>
+        <div class="hud-btns">
+          <button type="button" class="icon-btn" id="btn-shelf" aria-label="旧物陈列架">架</button>
+          <button type="button" class="icon-btn" id="btn-mute" aria-label="开关声音">音</button>
+        </div>
+      </header>
+
+      <!-- 上方器物名牌与进度条 -->
+      <div id="craft-banner" class="hidden">
+        <div class="craft-item-name" id="craft-item-name">裂口青瓷茶碗</div>
+        <div class="craft-progress-wrap">
+          <div class="craft-progress-bar" id="craft-progress-bar"></div>
+        </div>
+        <div class="craft-instruction" id="craft-instruction">用手指或鼠标在器物上轻拭，拂去陈年茶垢与浮灰</div>
+      </div>
+
+      <!-- 下方剧情对白与抉择区 -->
+      <section id="story-dock" class="hidden" aria-label="客人对话与寄语">
+        <div class="speaker-row">
+          <span class="speaker-tag" id="story-speaker">林外婆</span>
+          <span class="mood-tag" id="story-mood">雨夜来客</span>
+        </div>
+        <p class="story-line" id="story-line"></p>
+        <div class="story-actions" id="story-actions"></div>
+      </section>
+
+      <!-- 标题封面（中部留出独立视窗展示动态金缮青瓷碗） -->
+      <section id="screen-title" class="overlay-screen" aria-label="开始界面">
+        <div class="title-tools">
+          <button type="button" class="pill-btn" id="btn-title-mute">音效：开</button>
+          <button type="button" class="pill-btn" id="btn-title-shelf">旧物陈列架</button>
+        </div>
+
+        <div class="title-hero">
+          <div class="kintsugi-seal" aria-hidden="true">金缮</div>
+          <h1 class="game-title">金缮旧物铺</h1>
+          <p class="game-subtitle">碎瓷描金 · 五夜治愈器物物语</p>
+        </div>
+
+        <div class="title-bowl-spacer" aria-hidden="true"></div>
+
+        <div class="title-intro-card">
+          <p>旧巷深处有一间只在雨夜点灯的修补铺。五位素昧平生的夜客，各自捧着一件碎裂的旧物推门而来。</p>
+          <div class="craft-steps-preview">
+            <span>① 拂尘现铭文</span>
+            <span>② 磁吸拼碎瓷</span>
+            <span>③ 漆纹描金银</span>
+            <span>④ 择语解心结</span>
+          </div>
+        </div>
+
+        <div class="title-cta">
+          <button type="button" class="btn-primary" id="btn-start-shop">点亮灯笼 · 开门迎客</button>
+          <p class="shelf-note" id="title-shelf-note">已陈列器物：0 / 5 件 · 终章结局：0 / 3</p>
+        </div>
+      </section>
+
+      <!-- 旧物陈列架与终章结局双页签弹层 -->
+      <section id="screen-shelf" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shelf-heading">
+        <div class="wood-card">
+          <div class="wood-head">
+            <h2 id="shelf-heading">旧物陈列架</h2>
+            <button type="button" class="close-btn" id="btn-close-shelf" aria-label="关闭陈列架">✕</button>
+          </div>
+          <div class="shelf-tabs" role="tablist">
+            <button type="button" class="tab-btn active" id="tab-relics" role="tab" aria-selected="true">已修器物</button>
+            <button type="button" class="tab-btn" id="tab-endings" role="tab" aria-selected="false">终章结局</button>
+          </div>
+          <p class="wood-sub" id="shelf-sub">每一道漆纹，都是裂痕重新生长出的光。点击已修旧物可随时重温该夜。</p>
+          <div class="shelf-grid" id="shelf-grid"></div>
+        </div>
+      </section>
+
+      <!-- 五夜终章结局卡 -->
+      <section id="screen-ending" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ending-heading">
+        <div class="wood-card ending-card">
+          <div class="ending-badge" id="ending-badge">终章结局</div>
+          <h2 id="ending-heading" class="ending-title">满室生金</h2>
+          <p class="ending-prose" id="ending-prose"></p>
+          <div class="ending-relics-row" id="ending-relics-row"></div>
+          <div class="ending-btns">
+            <button type="button" class="btn-primary" id="btn-restart-shop">再迎五夜雨客</button>
+            <button type="button" class="btn-secondary" id="btn-end-shelf">欣赏旧物陈列架</button>
+            <button type="button" class="btn-ghost" id="btn-end-title">返回铺门</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./js/audio.js"></script>
+  <script src="./js/chapters.js"></script>
+  <script src="./js/game.js"></script>
+</body>
+</html>

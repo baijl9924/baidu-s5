@@ -1,0 +1,38 @@
+# === Privacy hard-block: NEVER commit personal ID / student verification docs ===
+assets/submission-docs/*
+!assets/submission-docs/.gitkeep
+!assets/submission-docs/README.md
+
+# === Local backups, QA scratch outputs, caches ===
+*.v0.bak/
+*.v0.bak
+_s5_qa_*/
+qa_out/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+.DS_Store
+Thumbs.db
+*.tmp_opt
+*.log
+
+# === Keep large built submission zips out of git bloat? No: submissions/*.zip are small (<10MB) and tracked intentionally; ignore only temporary zips ===
+*.tmp.zip
+tools/aiapp-package-check-6.zip
+
+# === Local Windows-only machine path config & external archive junctions ===
+# (Project's 6 core S5 skills in .agents/skills/ ARE tracked; Windows-only skills.json & external junctions stay local)
+.agents/skills.json
+.agents/skills.local.json
+.agents/skills/animation-performance/
+.agents/skills/cliche-transcendence/
+.agents/skills/create-game-assets/
+.agents/skills/frontend-design/
+.agents/skills/game-feel/
+.agents/skills/game-ui-ux/
+.agents/skills/kill-ai-slop/
+.agents/skills/level-design/
+.agents/skills/procedural-gen/
+.agents/skills/prototype-fast/
+.agents/skills/story-sense/

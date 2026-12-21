@@ -1,0 +1,123 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-20T17:02:49+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 8,
+  "bytes": 318606,
+  "digest": "06db8b95a2fdbb6ed572540b18f5f256"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "canvas-size",
+    "file": "index.html",
+    "snippet": "<canvas id=\"gameCanvas\" width=\"360\" height=\"520"
+   },
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (pointer: coarse) and (max-height: 520px) and (orient"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 42,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "拧爆死线",
+  "intro": "多层亚克力拆解三消，离线AI导演控局上头",
+  "source_mode": "scratch",
+  "confirmed_by_author": true
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.png",
+   "ratio": "1:1",
+   "mime": "image/png",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 1077848,
+   "md5": "32574cb52108367ec96b2ddf6fff949f",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.png",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/png",
+   "width": 1080,
+   "height": 1920,
+   "bytes": 2333934,
+   "md5": "181d956ae4d2f67775e1441be20c567e",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.png",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 2308009,
+   "md5": "979da6c1e83cc4b91a8824975d6d23ed",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 873326,
+   "md5": "f5baf214cd9a739df702b3d5ac19f551",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 351985,
+   "md5": "59e6e4b43a320c6d3df2087f7b80f84f",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}

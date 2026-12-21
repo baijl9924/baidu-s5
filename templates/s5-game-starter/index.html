@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>墨印节拍 · S5 起手骨架</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="游戏主画布"></canvas>
+
+    <header class="hud-top">
+      <div class="pill" id="hud-score">分数 0</div>
+      <div class="pill" id="hud-best">最高 0</div>
+      <button type="button" class="icon-btn" id="btn-mute" aria-label="切换音效">声:开</button>
+      <button type="button" class="icon-btn" id="btn-pause" aria-label="暂停游戏">暂停</button>
+    </header>
+
+    <section class="overlay" id="overlay-title">
+      <div class="panel">
+        <p class="eyebrow">百度 S5 纯离线原生起手骨架</p>
+        <h1 class="title">墨印节拍</h1>
+        <p class="desc">点击画面中游走的朱砂印章（或按空格键落印）累积连击，三视口等比零拉伸、离线 Web Audio、断权可玩。</p>
+        <button type="button" class="primary-btn" id="btn-start">开始试玩</button>
+      </div>
+    </section>
+
+    <section class="overlay is-hidden" id="overlay-pause">
+      <div class="panel">
+        <h2 class="title-sm">已暂停</h2>
+        <p class="desc">切后台会自动停帧并挂起音频，回到前台点击继续。</p>
+        <div class="btn-row">
+          <button type="button" class="primary-btn" id="btn-resume">继续游玩</button>
+          <button type="button" class="ghost-btn" id="btn-restart">重新开始</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="hud-bottom">
+      <button type="button" class="action-btn" id="btn-strike">落印击打（空格 / 点击印章）</button>
+    </footer>
+  </div>
+
+  <div class="rotate-guard" aria-live="polite">
+    <div class="panel">
+      <h2 class="title-sm">请竖屏游玩</h2>
+      <p class="desc">仅真机横屏矮窗触发，桌面端 1280×720 与矮窗不会误触发。</p>
+    </div>
+  </div>
+
+  <script src="./js/audio.js"></script>
+  <script src="./js/game.js"></script>
+</body>
+</html>

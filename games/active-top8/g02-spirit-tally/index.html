@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="format-detection" content="telephone=no">
+  <title>灵筹天算</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="viewport-shell">
+    <div id="stage" class="stage">
+      <canvas id="game-canvas" aria-label="灵筹天算牌桌画布"></canvas>
+      <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+      <!-- 1. Title Screen -->
+      <section id="screen-title" class="screen screen-title active" aria-label="开始界面">
+        <div class="title-top-bar">
+          <button type="button" class="icon-btn" id="btn-title-mute" aria-label="关闭音效">
+            <svg class="svg-ico ico-sound-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+            <svg class="svg-ico ico-sound-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-title-settings" aria-label="打开设置">
+            <svg class="svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          </button>
+        </div>
+
+        <div class="title-center">
+          <div class="title-crest">
+            <span class="crest-ring"></span>
+            <span class="crest-mark">算</span>
+          </div>
+          <h1 class="game-title">灵筹天算</h1>
+          <p class="game-subtitle">四象玉骨落案，十八灵符逆命，智破九霄六重庄局</p>
+
+          <div class="title-pillars">
+            <div class="pillar-chip"><span class="pillar-dot dot-zhu"></span>四象玉牌 · 九大牌型</div>
+            <div class="pillar-chip"><span class="pillar-dot dot-xuan"></span>天机改命骰 · 策略微操</div>
+            <div class="pillar-chip"><span class="pillar-dot dot-bai"></span>十八灵符 · 调序叠倍</div>
+          </div>
+
+          <div id="title-best-record" class="best-record hidden"></div>
+        </div>
+
+        <div class="title-actions">
+          <button type="button" id="btn-start" data-action="start" class="btn-primary btn-hero">
+            <span class="btn-main-text">开始破局</span>
+            <span class="btn-sub-text">挑战六重庄局 · 解锁无尽天算</span>
+          </button>
+          <button type="button" id="btn-title-hands" class="btn-secondary">九大牌型与玉质图鉴</button>
+        </div>
+      </section>
+
+      <!-- 2. Gameplay HUD -->
+      <section id="screen-play" class="screen screen-play" aria-label="对局界面">
+        <div class="play-left-col">
+          <!-- Top Bar (Mobile capsule-safe) -->
+          <header class="top-bar">
+            <div class="top-bar-inner">
+              <div class="stage-pill" id="hud-stage-pill">第1/6重 · 青铜初试</div>
+              <div class="top-tools">
+                <button type="button" class="icon-btn" id="btn-hands" aria-label="牌型图鉴">
+                  <svg class="svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"></path><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"></path></svg>
+                </button>
+                <button type="button" class="icon-btn" id="btn-mute" aria-label="关闭音效">
+                  <svg class="svg-ico ico-sound-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+                  <svg class="svg-ico ico-sound-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+                </button>
+                <button type="button" class="icon-btn" id="btn-settings" aria-label="打开设置">
+                  <svg class="svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <!-- Dealer Target & Progress -->
+          <div class="dealer-card" id="dealer-card">
+            <div class="dealer-head">
+              <div class="dealer-meta">
+                <span class="dealer-name" id="hud-dealer-name">铜算童子</span>
+                <span class="dealer-rule" id="hud-dealer-rule">无负向约束，畅快起手</span>
+              </div>
+              <div class="resource-pills">
+                <span class="res-pill res-coin" id="hud-coins">钱 4</span>
+                <span class="res-pill res-aura" id="hud-aura">灵 2</span>
+              </div>
+            </div>
+            <div class="progress-row">
+              <div class="progress-track" id="progress-track">
+                <div class="progress-fill" id="progress-fill"></div>
+                <div class="progress-threshold" id="progress-threshold"></div>
+              </div>
+              <div class="progress-nums">
+                <span class="score-cur" id="hud-score">0</span>
+                <span class="score-sep">/</span>
+                <span class="score-target" id="hud-target">350</span>
+              </div>
+            </div>
+            <div class="dealer-quote" id="hud-dealer-quote">「客官初临算案，先落一筹试手！」</div>
+            <div class="sealed-banner hidden" id="hud-sealed-banner"></div>
+          </div>
+
+          <!-- Equipped Talisman Strip (Max 5) -->
+          <div class="talisman-zone">
+            <div class="talisman-strip" id="talisman-strip" aria-label="灵符槽位"></div>
+            <div class="talisman-inspector hidden" id="talisman-inspector">
+              <div class="insp-text">
+                <strong id="insp-name">灵符</strong>
+                <span class="insp-lore" id="insp-lore"></span>
+                <span id="insp-desc">说明</span>
+              </div>
+              <div class="insp-actions">
+                <button type="button" class="mini-btn" id="btn-tal-left"><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg><span>左移</span></button>
+                <button type="button" class="mini-btn" id="btn-tal-right"><span>右移</span><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
+                <button type="button" class="mini-btn mini-danger" id="btn-tal-sell">售出</button>
+                <button type="button" class="mini-btn" id="btn-tal-close">收起</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Score Equation Machine -->
+          <div class="score-machine" id="score-machine">
+            <div class="score-machine-top">
+              <span class="hand-label" id="hud-hand-name">点选 1–5 枚玉骨牌落筹</span>
+              <span class="hand-level hidden" id="hud-hand-level">Lv.1</span>
+            </div>
+            <div class="equation-row" id="equation-row">
+              <div class="eq-box eq-chips" id="eq-chips-box">
+                <span class="eq-tag">筹码</span>
+                <span class="eq-val" id="hud-chips">0</span>
+              </div>
+              <span class="eq-op">×</span>
+              <div class="eq-box eq-mult" id="eq-mult-box">
+                <span class="eq-tag">倍率</span>
+                <span class="eq-val" id="hud-mult">0</span>
+              </div>
+              <span class="eq-op">=</span>
+              <div class="eq-box eq-total" id="eq-total-box">
+                <span class="eq-tag" id="hud-total-tag">基础</span>
+                <span class="eq-val" id="hud-hand-total">0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="play-right-col">
+          <!-- Open Table Window over Canvas -->
+          <div class="table-open-zone" id="table-open-zone">
+            <div id="speedup-pill" class="speedup-pill hidden" aria-hidden="true">×2.2 疾算中</div>
+            <!-- Fate Dice Popover -->
+            <div class="fate-popover hidden" id="fate-popover" role="dialog" aria-label="天机改命骰">
+              <div class="fate-head">
+                <div class="fate-head-left">
+                  <div class="fate-head-top">
+                    <span class="fate-title">天机改命骰</span>
+                    <span class="fate-target-info" id="fate-target-info">目标玉牌</span>
+                  </div>
+                  <div class="fate-sub-note">消耗 1 灵气 · 永久改写牌库此牌</div>
+                </div>
+                <button type="button" class="mini-btn" id="btn-fate-cancel">取消</button>
+              </div>
+              <div class="fate-grid">
+                <div class="fate-card">
+                  <div class="fate-card-body">
+                    <div class="fate-card-title">点数变幻</div>
+                    <div class="fate-card-sub">循环 1 ↔ 9</div>
+                  </div>
+                  <div class="fate-dual">
+                    <button type="button" class="fate-act-btn" id="btn-fate-minus">点数 -1</button>
+                    <button type="button" class="fate-act-btn" id="btn-fate-plus">点数 +1</button>
+                  </div>
+                </div>
+                <button type="button" class="fate-card fate-card-btn" id="btn-fate-suit">
+                  <div class="fate-card-body">
+                    <div class="fate-card-title">四象归宗</div>
+                    <div class="fate-card-sub" id="fate-suit-label">转为手牌最多花色</div>
+                  </div>
+                  <span class="fate-act-btn fate-act-bar" id="fate-suit-cta">归宗转换</span>
+                </button>
+                <button type="button" class="fate-card fate-card-btn" id="btn-fate-jade">
+                  <div class="fate-card-body">
+                    <div class="fate-card-title">玉质点化</div>
+                    <div class="fate-card-sub">鎏金·血玉·琉璃</div>
+                  </div>
+                  <span class="fate-act-btn fate-act-bar">随机点化</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Utility Row -->
+          <div class="hand-tools">
+            <button type="button" class="deck-pill deck-pill-btn" id="hud-deck" aria-label="查看牌库余牌">牌库 29/36</button>
+            <span class="select-pill" id="hud-selected">已选 0/5</span>
+            <div class="hand-tool-btns">
+              <button type="button" class="mini-btn" id="btn-sort">按点数</button>
+              <button type="button" class="mini-btn" id="btn-clear">清空</button>
+            </div>
+          </div>
+
+          <!-- Primary Bottom Action Dock -->
+          <div class="action-dock">
+            <button type="button" class="act-btn act-reroll" id="btn-reroll">
+              <span class="act-label">重掷</span>
+              <span class="act-count" id="hud-rerolls">剩 3 次</span>
+            </button>
+            <button type="button" class="act-btn act-play" id="btn-play">
+              <span class="act-label">落筹</span>
+              <span class="act-count" id="hud-plays">剩 4 手</span>
+            </button>
+            <button type="button" class="act-btn act-fate" id="btn-fate">
+              <span class="act-label">改命</span>
+              <span class="act-count" id="hud-fate-aura">灵气 2</span>
+            </button>
+          </div>
+          <div class="kbd-hint">键盘：1-7选牌 · Space落筹 · R重掷 · D改命 · S排序 · Esc设置</div>
+        </div>
+      </section>
+
+      <!-- 3. Shop Screen (休局灵阁) -->
+      <section id="screen-shop" class="screen screen-shop" aria-label="休局灵阁商店">
+        <header class="shop-header">
+          <div class="shop-head-left">
+            <h2 class="shop-title">休局灵阁</h2>
+          </div>
+          <div class="shop-head-right">
+            <span class="res-pill res-coin res-coin-lg" id="shop-coins">钱 12</span>
+            <button type="button" class="icon-btn" id="btn-shop-hands" aria-label="牌型图鉴">
+              <svg class="svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"></path><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"></path></svg>
+            </button>
+            <button type="button" class="icon-btn" id="btn-shop-settings" aria-label="打开设置">
+              <svg class="svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="shop-bounty-bar" id="shop-bounty-text">击穿赏金 +10 铜钱</div>
+
+        <div class="next-stage-banner" id="shop-next-banner">
+          <div class="next-stage-top">
+            <span class="next-tag">下一重庄局</span>
+            <strong id="shop-next-title">第2重 · 断朱雀</strong>
+            <span class="next-target" id="shop-next-target">门槛 750</span>
+          </div>
+          <div class="next-rule" id="shop-next-rule">每手首个朱雀牌不计筹但 +2倍</div>
+          <div class="next-taunt" id="shop-next-taunt">赤翎庄主：「朱雀翎火在此断筹，且看你如何破！」</div>
+        </div>
+
+        <!-- Reorderable Equipped Talismans inside Shop -->
+        <div class="shop-equip-box">
+          <div class="shop-sec-head">
+            <span>已装备灵符（点击可左右调序：+倍置左、×倍置右）</span>
+            <span id="shop-tal-count">0/5</span>
+          </div>
+          <div class="talisman-strip" id="shop-talisman-strip"></div>
+          <div class="talisman-inspector hidden" id="shop-talisman-inspector">
+            <div class="insp-text">
+              <strong id="shop-insp-name">灵符</strong>
+              <span class="insp-lore" id="shop-insp-lore"></span>
+              <span id="shop-insp-desc">说明</span>
+            </div>
+            <div class="insp-actions">
+              <button type="button" class="mini-btn" id="btn-shop-tal-left"><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg><span>左移</span></button>
+              <button type="button" class="mini-btn" id="btn-shop-tal-right"><span>右移</span><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
+              <button type="button" class="mini-btn mini-danger" id="btn-shop-tal-sell">售出</button>
+              <button type="button" class="mini-btn" id="btn-shop-tal-close">收起</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="shop-scroll">
+          <div class="shop-sec-head">
+            <span>灵符奇珍</span>
+            <span class="shop-sec-tip">最多装备 5 枚</span>
+          </div>
+          <div class="shop-grid" id="shop-talismans-grid"></div>
+
+          <div class="shop-sec-head">
+            <span>星宿升阶卷 与 玉质雕琢</span>
+            <span class="shop-sec-tip">永久强化</span>
+          </div>
+          <div class="shop-grid" id="shop-consumables-grid"></div>
+        </div>
+
+        <div class="shop-dock">
+          <button type="button" class="btn-secondary shop-reroll-btn" id="btn-shop-refresh">刷新灵阁 (2钱)</button>
+          <button type="button" class="btn-primary shop-next-btn" id="btn-shop-next">踏入下一重</button>
+        </div>
+      </section>
+
+      <!-- 4. Result Screen (Victory / Defeat) -->
+      <section id="screen-result" class="screen screen-result" aria-label="结算界面">
+        <div class="result-panel">
+          <div class="result-badge" id="result-badge">天算破局</div>
+          <h2 class="result-title" id="result-title">六重通杀</h2>
+          <p class="result-desc" id="result-desc">你以无双灵符阵势击穿九霄天算王的最终壁垒！</p>
+
+          <div class="result-stats">
+            <div class="stat-card">
+              <span class="stat-label">抵达庄局</span>
+              <strong class="stat-val" id="res-stage">第 6 重</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">单手绝算</span>
+              <strong class="stat-val" id="res-best-hand">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">累计击穿筹分</span>
+              <strong class="stat-val" id="res-total-score">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">装备灵符</span>
+              <strong class="stat-val" id="res-tal-count">0 枚</strong>
+            </div>
+          </div>
+
+          <div class="result-actions">
+            <button type="button" class="btn-primary hidden" id="btn-endless">开启无尽天算模式</button>
+            <button type="button" class="btn-primary" id="btn-restart">再破庄局</button>
+            <button type="button" class="btn-secondary" id="btn-back-title">返回主桌</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Settings Modal -->
+      <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-label="游戏设置">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h3>牌桌设置</h3>
+            <button type="button" class="mini-btn" id="btn-settings-close">关闭</button>
+          </div>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">算案玉声与雅乐</div>
+                <div class="setting-sub">纯离线合成玉牌脆响与背景和声</div>
+              </div>
+              <button type="button" role="switch" aria-checked="true" class="switch-btn on" id="sw-audio">开启</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">快节奏结算 ×2</div>
+                <div class="setting-sub">加速逐枚点名与灵符连锁动画</div>
+              </div>
+              <button type="button" role="switch" aria-checked="false" class="switch-btn" id="sw-fast">关闭</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">减弱震屏</div>
+                <div class="setting-sub">关闭绝算与 ×倍 触发时的桌面震颤</div>
+              </div>
+              <button type="button" role="switch" aria-checked="false" class="switch-btn" id="sw-reduce-shake">关闭</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">减弱闪光</div>
+                <div class="setting-sub">柔化 CRT 微扫线与强闪爆裂特效</div>
+              </div>
+              <button type="button" role="switch" aria-checked="false" class="switch-btn" id="sw-reduce-flash">关闭</button>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn-secondary" id="btn-settings-restart">重开新局</button>
+            <button type="button" class="btn-primary" id="btn-settings-resume">继续牌局</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. Hand Guide Modal -->
+      <div id="modal-hands" class="modal-backdrop hidden" role="dialog" aria-label="牌型与玉质图鉴">
+        <div class="modal-card modal-tall">
+          <div class="modal-head">
+            <h3>九大牌型与玉质镀层</h3>
+            <button type="button" class="mini-btn" id="btn-hands-close">关闭</button>
+          </div>
+          <div class="hands-scroll">
+            <div class="guide-section-title">九大牌型与隐藏牌型（随星宿卷永久升阶）</div>
+            <div class="hands-list" id="hands-guide-list"></div>
+            <div class="guide-section-title">四种玉质镀层</div>
+            <div class="jades-guide">
+              <div class="jade-row"><span class="jade-chip jade-gold">鎏金</span><span>计分时额外 +35 筹码</span></div>
+              <div class="jade-row"><span class="jade-chip jade-blood">血玉</span><span>计分时总倍率 ×1.5</span></div>
+              <div class="jade-row"><span class="jade-chip jade-glass">琉璃</span><span>计分时额外重新触发 1 次</span></div>
+              <div class="jade-row"><span class="jade-chip jade-iron">玄铁</span><span>留在手中未打出时，每枚 +5 倍率</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7. Jade Pack Reveal Modal -->
+      <div id="modal-jade-reveal" class="modal-backdrop hidden" role="dialog" aria-label="玉质雕琢结果">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h3>玉质雕琢完成</h3>
+            <button type="button" class="mini-btn" id="btn-jade-close">收下</button>
+          </div>
+          <p class="jade-reveal-tip">以下 2 枚牌库玉骨牌已获得永久玉质镀层：</p>
+          <div class="jade-reveal-cards" id="jade-reveal-cards"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn-primary" id="btn-jade-ok">收下并继续</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 8. Deck Remainder Popover (牌库余牌) -->
+      <div id="modal-deck" class="modal-backdrop hidden" role="dialog" aria-label="牌库余牌">
+        <div class="modal-card modal-deck-card">
+          <div class="modal-head">
+            <h3>牌库余牌</h3>
+            <button type="button" class="mini-btn" id="btn-deck-close">关闭</button>
+          </div>
+          <div class="deck-summary-bar" id="deck-summary-bar">待抽 29 枚 · 弃牌 0 枚 · 全库 36 枚</div>
+          <div class="guide-section-title">待抽四象分布</div>
+          <div class="deck-suits-grid" id="deck-suits-grid"></div>
+          <div class="guide-section-title">玉质镀层（待抽 / 全库）</div>
+          <div class="deck-jades-grid" id="deck-jades-grid"></div>
+        </div>
+      </div>
+
+      <!-- Floating Toast Banner -->
+      <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

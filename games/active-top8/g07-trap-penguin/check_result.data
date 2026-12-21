@@ -1,0 +1,123 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-20T17:02:50+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 8,
+  "bytes": 289084,
+  "digest": "06db8b95a2fdbb6ed572540b18f5f256"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "canvas-size",
+    "file": "index.html",
+    "snippet": "<canvas id=\"game-canvas\" width=\"400\" height=\"440"
+   },
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (pointer: coarse) and (max-height: 520px) and (orient"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 36,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "围住高雅企鹅",
+  "intro": "离线AI逃生博弈，用热梗路障围堵早八逃课",
+  "source_mode": "scratch",
+  "confirmed_by_author": true
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.png",
+   "ratio": "1:1",
+   "mime": "image/png",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 1413240,
+   "md5": "352b578021796cf9f91db165135e2237",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.png",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/png",
+   "width": 1080,
+   "height": 1920,
+   "bytes": 2563671,
+   "md5": "6cec925703cdceda238e92191d5ee235",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.png",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 2494686,
+   "md5": "1da4868604520b3fa5f0c724a6af0789",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 814197,
+   "md5": "b6b9dd2600c195d1ab2f2acb330d709c",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 143217,
+   "md5": "e7334c1df7714209193aefbb2638b327",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}

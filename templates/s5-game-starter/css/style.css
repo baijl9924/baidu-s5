@@ -1,0 +1,219 @@
+:root {
+  --paper: #f4ecdc;
+  --paper-deep: #e6d8be;
+  --ink: #1e1b18;
+  --ink-muted: #5a5147;
+  --vermilion: #b8342a;
+  --vermilion-dark: #8e241c;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), 88px);
+  --capsule-w: 116px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+#stage {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  touch-action: none;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* 顶部次安全区：严格避开右上 116x56 百度胶囊 */
+.hud-top {
+  position: fixed;
+  top: 10px;
+  top: calc(var(--safe-top) + 10px);
+  left: 17px;
+  right: 128px;
+  right: calc(var(--capsule-w) + 12px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  z-index: 20;
+}
+
+.pill {
+  padding: 6px 10px;
+  background: rgba(244, 236, 220, 0.92);
+  border: 1.5px solid var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.icon-btn {
+  min-width: 48px;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 底部交互区：先写老内核 88px 硬兜底，再叠加 env/max 安全区 */
+.hud-bottom {
+  position: fixed;
+  left: 17px;
+  right: 17px;
+  bottom: 0;
+  padding-bottom: 88px;
+  padding-bottom: var(--safe-bottom);
+  display: flex;
+  justify-content: center;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.action-btn {
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 10px 20px;
+  background: var(--ink);
+  color: var(--paper);
+  border: 2px solid var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 68px 17px 88px 17px;
+  padding-bottom: var(--safe-bottom);
+  background: rgba(30, 27, 24, 0.42);
+}
+
+.overlay.is-hidden {
+  display: none;
+}
+
+.panel {
+  width: 100%;
+  max-width: 340px;
+  padding: 20px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--vermilion);
+  letter-spacing: 0.08em;
+}
+
+.title {
+  margin: 0 0 10px;
+  font-size: 28px;
+  line-height: 1.15;
+}
+
+.title-sm {
+  margin: 0 0 8px;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.desc {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.btn-row {
+  display: flex;
+  gap: 10px;
+}
+
+.primary-btn,
+.ghost-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary-btn {
+  width: 100%;
+  background: var(--vermilion);
+  color: #fffaf2;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.primary-btn:active {
+  background: var(--vermilion-dark);
+}
+
+.ghost-btn {
+  background: var(--paper-deep);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+}
+
+.rotate-guard {
+  display: none;
+}
+
+/* 严格限定真机粗指针矮窗才提示旋转，绝不误杀桌面 1280x720 / 1280x500 */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 520px) {
+  .rotate-guard {
+    display: flex;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: var(--paper);
+  }
+}

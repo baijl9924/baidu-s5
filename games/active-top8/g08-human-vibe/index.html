@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>活人感大作战：今天也要装正常</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="s5-root">
+    <div class="s5-stage" id="stage">
+      <canvas id="game-canvas" class="s5-canvas" width="420" height="746" aria-label="活人感大作战互动漫画画布"></canvas>
+
+      <!-- Top HUD strictly clears top-right 116x56 platform capsule -->
+      <header class="s5-hud-top" id="hud-top" hidden>
+        <div class="hud-pill">
+          <span class="hud-act" id="hud-act">1/8</span>
+          <span class="hud-sep"></span>
+          <span class="hud-metric" id="hud-metric">体面50</span>
+          <span class="hud-sep"></span>
+          <span class="hud-vibe" id="hud-vibe">活人50</span>
+        </div>
+        <button type="button" class="icon-btn" id="btn-mute" data-action="mute" aria-label="切换静音">
+          <span id="mute-icon" class="icon-glyph">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+              <path d="M19 5.5a9.5 9.5 0 0 1 0 13"></path>
+            </svg>
+          </span>
+        </button>
+        <button type="button" class="icon-btn" id="btn-pause" data-action="pause" aria-label="暂停游戏">
+          <span class="icon-glyph">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <rect x="5" y="4" width="5" height="16" rx="1.6"></rect>
+              <rect x="14" y="4" width="5" height="16" rx="1.6"></rect>
+            </svg>
+          </span>
+        </button>
+      </header>
+
+      <!-- Title Overlay (top-left mute + dynamic center hero spacer + safe-area actions) -->
+      <section class="s5-overlay title-screen" id="screen-title" aria-label="游戏标题页">
+        <button type="button" class="icon-btn title-mute-btn" id="btn-mute-title" data-action="mute" aria-label="首页静音">
+          <span id="mute-icon-title" class="icon-glyph">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+              <path d="M19 5.5a9.5 9.5 0 0 1 0 13"></path>
+            </svg>
+          </span>
+        </button>
+
+        <div class="title-head">
+          <div class="zine-badge">60秒一局 · 8幕魔性微操实测</div>
+          <h1 class="game-title">
+            <span class="title-line-top">活人感大作战</span>
+            <span class="title-line-sub">今天也要装正常</span>
+          </h1>
+          <p class="game-tagline">07:55 早八到 01:30 内耗 · 通关领专属活人证书</p>
+        </div>
+
+        <div class="title-spacer" id="title-spacer"></div>
+
+        <div class="title-actions">
+          <button type="button" class="s5-btn btn-start-primary" id="btn-start" data-action="start">开始今日挑战</button>
+          <div class="title-sub-row">
+            <button type="button" class="s5-btn btn-endless" id="btn-endless" data-action="endless">无尽加速狂飙</button>
+            <button type="button" class="s5-btn btn-gallery" id="btn-gallery" data-action="gallery">活人档案 <span id="gallery-count">0/7</span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section class="s5-overlay modal-overlay" id="screen-pause" hidden aria-label="暂停菜单">
+        <div class="modal-card">
+          <div class="modal-badge">中场喘口气</div>
+          <h2 class="modal-title">先装个深沉</h2>
+          <p class="modal-sub">早八和 DDL 都已定格</p>
+          <div class="modal-btns">
+            <button type="button" class="s5-btn btn-start-primary" data-action="resume">继续作战</button>
+            <button type="button" class="s5-btn btn-endless" data-action="restart">重开本局</button>
+            <button type="button" class="s5-btn btn-ghost" id="btn-mute-modal" data-action="mute-modal">声音：开</button>
+            <button type="button" class="s5-btn btn-ghost" data-action="home">返回首页</button>
+          </div>
+          <p class="desktop-tip">键盘：A/D 或 ←/→ · 空格动作 · P / Esc 暂停</p>
+        </div>
+      </section>
+
+      <!-- Cyber Human-Vibe Certificate 2.0 Overlay -->
+      <section class="s5-overlay modal-overlay result-overlay" id="screen-result" hidden aria-label="赛博活人鉴定证书">
+        <div class="modal-card cert-card" id="cert-card">
+          <div class="cert-head">
+            <canvas id="cert-portrait" class="cert-portrait" width="128" height="128" aria-label="结局主角画像"></canvas>
+            <div class="cert-head-left">
+              <div class="cert-meta-row">
+                <span class="cert-ribbon">活人鉴定书</span>
+                <span class="modal-badge cert-badge-inline" id="result-badge">结局 01 / 04</span>
+                <span class="cert-serial" id="result-serial">NO.HV-0001</span>
+              </div>
+              <h2 class="modal-title cert-title" id="result-title">《从从容容 · 松弛感真神》</h2>
+            </div>
+            <div class="cert-stamp" id="result-stamp" aria-label="认证印章">
+              <span class="stamp-line" id="stamp-line-1">真神</span>
+              <span class="stamp-line" id="stamp-line-2">认证</span>
+            </div>
+          </div>
+
+          <div class="cert-tags" id="cert-tags"></div>
+
+          <div class="cert-body-row">
+            <canvas id="cert-quadrant" class="cert-quadrant" width="204" height="204" aria-label="体面与活人象限坐标图"></canvas>
+            <div class="cert-body-right">
+              <div class="cert-meters">
+                <div class="meter-row">
+                  <span class="meter-k">体面</span>
+                  <div class="meter-track"><div class="meter-fill meter-decency" id="meter-decency"></div></div>
+                  <strong class="meter-v" id="val-decency">50</strong>
+                </div>
+                <div class="meter-row">
+                  <span class="meter-k">活人</span>
+                  <div class="meter-track"><div class="meter-fill meter-vibe" id="meter-vibe"></div></div>
+                  <strong class="meter-v" id="val-vibe">50</strong>
+                </div>
+              </div>
+              <p class="cert-desc" id="result-desc"></p>
+            </div>
+          </div>
+
+          <div class="stat-grid-v2">
+            <div class="stat-row-3">
+              <div class="stat-cell">
+                <span class="stat-label" id="stat-1-label">过关幕数</span>
+                <strong class="stat-value" id="stat-1-val">8/8</strong>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-label" id="stat-2-label">本局得分</span>
+                <strong class="stat-value" id="stat-2-val">0</strong>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-label">最高连击</span>
+                <strong class="stat-value" id="stat-combo">0连</strong>
+              </div>
+            </div>
+            <div class="stat-row-2">
+              <div class="stat-cell">
+                <span class="stat-label" id="stat-best-label">历史最高</span>
+                <strong class="stat-value" id="stat-best">0</strong>
+              </div>
+              <div class="stat-cell stat-cell-secret">
+                <span class="stat-label" id="stat-secret-label">破墙秘技 (0/3)</span>
+                <strong class="stat-value" id="stat-secret">待发掘</strong>
+              </div>
+            </div>
+          </div>
+
+          <p class="verdict-quip" id="verdict-quip"></p>
+
+          <div class="modal-btns">
+            <div class="result-primary-row">
+              <button type="button" class="s5-btn btn-poster" id="btn-poster" data-action="poster">高清海报</button>
+              <button type="button" class="s5-btn btn-start-primary" id="btn-result-replay" data-action="restart">再来一局</button>
+            </div>
+            <div class="result-row">
+              <button type="button" class="s5-btn btn-endless" id="btn-result-alt" data-action="alt-mode">无尽狂飙</button>
+              <button type="button" class="s5-btn btn-gallery" id="btn-result-gallery" data-action="gallery">活人档案</button>
+              <button type="button" class="s5-btn btn-ghost" data-action="home">首页</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 100% Offline High-Res Shareable PNG Certificate Poster Modal -->
+      <section class="s5-overlay modal-overlay poster-overlay" id="screen-poster" hidden aria-label="高清赛博活人海报预览">
+        <div class="modal-card poster-card">
+          <div class="poster-head">
+            <span class="cert-ribbon">高清鉴定海报</span>
+            <span class="poster-tip" id="poster-status-tip">长按图片保存或点击下载</span>
+          </div>
+          <div class="poster-frame">
+            <img id="poster-preview-img" class="poster-img" src="assets/ending_01.webp" alt="赛博活人鉴定证书高清分享海报">
+          </div>
+          <div class="result-primary-row">
+            <button type="button" class="s5-btn btn-start-primary" id="btn-download-poster" data-action="download-poster">下载高清 PNG</button>
+            <button type="button" class="s5-btn btn-ghost" data-action="close-poster">返回证书</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Persistent Archive 2.0 Gallery Modal (4 Replayable Endings + 3 Interactive Secrets) -->
+      <section class="s5-overlay modal-overlay gallery-overlay" id="screen-endings" hidden aria-label="活人档案图鉴">
+        <div class="modal-card gallery-card">
+          <div class="gallery-head">
+            <div class="modal-badge" id="gallery-archive-meta">活人档案 · 本地自动保存</div>
+            <h2 class="modal-title">四大结局 &amp; 破墙秘技</h2>
+          </div>
+          <div class="ending-list" id="ending-list"></div>
+          <div class="secret-section">
+            <div class="secret-section-title" id="secret-section-title">隐藏彩蛋 · 破墙秘技收集 (0/3)</div>
+            <div class="secret-grid" id="secret-list"></div>
+            <p class="secret-detail-bar" id="secret-detail-bar">点击上方秘技查看详情或探索线索</p>
+          </div>
+          <button type="button" class="s5-btn btn-start-primary" data-action="close-gallery">收起档案</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Phone-only short landscape rotate prompt; never shown on desktop -->
+    <div class="s5-rotate-overlay" aria-live="polite">
+      <div class="rotate-icon">↻</div>
+      <div>请将手机竖屏握持开启活人感大作战</div>
+    </div>
+  </div>
+
+  <script src="js/juice.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/acts.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

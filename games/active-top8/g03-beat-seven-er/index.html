@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>第七拍急诊</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="ambient-bg" aria-hidden="true"></div>
+
+  <div id="app-stage">
+    <!-- ==================== 1. TITLE SCREEN ==================== -->
+    <section id="screen-title" class="screen screen-active" aria-label="主界面">
+      <header class="title-topbar">
+        <div class="clinic-badge">
+          <span class="pulse-dot"></span>
+          <span>ER-07 律动急诊室</span>
+        </div>
+        <button id="btn-title-settings" class="icon-btn" type="button" aria-label="设置与校准">
+          <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </header>
+
+      <div class="title-body">
+        <div class="title-hero-col">
+          <div class="title-monitor-frame">
+            <canvas id="title-ecg-canvas" width="360" height="120"></canvas>
+            <div class="monitor-caption">
+              <span class="cap-left">ECG LEAD II · 1-2-3-4-5-6-[7]</span>
+              <span class="cap-right">SYNC READY</span>
+            </div>
+          </div>
+
+          <div class="title-heading">
+            <div class="title-kicker">BEAT SEVEN EMERGENCY</div>
+            <h1 class="game-title">第七拍急诊</h1>
+            <p class="game-intro">数到第七拍一键除颤，用律动治愈五颗心</p>
+          </div>
+        </div>
+
+        <div class="title-action-col">
+          <div class="ward-status-card">
+            <div class="ward-status-head">
+              <span>今晚夜班病历</span>
+              <span id="title-ward-status">已治愈 0 / 5</span>
+            </div>
+            <div id="title-patient-pips" class="patient-pips"></div>
+          </div>
+
+          <div class="title-cta-group">
+            <button id="btn-start-duty" class="btn btn-primary btn-xl" type="button">
+              <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11.5 14 10.5 22 20 10 12.5 10 13 2"/></svg>
+              <span id="btn-start-label">开始夜班值守</span>
+            </button>
+            <div class="title-sub-actions">
+              <button id="btn-open-musicbox" class="btn btn-secondary" type="button">五幕病例音乐盒</button>
+              <button id="btn-open-settings" class="btn btn-ghost" type="button">手感校准</button>
+            </div>
+          </div>
+
+          <div class="title-tip">点击屏幕 / 底部除颤键<span class="kb-hint"> / 键盘 Space 或 J</span> 触发第 7 拍</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. PLAY SCREEN ==================== -->
+    <section id="screen-play" class="screen" aria-label="急诊监护界面">
+      <header class="play-topbar">
+        <div class="case-pill">
+          <span id="hud-act-code" class="case-code">01</span>
+          <div class="case-meta">
+            <span id="hud-act-name" class="case-name">陈叔 · 夜班司机</span>
+            <span id="hud-mechanic-tag" class="case-tag">标准7拍</span>
+          </div>
+        </div>
+
+        <div class="hud-right-actions">
+          <button id="btn-hud-mute" class="icon-btn icon-btn-sm" type="button" aria-label="音效开关">
+            <svg class="ico-svg ico-sound-on" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.5a9.2 9.2 0 0 1 0 13"/></svg>
+            <svg class="ico-svg ico-sound-off" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+          </button>
+          <button id="btn-hud-pause" class="icon-btn icon-btn-sm" type="button" aria-label="暂停抢救">
+            <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="play-workspace">
+        <div class="monitor-column">
+          <div class="vital-strip">
+            <div class="bpm-chip">
+              <span id="hud-bpm-led" class="bpm-led"></span>
+              <span id="hud-bpm-val">96</span>
+              <span class="bpm-unit">BPM</span>
+            </div>
+            <div class="hp-wrap">
+              <span class="hp-label">心率稳定</span>
+              <div id="hud-hp-bar" class="hp-bar" aria-label="心率稳定值"></div>
+            </div>
+          </div>
+
+          <div class="monitor-shell">
+            <canvas id="game-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="control-deck">
+          <div class="deck-telemetry">
+            <div class="tel-item">
+              <span class="tel-label">连击</span>
+              <span id="hud-combo" class="tel-val">0</span>
+            </div>
+            <div class="tel-item">
+              <span class="tel-label">同步率</span>
+              <span id="hud-sync" class="tel-val tel-emerald">100%</span>
+            </div>
+            <div class="tel-item">
+              <span class="tel-label">进度</span>
+              <span id="hud-progress" class="tel-val">0/10</span>
+            </div>
+          </div>
+
+          <button id="btn-defib" class="defib-pad" type="button">
+            <span class="defib-ring"></span>
+            <span class="defib-main">
+              <span class="defib-bolt"><svg class="btn-ico btn-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11.5 14 10.5 22 20 10 12.5 10 13 2"/></svg></span>
+              <span class="defib-text">除颤起搏</span>
+            </span>
+            <span class="defib-hint">数到第 7 拍按下<span class="kb-hint"> · SPACE / J</span></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. STORY INTAKE OVERLAY ==================== -->
+    <div id="overlay-story" class="overlay" aria-hidden="true">
+      <div class="modal-card modal-story">
+        <div class="modal-head">
+          <span id="story-act-badge" class="pill-badge">第一幕 · 急诊接诊</span>
+          <span id="story-bpm-badge" class="pill-badge pill-amber">96 BPM</span>
+        </div>
+
+        <div class="story-layout">
+          <div class="story-portrait-col">
+            <div class="portrait-frame">
+              <canvas id="story-portrait-canvas" width="96" height="96"></canvas>
+            </div>
+            <h2 id="story-title" class="story-name">陈叔 · 夜班出租车司机</h2>
+            <div id="story-mechanic-box" class="mechanic-callout">
+              <div class="mechanic-title">本幕律动要领</div>
+              <div id="story-mechanic-desc" class="mechanic-desc"></div>
+            </div>
+          </div>
+
+          <div class="story-dialog-col">
+            <div id="story-lines" class="dialog-stack"></div>
+            <div class="modal-actions">
+              <button id="btn-story-back" class="btn btn-ghost" type="button">返回</button>
+              <button id="btn-story-start" class="btn btn-primary" type="button">
+                <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11.5 14 10.5 22 20 10 12.5 10 13 2"/></svg>
+                <span>开始抢救</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 4. PAUSE OVERLAY ==================== -->
+    <div id="overlay-pause" class="overlay" aria-hidden="true">
+      <div class="modal-card modal-compact">
+        <div class="modal-head">
+          <span class="pill-badge pill-amber">监护已暂停</span>
+          <span id="pause-reason-tag" class="pause-sub">心电时钟已精准锁定</span>
+        </div>
+        <h2 id="pause-act-title" class="modal-title">第一幕 · 陈叔</h2>
+        <div class="pause-btn-stack">
+          <button id="btn-pause-resume" class="btn btn-primary" type="button">
+            <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5"/></svg>
+            <span>继续抢救</span>
+          </button>
+          <button id="btn-pause-restart" class="btn btn-secondary" type="button">
+            <svg class="ico-svg btn-ico-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+            <span>重救本幕</span>
+          </button>
+          <button id="btn-pause-settings" class="btn btn-ghost" type="button">
+            <svg class="ico-svg btn-ico-stroke" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>手感与偏移设置</span>
+          </button>
+          <button id="btn-pause-home" class="btn btn-ghost btn-danger-text" type="button">返回急诊主界面</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 5. RESULT OVERLAY ==================== -->
+    <div id="overlay-result" class="overlay" aria-hidden="true">
+      <div class="modal-card modal-result">
+        <div class="result-top">
+          <div class="result-title-wrap">
+            <span id="result-status-pill" class="pill-badge">抢救成功</span>
+            <h2 id="result-act-name" class="modal-title">第一幕 · 陈叔</h2>
+          </div>
+          <div id="result-grade-stamp" class="grade-stamp">S</div>
+        </div>
+
+        <div class="result-layout">
+          <div class="result-stats-col">
+            <div class="stat-grid">
+              <div class="stat-box">
+                <span class="stat-label">共振同步率</span>
+                <span id="res-sync" class="stat-num stat-emerald">96%</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">最高连击</span>
+                <span id="res-combo" class="stat-num">10</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">完美共振</span>
+                <span id="res-perfect" class="stat-num stat-gold">9</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">微偏 / 失拍</span>
+                <span id="res-other" class="stat-num">1 / 0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="result-echo-col">
+            <div class="echo-card">
+              <div class="echo-head">
+                <canvas id="result-portrait-canvas" width="56" height="56"></canvas>
+                <div>
+                  <div id="echo-label" class="echo-label">诊后回响手记</div>
+                  <div id="echo-sub" class="echo-sub">心率恢复平稳 · 72 BPM</div>
+                </div>
+              </div>
+              <p id="result-echo-text" class="echo-text"></p>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-actions result-actions">
+          <button id="btn-res-retry" class="btn btn-secondary" type="button">重救本幕</button>
+          <button id="btn-res-home" class="btn btn-ghost" type="button">病例盒</button>
+          <button id="btn-res-next" class="btn btn-primary" type="button">接诊下一位 →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 6. ENDING OVERLAY ==================== -->
+    <div id="overlay-ending" class="overlay" aria-hidden="true">
+      <div class="modal-card modal-ending">
+        <div class="modal-head">
+          <span id="ending-tier-badge" class="pill-badge pill-gold">真结局</span>
+          <span id="ending-avg-badge" class="pill-badge">五幕均同步 95%</span>
+        </div>
+
+        <div class="ending-layout">
+          <div class="ending-art-col">
+            <canvas id="ending-scene-canvas" width="320" height="140"></canvas>
+            <h2 id="ending-title" class="ending-title">破晓交响</h2>
+          </div>
+          <div class="ending-text-col">
+            <p id="ending-desc" class="ending-desc"></p>
+            <div id="ending-act-ribbon" class="ending-ribbon"></div>
+            <div class="ending-replay-hint">可在病例音乐盒随时重诊，追寻五幕全完美 S+ 共振</div>
+            <div class="modal-actions">
+              <button id="btn-ending-musicbox" class="btn btn-secondary" type="button">病例音乐盒</button>
+              <button id="btn-ending-home" class="btn btn-primary" type="button">回到清晨诊室</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 7. MUSIC BOX OVERLAY ==================== -->
+    <div id="overlay-musicbox" class="overlay" aria-hidden="true">
+      <div class="modal-card modal-musicbox">
+        <div class="modal-head">
+          <h2 class="modal-head-title">五幕病例音乐盒</h2>
+          <button id="btn-musicbox-close" class="icon-btn icon-btn-sm" type="button" aria-label="关闭">
+            <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
+        </div>
+        <p class="musicbox-sub">点击任意病例随时重诊，冲击全完美 S+ 共振</p>
+        <div id="musicbox-list" class="musicbox-list"></div>
+        <div id="musicbox-ending-bar" class="musicbox-ending-bar" style="display:none;">
+          <span id="musicbox-ending-label">已解锁终章结局</span>
+          <button id="btn-musicbox-view-ending" class="btn btn-secondary btn-sm" type="button">重温结局</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 8. SETTINGS OVERLAY ==================== -->
+    <div id="overlay-settings" class="overlay" aria-hidden="true">
+      <div class="modal-card modal-settings">
+        <div class="modal-head">
+          <h2 class="modal-head-title">急诊仪设置与校准</h2>
+          <button id="btn-settings-close" class="icon-btn icon-btn-sm" type="button" aria-label="关闭">
+            <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name">合成器音效</div>
+              <div class="setting-hint">关闭时将使用高精度视觉节拍时钟运行</div>
+            </div>
+            <button id="set-sound-btn" class="toggle-btn toggle-on" type="button">开启</button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name">减弱震屏与缩放</div>
+              <div class="setting-hint">关闭镜头震动、微旋与律动缩放</div>
+            </div>
+            <button id="set-shake-btn" class="toggle-btn" type="button">关闭</button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name">减弱故障闪烁</div>
+              <div class="setting-hint">将第三/五幕断片雪花替换为柔和磨砂帘</div>
+            </div>
+            <button id="set-glitch-btn" class="toggle-btn" type="button">关闭</button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name">减弱高光闪屏</div>
+              <div class="setting-hint">将监护区闪光替换为柔和内边框微光</div>
+            </div>
+            <button id="set-flash-btn" class="toggle-btn" type="button">关闭</button>
+          </div>
+
+          <div class="setting-row setting-row-col">
+            <div class="setting-info">
+              <div class="setting-name">音画偏移校准 <span id="set-offset-val" class="offset-readout">0ms</span></div>
+              <div class="setting-hint">佩戴蓝牙耳机若感声音偏慢，可按步进调至 +30~+120ms</div>
+            </div>
+            <div id="set-offset-group" class="offset-group offset-stepper">
+              <button id="btn-offset-minus" class="offset-btn offset-step-btn" data-offset-step="-15" type="button">−15ms</button>
+              <button id="btn-offset-reset" class="offset-btn offset-center-btn offset-active" data-offset-reset="0" type="button">0ms · 默认</button>
+              <button id="btn-offset-plus" class="offset-btn offset-step-btn" data-offset-step="15" type="button">+15ms</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-settings-done" class="btn btn-primary" type="button">完成设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/songs.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
