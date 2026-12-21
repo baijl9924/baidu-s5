@@ -1604,45 +1604,63 @@
   }
 
   var lastTime = performance.now();
-  function loop(now) {
-    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-    lastTime = now;
-    if (!document.hidden) {
-      state.realTime += dt;
-      if (state.watchTickingAudio) {
-        state.watchTickAccum += dt;
-        if (state.watchTickAccum >= 1.0) {
-          state.watchTickAccum = 0;
-          global.CraftAudio.playWatchTick();
-        }
-      }
-      render(dt);
+  var rafId = 0;
+  var bgSuspended = false;
+
+  function stopLoop() {
+    if (rafId) {
+      global.cancelAnimationFrame(rafId);
+      rafId = 0;
     }
-    global.requestAnimationFrame(loop);
   }
 
-  global.__KINTSUGI_DEBUG__ = {
-    getState: function () {
-      var placed = 0;
-      for (var i = 0; i < state.shards.length; i++) if (state.shards[i].placed) placed++;
-      return {
-        mode: state.mode,
-        nightIdx: state.nightIdx,
-        dustCleared: state.dustCleared,
-        shardsPlaced: placed,
-        shardTotal: state.shards.length,
-        cracksFilled: state.cracksFilled,
-        cracksTotal: state.cracksTotal,
-        warmth: state.warmth,
-        watchRewound: state.watchRewound,
-        shelfCount: Object.keys(saveData.shelf).length,
-        endingsCount: saveData.endings.length
-      };
+  function startLoop() {
+    if (!rafId && !bgSuspended && !document.hidden) {
+      lastTime = performance.now();
+      rafId = global.requestAnimationFrame(loop);
     }
-  };
+  }
+
+  function loop(now) {
+    rafId = 0;
+    if (bgSuspended || document.hidden) return;
+    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+    lastTime = now;
+    state.realTime += dt;
+    if (state.watchTickingAudio) {
+      state.watchTickAccum += dt;
+      if (state.watchTickAccum >= 1.0) {
+        state.watchTickAccum = 0;
+        global.CraftAudio.playWatchTick();
+      }
+    }
+    render(dt);
+    if (!bgSuspended && !document.hidden) {
+      rafId = global.requestAnimationFrame(loop);
+    }
+  }
+
+  function onBgPause() {
+    bgSuspended = true;
+    stopLoop();
+  }
+  function onFgResume() {
+    if (document.hidden) return;
+    bgSuspended = false;
+    startLoop();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) onBgPause();
+    else onFgResume();
+  });
+  global.addEventListener('pagehide', onBgPause);
+  global.addEventListener('blur', onBgPause);
+  global.addEventListener('pageshow', onFgResume);
+  global.addEventListener('focus', onFgResume);
 
   loadSave();
   updateMuteUI();
   syncCanvasMetrics();
-  global.requestAnimationFrame(loop);
+  startLoop();
 })(window);

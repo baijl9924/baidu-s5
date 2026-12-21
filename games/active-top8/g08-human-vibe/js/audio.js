@@ -571,15 +571,11 @@
             lifecycleGain.gain.setTargetAtTime(0.0001, cRef.currentTime, 0.005);
           } catch (err) {}
         }
-        suspendTimer = setTimeout(function () {
-          suspendTimer = null;
-          if (suspendedIntent && !disposed && cRef && cRef.state === 'running' && cRef.suspend) {
-            try {
-              var p = cRef.suspend();
-              if (p && p.catch) p.catch(function () {});
-            } catch (err) {}
-          }
-        }, 20);
+        // Baidu S5 immediate suspend on background transition (no 20ms delay that leaks running state on pagehide)
+        try {
+          var p = cRef.suspend();
+          if (p && p.catch) p.catch(function () {});
+        } catch (err) {}
       }
     }
 

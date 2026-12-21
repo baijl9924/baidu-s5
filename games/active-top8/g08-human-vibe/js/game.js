@@ -1200,12 +1200,32 @@
 
   /* ---------- Main Loop ---------- */
 
+  function stopRafLoop() {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    lastFrameMs = 0;
+  }
+
+  function ensureRafLoop() {
+    if (!rafId && !document.hidden && !state.windowBlurred) {
+      lastFrameMs = 0;
+      rafId = window.requestAnimationFrame(tick);
+    }
+  }
+
   function tick(nowMs) {
+    rafId = 0;
+    if (document.hidden || state.windowBlurred) {
+      lastFrameMs = 0;
+      return;
+    }
     if (!lastFrameMs) lastFrameMs = nowMs;
     var rawDt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
 
-    if (!document.hidden && state.phase !== 'pause') {
+    if (state.phase !== 'pause') {
       var jStep = Juice.stepJuice(juice, rawDt);
       Juice.stepSpring(mascotSpring, rawDt);
 
@@ -1250,7 +1270,9 @@
       renderFrame();
     }
 
-    rafId = window.requestAnimationFrame(tick);
+    if (!document.hidden && !state.windowBlurred) {
+      rafId = window.requestAnimationFrame(tick);
+    }
   }
 
   /* ---------- Event Wiring (pointerId-Isolated Dual-Thumb Multitouch!) ---------- */
@@ -1480,24 +1502,28 @@
         ro.observe(canvas);
       } catch (err) {}
     }
-    window.addEventListener('blur', function () {
+    function pauseForBackground() {
       state.windowBlurred = true;
       cancelActivePointer(true);
+      stopRafLoop();
       audio.stopBgm();
       audio.suspend();
-    });
-    window.addEventListener('focus', function () {
+    }
+    function resumeFromForeground() {
+      if (document.hidden) return;
       state.windowBlurred = false;
       syncBgm();
-    });
+      ensureRafLoop();
+    }
+    window.addEventListener('blur', pauseForBackground);
+    window.addEventListener('pagehide', pauseForBackground);
+    window.addEventListener('focus', resumeFromForeground);
+    window.addEventListener('pageshow', resumeFromForeground);
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
-        cancelActivePointer(true);
-        audio.stopBgm();
-        audio.suspend();
+        pauseForBackground();
       } else {
-        lastFrameMs = 0;
-        syncBgm();
+        resumeFromForeground();
       }
     });
     if (Art && Art.onAssetLoaded) {
@@ -1533,7 +1559,7 @@
     bindButtons();
     bindKeyboard();
     bindLifecycle();
-    rafId = window.requestAnimationFrame(tick);
+    ensureRafLoop();
   }
 
   init();

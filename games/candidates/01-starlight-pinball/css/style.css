@@ -340,6 +340,7 @@ html, body {
   padding-top: max(calc(var(--safe-top) + 14px), 18px);
   padding-left: max(var(--safe-left), 18px);
   padding-right: max(var(--safe-right), 18px);
+  padding-bottom: 92px;
   padding-bottom: max(calc(var(--safe-bottom) + 30px), var(--bottom-guard));
 }
 
@@ -355,7 +356,7 @@ html, body {
 
 .title-orrery-spacer {
   flex: 1;
-  min-height: 155px;
+  min-height: 80px;
   pointer-events: none;
 }
 

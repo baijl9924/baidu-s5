@@ -1091,20 +1091,50 @@
     }
   }
 
-  // ==================== 渲染黄铜星象工坊 ====================
-  function render() {
+  // ==================== 渲染黄铜星象工坊（严格等比缩放 + 自然背景外延） ====================
+  var viewMetrics = { left: 0, top: 0, cssW: W, cssH: H, dpr: 1, scale: 1, offsetX: 0, offsetY: 0 };
+
+  function syncCanvasMetrics() {
     var dpr = Math.min(global.devicePixelRatio || 1, 2);
     var rect = canvas.getBoundingClientRect();
-    var tw = Math.max(1, Math.round(rect.width * dpr));
-    var th = Math.max(1, Math.round(rect.height * dpr));
+    var cssW = Math.max(1, Math.round(rect.width));
+    var cssH = Math.max(1, Math.round(rect.height));
+    var tw = Math.max(1, Math.round(cssW * dpr));
+    var th = Math.max(1, Math.round(cssH * dpr));
     if (canvas.width !== tw || canvas.height !== th) {
       canvas.width = tw;
       canvas.height = th;
     }
+    var uniformScale = Math.min(cssW / W, cssH / H);
+    viewMetrics.left = rect.left;
+    viewMetrics.top = rect.top;
+    viewMetrics.cssW = cssW;
+    viewMetrics.cssH = cssH;
+    viewMetrics.dpr = dpr;
+    viewMetrics.scale = uniformScale;
+    viewMetrics.offsetX = (cssW - W * uniformScale) * 0.5;
+    viewMetrics.offsetY = (cssH - H * uniformScale) * 0.5;
+  }
+
+  function render() {
+    var dpr = viewMetrics.dpr;
+    var cssW = viewMetrics.cssW;
+    var cssH = viewMetrics.cssH;
+
+    // 1. 全画布星空底外延（窄屏/宽屏零黑边）
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var outerBg = ctx.createLinearGradient(0, 0, 0, cssH);
+    outerBg.addColorStop(0, '#0a1426');
+    outerBg.addColorStop(0.55, '#122440');
+    outerBg.addColorStop(1, '#0b1526');
+    ctx.fillStyle = outerBg;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // 2. 严格等比映射逻辑舞台（sx === sy，彻底消除 21.7% 手机非等比拉伸）
+    var uni = viewMetrics.scale * dpr;
+    ctx.setTransform(uni, 0, 0, uni, viewMetrics.offsetX * dpr, viewMetrics.offsetY * dpr);
 
     ctx.save();
-    ctx.scale(tw / W, th / H);
-
     var shake = state.trauma * state.trauma;
     var sx = (0.6 * Math.sin(state.shakeTime * 1.9) + 0.4 * Math.sin(state.shakeTime * 3.3)) * 11 * shake;
     var sy = (0.6 * Math.sin(state.shakeTime * 2.5 + 0.8) + 0.4 * Math.sin(state.shakeTime * 4.1)) * 9 * shake;
@@ -1679,10 +1709,9 @@
 
   // ==================== 输入绑定 ====================
   function toLogical(clientX, clientY) {
-    var rect = canvas.getBoundingClientRect();
     return {
-      x: ((clientX - rect.left) / rect.width) * W,
-      y: ((clientY - rect.top) / rect.height) * H
+      x: (clientX - viewMetrics.left - viewMetrics.offsetX) / viewMetrics.scale,
+      y: (clientY - viewMetrics.top - viewMetrics.offsetY) / viewMetrics.scale
     };
   }
 
@@ -1897,39 +1926,68 @@
 
   var lastTime = performance.now();
   var accum = 0;
-  function loop(now) {
-    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-    lastTime = now;
-    if (!document.hidden) {
-      accum += dt;
-      while (accum >= FIXED_DT) {
-        step(FIXED_DT);
-        accum -= FIXED_DT;
-      }
-      render();
+  var rafId = 0;
+  var bgSuspended = false;
+
+  function stopLoop() {
+    if (rafId) {
+      global.cancelAnimationFrame(rafId);
+      rafId = 0;
     }
-    global.requestAnimationFrame(loop);
   }
 
-  global.__STARLIGHT_DEBUG__ = {
-    getState: function () {
-      var g = countGoldRemaining();
-      return {
-        mode: state.mode,
-        runType: state.runType,
-        stageIndex: state.stageIndex,
-        ballsLeft: state.ballsLeft,
-        activeBalls: state.balls.length,
-        goldLeft: g.left,
-        score: state.score,
-        relics: state.relics.length,
-        playBottom: PLAY_BOTTOM
-      };
+  function startLoop() {
+    if (!rafId && !bgSuspended && !document.hidden) {
+      lastTime = performance.now();
+      accum = 0;
+      rafId = global.requestAnimationFrame(loop);
     }
-  };
+  }
+
+  function loop(now) {
+    rafId = 0;
+    if (bgSuspended || document.hidden) return;
+    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+    lastTime = now;
+    accum += dt;
+    while (accum >= FIXED_DT) {
+      step(FIXED_DT);
+      accum -= FIXED_DT;
+    }
+    render();
+    if (!bgSuspended && !document.hidden) {
+      rafId = global.requestAnimationFrame(loop);
+    }
+  }
+
+  function onBgPause() {
+    bgSuspended = true;
+    stopLoop();
+  }
+  function onFgResume() {
+    if (document.hidden) return;
+    bgSuspended = false;
+    syncCanvasMetrics();
+    startLoop();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) onBgPause();
+    else onFgResume();
+  });
+  global.addEventListener('pagehide', onBgPause);
+  global.addEventListener('blur', onBgPause);
+  global.addEventListener('pageshow', onFgResume);
+  global.addEventListener('focus', onFgResume);
+  global.addEventListener('resize', syncCanvasMetrics);
+  global.addEventListener('orientationchange', syncCanvasMetrics);
+  if (typeof global.ResizeObserver === 'function') {
+    new global.ResizeObserver(syncCanvasMetrics).observe(canvas);
+  }
 
   initStars();
   loadSave();
   updateMuteUI();
-  global.requestAnimationFrame(loop);
+  syncCanvasMetrics();
+  startLoop();
 })(window);

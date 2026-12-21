@@ -30,21 +30,18 @@ TEXT_SCAN_EXTS = {".html", ".htm", ".js", ".mjs", ".css"}
 
 
 def compute_package_digest_from_zip(zf: zipfile.ZipFile) -> tuple[int, int, str]:
-    """Match official aiapp-package-check digest logic: exclude bjh_meta/ and check_result.data."""
-    items = []
+    """Match official aiapp-package-check/scripts/check.py L801 exactly:
+    md5('\\n'.join(sorted(rels))) excluding bjh_meta/ and check_result.data."""
+    rels: list[str] = []
     total_bytes = 0
     for info in zf.infolist():
         name = info.filename.replace("\\", "/")
         if name.endswith("/") or name == "check_result.data" or name.startswith("bjh_meta/"):
             continue
-        data = zf.read(info.filename)
-        total_bytes += len(data)
-        items.append((name, len(data), hashlib.md5(data).hexdigest()))
-    items.sort(key=lambda x: x[0])
-    h = hashlib.md5()
-    for name, sz, md5 in items:
-        h.update(f"{name}\0{sz}\0{md5}\n".encode("utf-8"))
-    return len(items), total_bytes, h.hexdigest()
+        rels.append(name)
+        total_bytes += info.file_size
+    digest = hashlib.md5("\n".join(sorted(rels)).encode("utf-8")).hexdigest()
+    return len(rels), total_bytes, digest
 
 
 def cmd_sync_ssh(args: argparse.Namespace) -> int:
@@ -343,10 +340,11 @@ def cmd_verify_release(args: argparse.Namespace) -> int:
         if inline_b64_total > MAX_INLINE_BASE64_BYTES:
             hard.append(f"Total inline base64 exceeds 1MB ({inline_b64_total/1024/1024:.2f}MB).")
 
-        actual_files, actual_bytes, _ = compute_package_digest_from_zip(zf)
+        actual_files, actual_bytes, actual_digest = compute_package_digest_from_zip(zf)
         if check_data and isinstance(check_data.get("package"), dict):
             rec_files = check_data["package"].get("files")
             rec_bytes = check_data["package"].get("bytes")
+            rec_digest = check_data["package"].get("digest")
             if rec_files is not None and rec_files != actual_files:
                 hard.append(
                     f"Stale check_result.data: recorded files={rec_files} != actual={actual_files} (re-run check.py!)."
@@ -354,6 +352,10 @@ def cmd_verify_release(args: argparse.Namespace) -> int:
             if rec_bytes is not None and rec_bytes != actual_bytes:
                 hard.append(
                     f"Stale check_result.data: recorded bytes={rec_bytes} != actual={actual_bytes} (re-run check.py!)."
+                )
+            if rec_digest and rec_digest != actual_digest:
+                hard.append(
+                    f"Stale check_result.data: recorded digest={rec_digest} != actual={actual_digest} (re-run check.py!)."
                 )
 
     meta_out: dict[str, Any] = {}

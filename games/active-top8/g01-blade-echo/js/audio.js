@@ -58,22 +58,57 @@
     this._bindVisibility();
   }
 
+  SoundEngine.prototype._stopTimers = function () {
+    if (this.schedulerTimer) {
+      clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+    if (this.dropTimer) {
+      clearTimeout(this.dropTimer);
+      this.dropTimer = null;
+    }
+  };
+
+  SoundEngine.prototype._pauseForBackground = function () {
+    this._stopTimers();
+    if (!this.ctx) return;
+    try {
+      var sp = this.ctx.suspend();
+      if (sp && typeof sp.catch === 'function') sp.catch(function () {});
+    } catch (e) {}
+  };
+
+  SoundEngine.prototype._resumeFromForeground = function () {
+    if (!this.ctx || this.muted || document.hidden) return;
+    try {
+      var rp = this.ctx.resume();
+      if (rp && typeof rp.catch === 'function') rp.catch(function () {});
+      this.nextNoteTime = this.ctx.currentTime + 0.08;
+      this._startBambooDrops();
+      this._startLookaheadMusic();
+    } catch (e) {}
+  };
+
   SoundEngine.prototype._bindVisibility = function () {
     var self = this;
     document.addEventListener('visibilitychange', function () {
-      if (!self.ctx) return;
       if (document.hidden) {
-        try {
-          var sp = self.ctx.suspend();
-          if (sp && typeof sp.catch === 'function') sp.catch(function () {});
-        } catch (e) {}
-      } else if (!self.muted) {
-        try {
-          var rp = self.ctx.resume();
-          if (rp && typeof rp.catch === 'function') rp.catch(function () {});
-          self.nextNoteTime = self.ctx.currentTime + 0.08;
-        } catch (e) {}
+        self._pauseForBackground();
+      } else {
+        self._resumeFromForeground();
       }
+    });
+    window.addEventListener('pagehide', function () {
+      self._pauseForBackground();
+    });
+    window.addEventListener('blur', function () {
+      self._pauseForBackground();
+    });
+    window.addEventListener('pageshow', function () {
+      self._resumeFromForeground();
+    });
+    window.addEventListener('focus', function () {
+      self._resumeFromForeground();
     });
   };
 
@@ -822,12 +857,9 @@
     this.muted = !!mute;
     if (!this.ctx) return;
     if (this.muted) {
-      try { this.ctx.suspend(); } catch (e) {}
+      this._pauseForBackground();
     } else if (!document.hidden) {
-      try {
-        this.ctx.resume();
-        this.nextNoteTime = this.ctx.currentTime + 0.08;
-      } catch (e) {}
+      this._resumeFromForeground();
     }
   };
 

@@ -99,10 +99,11 @@ def check_static_caps_and_case(game_dir: Path) -> tuple[list[str], list[str]]:
                 continue
             txt = p.read_text(encoding="utf-8-sig", errors="replace")
 
-            # Strip single-line comments gently only for capability checks on JS
+            # Strip comments for capability checks on JS
             scan_txt = txt
             if p.suffix in (".js", ".mjs"):
-                scan_txt = re.sub(r"//[^\n]*", "", txt)
+                scan_txt = re.sub(r"/\*[\s\S]*?\*/", "", scan_txt)
+                scan_txt = re.sub(r"//[^\n]*", "", scan_txt)
 
             if p.suffix != ".css":
                 for rule, pat in STATIC_HARD_PATTERNS:
@@ -114,7 +115,8 @@ def check_static_caps_and_case(game_dir: Path) -> tuple[list[str], list[str]]:
                     if re.search(pat, scan_txt, re.I):
                         warn.append(f"[{rel}] {rule} matched caution pattern.")
             else:
-                if re.search(STATIC_WARN_PATTERNS[-1][1], txt, re.I):
+                css_no_comments = re.sub(r"/\*[\s\S]*?\*/", "", txt)
+                if re.search(STATIC_WARN_PATTERNS[-1][1], css_no_comments, re.I):
                     warn.append(f"[{rel}] Legacy WebView warning: uses `inset:` shorthand (prefer top/right/bottom/left).")
 
             # Relative path exact case verification
@@ -127,8 +129,9 @@ def check_static_caps_and_case(game_dir: Path) -> tuple[list[str], list[str]]:
                 if raw_ref.startswith("/"):
                     hard.append(f"[{rel}] Absolute path reference not allowed in offline zip: {raw_ref}")
                     continue
-                # Resolve relative to file parent for HTML/CSS, and game_dir for JS './...'
-                anchor = game_dir if (p.suffix in (".js", ".mjs") or raw_ref.startswith("./")) else base_dir
+                # Resolve relative to file parent for HTML/CSS (CSS url('./img/a.png') is relative to the CSS file!),
+                # and game_dir for JS './...' runtime fetches.
+                anchor = game_dir if p.suffix in (".js", ".mjs") else base_dir
                 norm = os.path.normpath(os.path.join(anchor, raw_ref))
                 try:
                     rel_from_root = Path(norm).relative_to(game_dir).as_posix()
@@ -189,9 +192,19 @@ def cmd_check(args: argparse.Namespace) -> int:
         if rc_wa == 1:
             any_hard = True
 
-    # 4. Official aiapp-package-check static scan
+    # 4. Official aiapp-package-check static scan (preserve check_result.data unless --write-report so git stays clean)
     off_script = SKILLS_DIR / "aiapp-package-check" / "scripts" / "check.py"
-    rc_off, out_off = run_step([sys.executable, str(off_script), str(game_dir)])
+    cr_path = game_dir / "check_result.data"
+    cr_backup = cr_path.read_bytes() if (cr_path.is_file() and not args.write_report) else None
+    cr_existed = cr_path.is_file()
+    try:
+        rc_off, out_off = run_step([sys.executable, str(off_script), str(game_dir)])
+    finally:
+        if not args.write_report:
+            if cr_existed and cr_backup is not None:
+                cr_path.write_bytes(cr_backup)
+            elif not cr_existed and cr_path.is_file():
+                cr_path.unlink()
     off_status = "PASS" if rc_off == 0 else ("WARN" if rc_off == 2 else "FAIL")
     print(f"[4/5] Official aiapp check.py      : {off_status} (rc={rc_off})")
     if rc_off == 1:
@@ -269,9 +282,18 @@ def cmd_compress_assets(args: argparse.Namespace) -> int:
 
         new_bytes = buf_path.stat().st_size
         if changed or new_bytes < orig_bytes or out_path != p:
+            if args.dry_run:
+                buf_path.unlink()
+                after_total += new_bytes
+                touched += 1
+                print(f"[DRY-RUN] {p.name} -> {out_path.name}: {orig_bytes/1024:.1f}KB -> {new_bytes/1024:.1f}KB")
+                continue
             shutil.move(str(buf_path), str(out_path))
             if out_path != p and p.exists():
-                p.unlink()
+                if not args.delete_originals:
+                    print(f"NOTE: kept original {p.name} (pass --delete-originals after updating code refs to {out_path.name})")
+                else:
+                    p.unlink()
             after_total += new_bytes
             touched += 1
             print(f"OPT {p.name} -> {out_path.name}: {orig_bytes/1024:.1f}KB -> {new_bytes/1024:.1f}KB")
@@ -296,7 +318,11 @@ def cmd_new_game(args: argparse.Namespace) -> int:
     if dest.exists():
         sys.stderr.write(f"ERROR: Target already exists: {dest}\n")
         return 1
-    shutil.copytree(starter, dest)
+    shutil.copytree(
+        starter,
+        dest,
+        ignore=shutil.ignore_patterns("check_result.data", "bjh_meta", "*.v0.bak"),
+    )
     print(f"Scaffolded clean S5 starter game at: {dest}")
     return 0
 
@@ -312,13 +338,16 @@ def main() -> int:
     p_chk.add_argument("--frames", type=int, default=60, help="rAF frames to sample in runtime probe")
     p_chk.add_argument("--viewports", default=None, help="Override viewport presets")
     p_chk.add_argument("--start-selector", default=None, help="Optional CSS selector to click into gameplay")
+    p_chk.add_argument("--write-report", action="store_true", help="Keep updated check_result.data written by check.py")
     p_chk.set_defaults(func=cmd_check)
 
     p_opt = sub.add_parser("compress-assets", help="Batch downscale & compress offline image assets")
     p_opt.add_argument("assets_dir", help="Directory containing PNG/JPG/WebP assets")
     p_opt.add_argument("--max-dim", type=int, default=1280, help="Max width or height in px")
     p_opt.add_argument("--quality", type=int, default=82, help="JPEG/WebP quality (1-95)")
-    p_opt.add_argument("--to-webp", action="store_true", help="Convert PNG/JPG to WebP (update refs after!)")
+    p_opt.add_argument("--to-webp", action="store_true", help="Convert PNG/JPG to WebP (keeps originals unless --delete-originals)")
+    p_opt.add_argument("--delete-originals", action="store_true", help="Delete source PNG/JPG after --to-webp")
+    p_opt.add_argument("--dry-run", action="store_true", help="Preview savings without modifying files")
     p_opt.set_defaults(func=cmd_compress_assets)
 
     p_new = sub.add_parser("new-game", help="Create a new S5-compliant game from templates/s5-game-starter")

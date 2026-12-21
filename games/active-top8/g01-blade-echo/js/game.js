@@ -5921,12 +5921,37 @@
     state.keys = {};
   }
 
-  global.addEventListener('blur', resetInput);
-  document.addEventListener('visibilitychange', function () {
+  var bgSuspended = false;
+  function cancelScheduledFrame() {
+    if (frameHandle) {
+      global.cancelAnimationFrame(frameHandle);
+      frameHandle = 0;
+    }
+  }
+  function suspendLoopForBackground() {
+    bgSuspended = true;
     resetInput();
+    cancelScheduledFrame();
+    if (state.mode === 'playing') openPause();
+  }
+  function resumeLoopFromForeground() {
+    if (document.hidden) return;
+    bgSuspended = false;
     lastTime = performance.now();
     accum = 0;
-    if (document.hidden && state.mode === 'playing') openPause();
+    if (state.mode !== 'paused') scheduleFrame();
+  }
+
+  global.addEventListener('blur', suspendLoopForBackground);
+  global.addEventListener('pagehide', suspendLoopForBackground);
+  global.addEventListener('focus', resumeLoopFromForeground);
+  global.addEventListener('pageshow', resumeLoopFromForeground);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      suspendLoopForBackground();
+    } else {
+      resumeLoopFromForeground();
+    }
   });
 
   function openPause() {
@@ -6271,23 +6296,23 @@
 
   function loop(now) {
     frameHandle = 0;
+    if (bgSuspended || document.hidden || state.mode === 'paused') return;
     var rawDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    if (state.mode === 'paused') return;
-    if (!document.hidden) {
-      accum += rawDt;
-      while (accum >= FIXED_DT) {
-        stepSimulation(FIXED_DT);
-        accum -= FIXED_DT;
-      }
-      render();
+    accum += rawDt;
+    while (accum >= FIXED_DT) {
+      stepSimulation(FIXED_DT);
+      accum -= FIXED_DT;
     }
+    render();
     scheduleFrame();
   }
 
   var frameHandle = 0;
   function scheduleFrame() {
-    if (!frameHandle) frameHandle = global.requestAnimationFrame(loop);
+    if (!frameHandle && !bgSuspended && !document.hidden) {
+      frameHandle = global.requestAnimationFrame(loop);
+    }
   }
 
   if (global.ResizeObserver) {

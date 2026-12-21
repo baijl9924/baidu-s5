@@ -3248,36 +3248,11 @@
   }
 
   function copyBattleReport() {
-    var text = buildBattleReportText();
-    if (!text) return;
-    function markCopied() {
-      if (btnCopyReport) btnCopyReport.classList.add('copied');
-      if (copyReportLabel) copyReportLabel.textContent = '已复制!';
-      if (aiBannerText) aiBannerText.textContent = '战报已复制！快发寝室群晒包围指纹！';
-      setTimeout(function () {
-        if (btnCopyReport) btnCopyReport.classList.remove('copied');
-        if (copyReportLabel) copyReportLabel.textContent = '复制战报';
-      }, 1800);
-    }
-    function fallbackCopy() {
-      try {
-        var el = document.createElement('textarea');
-        el.value = text;
-        el.readOnly = true;
-        el.style.position = 'fixed';
-        el.style.opacity = '0';
-        el.style.left = '-9999px';
-        document.body.appendChild(el);
-        el.select();
-        document.execCommand('copy');
-        document.body.removeChild(el);
-        markCopied();
-      } catch (e) {}
-    }
-    if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      navigator.clipboard.writeText(text).then(markCopied, fallbackCopy);
-    } else {
-      fallbackCopy();
+    // S5 WebView E4: share via visual poster modal instead of text copy
+    if (typeof openPosterModal === 'function') {
+      openPosterModal();
+    } else if (aiBannerText) {
+      aiBannerText.textContent = '长按保存战报海报即可发寝室群晒图！';
     }
   }
 

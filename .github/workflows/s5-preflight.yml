@@ -1,0 +1,42 @@
+name: Baidu S5 Preflight Static Gate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  static-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python & Node
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run S5 Static Preflight on Starter + All Tracked Games
+        run: |
+          set -euo pipefail
+          python3 tools/s5_preflight.py check templates/s5-game-starter --skip-runtime
+          for d in games/active-top8/* games/candidates/* games/new-concepts/*; do
+            if [ -f "$d/index.html" ]; then
+              echo ">>> Checking $d"
+              python3 tools/s5_preflight.py check "$d" --skip-runtime
+            fi
+          done
+
+      - name: Verify All Final Submission Zips
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for z in submissions/*/*.zip; do
+            echo ">>> Verifying $z"
+            python3 .agents/skills/s5-bjh-asset-pack/scripts/bjh_pack_helper.py verify-release "$z"
+          done

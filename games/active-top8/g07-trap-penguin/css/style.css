@@ -119,7 +119,10 @@ body {
 .desktop-stickers {
   display: none;
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   pointer-events: none;
   z-index: 0;
 }
@@ -1337,8 +1340,8 @@ body {
   .stat-v { font-size: 13.5px; }
 }
 
-/* Desktop Wide-Screen Double-Page Pop-Comic Spread (1280x720) */
-@media (min-width: 720px) {
+/* Desktop Wide-Screen Double-Page Pop-Comic Spread (min 860px so 768x1024 tablet stays clean single-column) */
+@media (min-width: 860px) {
   .desktop-only { display: flex !important; }
   .label-full { display: inline; }
   .label-short { display: none; }

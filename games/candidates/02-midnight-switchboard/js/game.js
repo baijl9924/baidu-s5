@@ -1136,47 +1136,67 @@
   });
 
   var lastTime = performance.now();
-  function loop(now) {
-    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-    lastTime = now;
-    if (!document.hidden) {
-      state.realTime += dt;
-      // 振铃期间每 4.8 秒柔和二次提醒铃声
-      if (state.mode === 'ringing' && !isModalOpen()) {
-        state.ringReminderTimer += dt;
-        if (state.ringReminderTimer >= 4.8) {
-          state.ringReminderTimer = 0;
-          global.SwitchboardAudio.playRing();
-        }
-      }
-      if (state.mode === 'ringing' || state.mode === 'connected' || state.mode === 'emergency') {
-        stepEavesdrop(dt);
-        renderOscilloscope();
-        renderBoard(dt);
-      }
+  var rafId = 0;
+  var bgSuspended = false;
+
+  function stopLoop() {
+    if (rafId) {
+      global.cancelAnimationFrame(rafId);
+      rafId = 0;
     }
-    global.requestAnimationFrame(loop);
   }
 
-  global.__SWITCHBOARD_DEBUG__ = {
-    getState: function () {
-      return {
-        mode: state.mode,
-        shiftIndex: state.shiftIndex,
-        suspicion: Math.round(state.suspicion),
-        peakSuspicion: Math.round(state.peakSuspicion),
-        clues: state.collectedClues.length,
-        line6Unlocked: state.line6Unlocked,
-        interceptProgress: state.interceptProgress,
-        interceptDone: state.interceptDone,
-        spikePhase: state.spikePhase,
-        spikeActive: state.spikePhase === 'pre' || state.spikePhase === 'active',
-        endingsUnlocked: saveData.unlockedEndings.length
-      };
+  function startLoop() {
+    if (!rafId && !bgSuspended && !document.hidden) {
+      lastTime = performance.now();
+      rafId = global.requestAnimationFrame(loop);
     }
-  };
+  }
+
+  function loop(now) {
+    rafId = 0;
+    if (bgSuspended || document.hidden) return;
+    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+    lastTime = now;
+    state.realTime += dt;
+    // 振铃期间每 4.8 秒柔和二次提醒铃声
+    if (state.mode === 'ringing' && !isModalOpen()) {
+      state.ringReminderTimer += dt;
+      if (state.ringReminderTimer >= 4.8) {
+        state.ringReminderTimer = 0;
+        global.SwitchboardAudio.playRing();
+      }
+    }
+    if (state.mode === 'ringing' || state.mode === 'connected' || state.mode === 'emergency') {
+      stepEavesdrop(dt);
+      renderOscilloscope();
+      renderBoard(dt);
+    }
+    if (!bgSuspended && !document.hidden) {
+      rafId = global.requestAnimationFrame(loop);
+    }
+  }
+
+  function onBgPause() {
+    bgSuspended = true;
+    stopLoop();
+  }
+  function onFgResume() {
+    if (document.hidden) return;
+    bgSuspended = false;
+    startLoop();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) onBgPause();
+    else onFgResume();
+  });
+  global.addEventListener('pagehide', onBgPause);
+  global.addEventListener('blur', onBgPause);
+  global.addEventListener('pageshow', onFgResume);
+  global.addEventListener('focus', onFgResume);
 
   loadSave();
   updateMuteUI();
-  global.requestAnimationFrame(loop);
+  startLoop();
 })(window);

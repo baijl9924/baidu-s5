@@ -19,16 +19,41 @@
     this._bindVisibility();
   }
 
+  CraftAudio.prototype._stopTimers = function () {
+    if (this.dripTimer) {
+      clearInterval(this.dripTimer);
+      this.dripTimer = null;
+    }
+  };
+
+  CraftAudio.prototype._pauseBg = function () {
+    this._stopTimers();
+    if (!this.ctx) return;
+    try {
+      var sp = this.ctx.suspend();
+      if (sp && typeof sp.catch === 'function') sp.catch(function () {});
+    } catch (e) {}
+  };
+
+  CraftAudio.prototype._resumeFg = function () {
+    if (!this.ctx || this.muted || document.hidden) return;
+    try {
+      var rp = this.ctx.resume();
+      if (rp && typeof rp.catch === 'function') rp.catch(function () {});
+      this._startEavesDrip();
+    } catch (e) {}
+  };
+
   CraftAudio.prototype._bindVisibility = function () {
     var self = this;
     document.addEventListener('visibilitychange', function () {
-      if (!self.ctx) return;
-      if (document.hidden) {
-        try { self.ctx.suspend(); } catch (e) {}
-      } else if (!self.muted) {
-        try { self.ctx.resume(); } catch (e) {}
-      }
+      if (document.hidden) self._pauseBg();
+      else self._resumeFg();
     });
+    global.addEventListener('pagehide', function () { self._pauseBg(); });
+    global.addEventListener('blur', function () { self._pauseBg(); });
+    global.addEventListener('pageshow', function () { self._resumeFg(); });
+    global.addEventListener('focus', function () { self._resumeFg(); });
   };
 
   CraftAudio.prototype.ensure = function () {
@@ -128,9 +153,9 @@
     this.muted = !!mute;
     if (!this.ctx) return;
     if (this.muted) {
-      try { this.ctx.suspend(); } catch (e) {}
+      this._pauseBg();
     } else if (!document.hidden) {
-      try { this.ctx.resume(); } catch (e) {}
+      this._resumeFg();
     }
   };
 

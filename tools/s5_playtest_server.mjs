@@ -200,6 +200,7 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[baidu-s5] Playtest server (strict case-sensitive) listening at http://127.0.0.1:${PORT}/`);
   if (LAN_MODE) {
+    console.warn('[baidu-s5] WARNING: --lan binds 0.0.0.0 without auth; use ONLY on trusted local Wi-Fi, NEVER on public servers like s36.');
     for (const ip of getLanAddresses()) {
       console.log(`[baidu-s5] LAN real-device URL: http://${ip}:${PORT}/`);
     }

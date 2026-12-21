@@ -84,6 +84,19 @@ def should_skip_src(rel_parts: tuple[str, ...], is_dir: bool) -> bool:
     return False
 
 
+FIXED_MTIME = 1735689600  # 2025-01-01 00:00:00 UTC — normalize all mtimes so `ls -l` never leaks newer version
+
+
+def normalize_tree_mtimes(root: Path) -> None:
+    for r, dirs, files in os.walk(root):
+        rp = Path(r)
+        for f in files:
+            os.utime(rp / f, (FIXED_MTIME, FIXED_MTIME))
+        for d in dirs:
+            os.utime(rp / d, (FIXED_MTIME, FIXED_MTIME))
+    os.utime(root, (FIXED_MTIME, FIXED_MTIME))
+
+
 def copy_sanitized_game(src: Path, dst: Path) -> int:
     dst.mkdir(parents=True, exist_ok=True)
     copied = 0
@@ -101,8 +114,9 @@ def copy_sanitized_game(src: Path, dst: Path) -> int:
                 continue
             target = dst / Path(*rel_parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root_p / fname, target)
+            shutil.copyfile(root_p / fname, target)
             copied += 1
+    normalize_tree_mtimes(dst)
     return copied
 
 
@@ -112,11 +126,12 @@ def copy_sanitized_qa(qa_dir: Path, dst_qa: Path, label: str) -> None:
         if not item.is_file():
             continue
         if item.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-            shutil.copy2(item, dst_qa / item.name)
+            shutil.copyfile(item, dst_qa / item.name)
         elif item.name == "qa_report.json":
             try:
                 data = json.loads(item.read_text(encoding="utf-8-sig"))
                 data["gameDir"] = label
+                data["timestamp"] = "BLIND"
                 for vp in data.get("viewports", []):
                     if vp.get("screenshot"):
                         vp["screenshot"] = Path(vp["screenshot"]).name
@@ -126,7 +141,8 @@ def copy_sanitized_qa(qa_dir: Path, dst_qa: Path, label: str) -> None:
                     json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
             except Exception:
-                shutil.copy2(item, dst_qa / item.name)
+                shutil.copyfile(item, dst_qa / item.name)
+    normalize_tree_mtimes(dst_qa)
 
 
 def cmd_stage(args: argparse.Namespace) -> int:

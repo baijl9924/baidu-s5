@@ -137,7 +137,7 @@ INIT_INSTRUMENTATION_JS = r"""
       const ay = Math.abs(sy || 0);
       if (ax < 1e-4 || ay < 1e-4) return;
       const ratio = Math.max(ax / ay, ay / ax);
-      // Flag non-uniform root-ish viewport scaling (> 1.005) while ignoring tiny sprite squash/stretch
+      // Flag non-uniform root-ish viewport scaling (> 1.005) while ignoring small sprite squash/stretch
       const cw = canvas ? canvas.width : 0;
       const ch = canvas ? canvas.height : 0;
       if (ratio > 1.005 && cw >= 200 && ch >= 200 && probe.nonUniformCanvasTransforms.length < 10) {
@@ -157,6 +157,26 @@ INIT_INSTRUMENTATION_JS = r"""
           recordSkew('setTransform', args[0], args[3], this.canvas);
         }
         return origSetTransform.apply(this, args);
+      };
+    }
+    const origScale = proto.scale;
+    if (origScale) {
+      proto.scale = function(sx, sy) {
+        // Distinguish viewport-wide distortion from local sprite squash/stretch:
+        // check current transform matrix before scaling (root/identity or pure DPR translate-zero)
+        let isRootViewportScale = true;
+        try {
+          if (typeof this.getTransform === 'function') {
+            const m = this.getTransform();
+            if (Math.abs(m.e) > 2 || Math.abs(m.f) > 2 || Math.abs(m.b) > 1e-4 || Math.abs(m.c) > 1e-4) {
+              isRootViewportScale = false;
+            }
+          }
+        } catch (_) {}
+        if (isRootViewportScale) {
+          recordSkew('scale', sx, sy, this.canvas);
+        }
+        return origScale.call(this, sx, sy);
       };
     }
   }
@@ -328,8 +348,37 @@ DOM_AUDIT_JS = r"""
     });
   }
 
+  // Detect full-screen rotate guard overlays on ANY viewport so occluded portrait UI isn't misreported on mobile landscape
+  const rotateRegex = /(请旋转|旋转手机|竖屏游玩|竖屏体验|请竖屏|rotate\s+(your\s+)?(phone|device)|portrait\s+mode)/i;
+  const activeRotateOverlays = [];
+  for (const el of document.querySelectorAll('div, section, aside, p, span')) {
+    let vis = true;
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const cs = getComputedStyle(cur);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.2) {
+        vis = false;
+        break;
+      }
+      cur = cur.parentElement;
+    }
+    if (!vis) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width * r.height < vw * vh * 0.45) continue;
+    const txt = (el.innerText || '').trim();
+    if (txt.length > 0 && txt.length < 240 && rotateRegex.test(txt)) {
+      activeRotateOverlays.push({
+        id: el.id || el.className || el.tagName,
+        text: txt.replace(/\s+/g, ' ').slice(0, 80),
+        coverage: Math.round((r.width * r.height) / (vw * vh) * 100) / 100,
+      });
+    }
+  }
+  const hasRotateOverlay = activeRotateOverlays.length > 0;
+  const skipClippedForRotateGuard = opts.isMobileLandscape && (hasRotateOverlay || opts.declaredOrientation === 'portrait');
+
   // 6. Visible interactive elements audit
-  const isVisible = (el) => {
+  const isVisible = (el, requirePointer = true) => {
     let cur = el;
     while (cur && cur.nodeType === 1) {
       const cs = getComputedStyle(cur);
@@ -339,7 +388,7 @@ DOM_AUDIT_JS = r"""
       cur = cur.parentElement;
     }
     const cs = getComputedStyle(el);
-    if (cs.pointerEvents === 'none') return false;
+    if (requirePointer && cs.pointerEvents === 'none') return false;
     const r = el.getBoundingClientRect();
     return r.width >= 4 && r.height >= 4;
   };
@@ -351,7 +400,7 @@ DOM_AUDIT_JS = r"""
   const tinyTargets = [];
 
   for (const el of document.querySelectorAll(interactiveSelector)) {
-    if (!isVisible(el)) continue;
+    if (!isVisible(el, true)) continue;
     const r = el.getBoundingClientRect();
     const label = (el.innerText || el.getAttribute('aria-label') || el.id || el.className || el.tagName)
       .toString().replace(/\s+/g, ' ').trim().slice(0, 32);
@@ -363,7 +412,7 @@ DOM_AUDIT_JS = r"""
       size: [Math.round(r.width), Math.round(r.height)],
     };
 
-    if (r.left < -2 || r.top < -2 || r.right > vw + 2 || r.bottom > vh + 2) {
+    if (!skipClippedForRotateGuard && (r.left < -2 || r.top < -2 || r.right > vw + 2 || r.bottom > vh + 2)) {
       clipped.push(box);
     }
     if (opts.checkMobileSafezone) {
@@ -380,32 +429,26 @@ DOM_AUDIT_JS = r"""
   }
 
   // 7. Desktop rotation overlay false-positive check
-  const rotateOverlays = [];
-  if (opts.checkDesktopRotate) {
-    const rotateRegex = /(请旋转|旋转手机|竖屏游玩|竖屏体验|请竖屏|rotate\s+(your\s+)?(phone|device)|portrait\s+mode)/i;
-    for (const el of document.querySelectorAll('div, section, aside, p, span')) {
-      const cs = getComputedStyle(el);
-      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.2) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width * r.height < vw * vh * 0.45) continue;
-      const txt = (el.innerText || '').trim();
-      if (txt.length > 0 && txt.length < 240 && rotateRegex.test(txt)) {
-        rotateOverlays.push({
-          id: el.id || el.className || el.tagName,
-          text: txt.replace(/\s+/g, ' ').slice(0, 80),
-          coverage: Math.round((r.width * r.height) / (vw * vh) * 100) / 100,
-        });
-      }
-    }
-  }
+  const rotateOverlays = opts.checkDesktopRotate ? activeRotateOverlays : [];
 
-  // 8. Broken images check
+  // 8. Broken images check (only for truly visible images with non-empty src)
   const brokenImages = [];
   for (const img of document.querySelectorAll('img')) {
-    const cs = getComputedStyle(img);
-    if (cs.display === 'none') continue;
+    const srcAttr = (img.getAttribute('src') || '').trim();
+    if (!srcAttr) continue;
+    let vis = true;
+    let cur = img;
+    while (cur && cur.nodeType === 1) {
+      const cs = getComputedStyle(cur);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) {
+        vis = false;
+        break;
+      }
+      cur = cur.parentElement;
+    }
+    if (!vis) continue;
     if (img.complete && img.naturalWidth === 0) {
-      brokenImages.push(img.getAttribute('src') || img.id || 'img');
+      brokenImages.push(srcAttr || img.id || 'img');
     }
   }
 
@@ -504,13 +547,39 @@ async () => {
 """
 
 
-class QuietHandler(http.server.SimpleHTTPRequestHandler):
+class StrictCaseHandler(http.server.SimpleHTTPRequestHandler):
+    """Enforce Linux-style exact case matching even on Windows NTFS."""
+
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def _has_exact_case(self, url_path: str) -> bool:
+        clean = urlparse(url_path).path.lstrip("/")
+        if not clean:
+            clean = "index.html"
+        parts = [p for p in clean.split("/") if p and p != "."]
+        cur = Path(self.directory)
+        for part in parts:
+            if part == "..":
+                return False
+            try:
+                entries = os.listdir(cur)
+            except OSError:
+                return False
+            if part not in entries:
+                return False
+            cur = cur / part
+        return True
+
+    def do_GET(self) -> None:
+        if not self._has_exact_case(self.path):
+            self.send_error(404, "Not Found (strict case check)")
+            return
+        super().do_GET()
 
 
 class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -519,7 +588,7 @@ class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 def start_static_server(game_dir: Path) -> tuple[ThreadingTCPServer, int]:
-    handler = functools.partial(QuietHandler, directory=str(game_dir))
+    handler = functools.partial(StrictCaseHandler, directory=str(game_dir))
     server = ThreadingTCPServer(("127.0.0.1", 0), handler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -527,11 +596,25 @@ def start_static_server(game_dir: Path) -> tuple[ThreadingTCPServer, int]:
     return server, port
 
 
+def read_declared_orientation(game_dir: Path) -> str:
+    cr = game_dir / "check_result.data"
+    if cr.is_file():
+        try:
+            data = json.loads(cr.read_text(encoding="utf-8-sig"))
+            val = data.get("orientation", {}).get("value")
+            if isinstance(val, str) and val:
+                return val
+        except Exception:
+            pass
+    return "unknown"
+
+
 def run_viewport_probe(
     browser: Any,
     base_url: str,
     vp_name: str,
     spec: dict[str, Any],
+    declared_orientation: str,
     out_dir: Path,
     wait_ms: int,
     frames: int,
@@ -585,13 +668,13 @@ def run_viewport_probe(
     shot_path = out_dir / f"{vp_name}.png"
     page.screenshot(path=str(shot_path), full_page=False)
 
-    audit = page.evaluate(
-        DOM_AUDIT_JS,
-        {
-            "checkMobileSafezone": spec["check_mobile_safezone"],
-            "checkDesktopRotate": spec["check_desktop_rotate_false_positive"],
-        },
-    )
+    audit_opts = {
+        "checkMobileSafezone": spec["check_mobile_safezone"],
+        "checkDesktopRotate": spec["check_desktop_rotate_false_positive"],
+        "isMobileLandscape": spec["is_mobile"] and spec["width"] > spec["height"],
+        "declaredOrientation": declared_orientation,
+    }
+    audit = page.evaluate(DOM_AUDIT_JS, audit_opts)
 
     playing_audit = None
     playing_shot = None
@@ -603,13 +686,7 @@ def run_viewport_probe(
                 page.wait_for_timeout(900)
                 playing_shot = str(out_dir / f"{vp_name}_playing.png")
                 page.screenshot(path=playing_shot, full_page=False)
-                playing_audit = page.evaluate(
-                    DOM_AUDIT_JS,
-                    {
-                        "checkMobileSafezone": spec["check_mobile_safezone"],
-                        "checkDesktopRotate": spec["check_desktop_rotate_false_positive"],
-                    },
-                )
+                playing_audit = page.evaluate(DOM_AUDIT_JS, audit_opts)
             except Exception as exc:
                 playing_audit = {"clickError": str(exc)}
 
@@ -631,19 +708,21 @@ def run_viewport_probe(
             page.wait_for_timeout(int(act.get("afterMs", 500)))
             act_shot = str(out_dir / f"{vp_name}_{step_name}.png")
             page.screenshot(path=act_shot, full_page=False)
-            act_audit = page.evaluate(
-                DOM_AUDIT_JS,
-                {
-                    "checkMobileSafezone": spec["check_mobile_safezone"],
-                    "checkDesktopRotate": spec["check_desktop_rotate_false_positive"],
-                },
-            )
+            act_audit = page.evaluate(DOM_AUDIT_JS, audit_opts)
             action_audits.append({"name": step_name, "screenshot": act_shot, "audit": act_audit})
         except Exception as exc:
             action_audits.append({"name": step_name, "error": str(exc)})
 
     frame_stats = page.evaluate(FRAME_PROBE_JS, frames) if frames > 0 else None
-    bg_pause = page.evaluate(BACKGROUND_PAUSE_JS) if run_bg_check else None
+    bg_pause = None
+    if run_bg_check:
+        # Unlock Web Audio with a gentle gesture so background audio suspension is actually exercised
+        try:
+            page.mouse.click(spec["width"] * 0.5, spec["height"] * 0.5)
+            page.wait_for_timeout(350)
+        except Exception:
+            pass
+        bg_pause = page.evaluate(BACKGROUND_PAUSE_JS)
 
     context.close()
 
@@ -753,7 +832,7 @@ def collect_findings(results: list[dict[str, Any]], storage_probe: dict[str, Any
             if a.get("nonUniformCanvasTransforms"):
                 first_skew = a["nonUniformCanvasTransforms"][0]
                 p0.append(
-                    f"[{tag}] Internal Canvas2D non-uniform setTransform detected: "
+                    f"[{tag}] Internal Canvas2D non-uniform {first_skew['kind']} detected: "
                     f"canvas={first_skew['canvasId']} sx={first_skew['sx']} sy={first_skew['sy']} ratio={first_skew['ratio']}"
                 )
             if a.get("forbiddenApiCalls"):
@@ -884,6 +963,7 @@ def main() -> int:
         sys.stderr.write(f"ERROR: Unknown viewport presets: {unknown}. Valid: {list(VIEWPORT_SPECS)}\n")
         return 1
 
+    declared_orientation = read_declared_orientation(game_dir)
     server, port = start_static_server(game_dir)
     base_url = f"http://127.0.0.1:{port}/index.html"
 
@@ -898,6 +978,7 @@ def main() -> int:
                     base_url=base_url,
                     vp_name=vp_name,
                     spec=VIEWPORT_SPECS[vp_name],
+                    declared_orientation=declared_orientation,
                     out_dir=out_dir,
                     wait_ms=args.wait_ms,
                     frames=args.frames if vp_name in ("mobile_390x844", "desktop_1280x720") else 0,
