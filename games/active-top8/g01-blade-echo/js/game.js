@@ -136,6 +136,7 @@
       char: '回',
       name: '回刃印',
       school: '凝神流',
+      brief: '回神+45% · 减冷',
       desc: '弹反与居合破绽斩额外回复 +45% 凝神慢镜，并缩短弹反冷却 25%'
     },
     {
@@ -143,6 +144,7 @@
       char: '长',
       name: '长锋印',
       school: '居合流',
+      brief: '斩距+22% · 延破绽',
       desc: '划斩贯距 +22%、判定宽幅 +8px，「破绽」印记持续延长 +1.2 秒'
     },
     {
@@ -150,6 +152,7 @@
       char: '血',
       name: '血墨印',
       school: '续航流',
+      brief: '三破绽斩 · 归瓣',
       desc: '每触发 3 次「居合破绽斩」回复 1 瓣花瓣（满血或修罗档改赠 2.5 秒无尽慢镜）'
     },
     {
@@ -157,6 +160,7 @@
       char: '莲',
       name: '双莲印',
       school: '织痕流',
+      brief: '三刀剑波 · 莲伤+1',
       desc: '每第 3 刀命中释出金色回响剑波，墨莲绽放范围 +28px 且伤害 +1'
     },
     {
@@ -164,6 +168,7 @@
       char: '蛰',
       name: '惊蛰印',
       school: '弹反流',
+      brief: '弹反雷环 · 群破绽',
       desc: '成功弹反迸发 165px 惊蛰雷墨环，震伤周围敌阵并悉数烙「破绽」印'
     },
     {
@@ -171,9 +176,14 @@
       char: '鸿',
       name: '孤鸿印',
       school: '滞空流',
+      brief: '滞空+45% · 斩伤+1',
       desc: '空中命中续滞空 +45%，滞空斩杀伤害 +1 且连斩 ≥5 时额外 +80 分'
     }
   ];
+
+  // 影刃刺客弹反窗单一真相源（视觉红圈、危险提示、红光判撞与弹反判定严格同步）
+  var ASSASSIN_PARRY_WINDOW = 0.28;
+  var ASSASSIN_PARRY_DIST = 88;
 
   function getDiffConfig() {
     return DIFF_CONFIGS[saveData.difficulty] || DIFF_CONFIGS.normal;
@@ -367,6 +377,7 @@
     runDifficulty: 'normal',
     activeSeals: [],
     sealDraft: null,
+    pendingSealDraft: null,
     shockwaveRings: [],
     parryLastTriggerMs: 0,
     lastKillHitstopMs: 0,
@@ -638,18 +649,41 @@
   }
 
   function createPlayer(x, y) {
-    var maxHp = getDiffConfig().maxHp;
+    // 严格锁定本局开局难度对应的花瓣上限，杜绝局中切档引发修罗混血！
+    var maxHp = getRunDiffConfig().maxHp;
+    var initGrounded = false;
+    for (var i = 0; i < state.platforms.length; i++) {
+      var pl = state.platforms[i];
+      if (x >= pl.x - 10 && x <= pl.x + pl.w + 10 && Math.abs((y + 16) - pl.y) <= 4) {
+        initGrounded = true;
+        break;
+      }
+    }
     return {
       x: x, y: y, vx: 0, vy: 0, r: 16, facing: 1,
       hp: maxHp, maxHp: maxHp,
       charges: 2, maxCharges: 2, chargeRegenTimer: 0,
       focus: 1.0,
       dashAnim: null,
-      grounded: false, coyoteTimer: 0, hangTimer: 0,
+      grounded: initGrounded, coyoteTimer: 0, hangTimer: 0,
       dashCooldown: 0, invulnTimer: 0, parryTimer: 0, parryCooldown: 0,
       perfectParryFlash: 0,
       hurtFlash: 0, scaleX: 1, scaleY: 1, sashPoints: []
     };
+  }
+
+  function isPlayerAirborne(p) {
+    if (!p || p.grounded) return false;
+    if (p.vy < -120) return true;
+    var footY = p.y + p.r;
+    for (var i = 0; i < state.platforms.length; i++) {
+      var pl = state.platforms[i];
+      if (p.x >= pl.x - 10 && p.x <= pl.x + pl.w + 10) {
+        var gap = pl.y - footY;
+        if (gap >= -6 && gap < 14) return false;
+      }
+    }
+    return true;
   }
 
   function findSupportPlatform(x, y) {
@@ -703,6 +737,7 @@
       aiState: 'idle',
       aiTimer: def.type === 'boss' ? (0.30 / diff.pace) : reaction,
       telegraphTimer: 0,
+      telegraphMax: 0,
       aimAngle: 0,
       stunTimer: 0,
       flawTimer: 0,
@@ -794,20 +829,21 @@
   function spawnFloatingText(x, y, text, color, scale) {
     var list = state.floatingTexts;
     var p = state.player;
+    var isSeal = text.indexOf('得印') === 0;
     // 视觉层级降噪：普通得分飘字（+120 / 双斩 +240 / 破绽斩！）缩小变淡，且场上 >=4 怪时自动节流，绝不抢红光预警焦点！
-    var isMinorScore = text[0] === '+' || text.indexOf('+') !== -1 || text === '破绽斩！';
-    var isCritical = text.indexOf('红光') !== -1 || text.indexOf('破甲') !== -1 || text.indexOf('封神') !== -1 || text.indexOf('齐鸣') !== -1 || text.indexOf('受创') !== -1 || text.indexOf('花瓣') !== -1;
+    var isMinorScore = !isSeal && (text[0] === '+' || text.indexOf('+') !== -1 || text === '破绽斩！');
+    var isCritical = isSeal || text.indexOf('红光') !== -1 || text.indexOf('破甲') !== -1 || text.indexOf('封神') !== -1 || text.indexOf('齐鸣') !== -1 || text.indexOf('受创') !== -1 || text.indexOf('花瓣') !== -1;
     if (isMinorScore && state.enemies.length >= 4 && list.length >= 2) return;
     var effScale = isMinorScore ? Math.min(0.78, (scale || 1) * 0.76) : (scale || 1);
     var size = Math.round(16 * effScale);
     ctx.save();
     ctx.font = (isMinorScore ? '700 ' : '900 ') + size + 'px "STSong", "Songti SC", "PingFang SC", serif';
-    var half = Math.min(203, ctx.measureText(text).width * 0.5 + 8);
+    var half = Math.min(203, ctx.measureText(text).width * 0.5 + (isSeal ? 18 : 8));
     ctx.restore();
     var fx = clamp(x, half + 7, LOGICAL_W - half - 7);
     var anchor = clamp(y, 156, 645);
-    // 同一帧的补斩、破甲和计分分行显示，队列满时优先保留关键状态词。
-    if (list.some(function (t) { return t.text === text && t.life > 0.42 && text[0] !== '+'; })) return;
+    // 同一帧的补斩、破甲和计分分行显示，队列满时优先保留关键状态词与得印飘字。
+    if (!isSeal && list.some(function (t) { return t.text === text && t.life > 0.42 && text[0] !== '+'; })) return;
     var fy, found = false;
     var offsets = [0, -30, 30, -60, 60];
     for (var i = 0; i < offsets.length; i++) {
@@ -823,18 +859,25 @@
       if (isMinorScore && !isCritical) return;
       fy = anchor;
       state.floatingTexts = list.filter(function (t) {
-        return Math.abs(t.x - fx) >= t.half + half || Math.abs(t.y - fy) >= 28;
+        return t.isSeal || Math.abs(t.x - fx) >= t.half + half || Math.abs(t.y - fy) >= 28;
       });
     }
-    var maxL = isMinorScore ? 0.50 : 0.68;
+    var maxL = isSeal ? 1.85 : (isMinorScore ? 0.50 : 0.68);
     state.floatingTexts.push({
-      x: fx, y: fy, half: half, vy: isMinorScore ? -34 : -40,
+      x: fx, y: fy, half: half, vy: isSeal ? -16 : (isMinorScore ? -34 : -40),
       text: text, color: color || '#1e1915',
-      scale: effScale, minor: isMinorScore, critical: isCritical,
+      scale: effScale, minor: isMinorScore, critical: isCritical, isSeal: isSeal,
       life: maxL, maxLife: maxL
     });
     var cap = state.enemies.length >= 4 ? 3 : 5;
-    while (state.floatingTexts.length > cap) state.floatingTexts.shift();
+    while (state.floatingTexts.length > cap) {
+      var dropIdx = -1;
+      for (var d = 0; d < state.floatingTexts.length; d++) {
+        if (!state.floatingTexts[d].isSeal) { dropIdx = d; break; }
+      }
+      if (dropIdx >= 0) state.floatingTexts.splice(dropIdx, 1);
+      else break;
+    }
   }
 
   function showChapterBanner(seal, title, hint) {
@@ -977,11 +1020,21 @@
     if (!danger) {
       for (var j = 0; j < state.enemies.length; j++) {
         var en = state.enemies[j];
-        var activeThreat = en.aiState === 'windup' || en.aiState === 'lunge' || en.aiState === 'iaido_dash' || en.aiState === 'iaido_windup';
-        var blink = en.type === 'assassin' && en.aiState === 'windup' && en.telegraphTimer < 0.20 &&
-          Math.hypot(en.blinkTargetX - p.x, en.blinkTargetY - p.y) <= 62;
-        var alertDist = isRedLethalAttack(en) ? 98 : 80;
-        if (blink || (activeThreat && Math.hypot(en.x - p.x, en.y - p.y) <= alertDist)) { danger = true; break; }
+        if (!en || en.hp <= 0 || en.stunTimer > 0) continue;
+        var d = Math.hypot(en.x - p.x, en.y - p.y);
+        if (en.type === 'assassin') {
+          if (en.aiState === 'windup' && en.telegraphTimer <= ASSASSIN_PARRY_WINDOW) {
+            var blinkD = Math.hypot(en.blinkTargetX - p.x, en.blinkTargetY - p.y);
+            if (blinkD <= ASSASSIN_PARRY_DIST || d <= 86) { danger = true; break; }
+          }
+        } else if (en.type === 'boss') {
+          if ((en.aiState === 'iaido_dash' || (en.aiState === 'iaido_windup' && en.telegraphTimer <= 0.24)) && d <= 98) {
+            danger = true; break;
+          }
+        } else if (en.aiState === 'windup' || en.aiState === 'lunge') {
+          var alertDist = isRedLethalAttack(en) ? 98 : 86;
+          if (d <= alertDist) { danger = true; break; }
+        }
       }
     }
     p.canCounter = danger && p.parryCooldown <= 0;
@@ -1046,6 +1099,7 @@
     state.keys = {};
     state.shockwaveRings.length = 0;
     state.sealDraft = null;
+    state.pendingSealDraft = null;
     if (ui.screenSealDraft) ui.screenSealDraft.classList.add('hidden');
     global.BladeAudio.setSlowMo(false);
     global.BladeAudio.setComboHeat(0);
@@ -1060,6 +1114,7 @@
     state.dashStrikeCounter = 0;
     state.activeSeals = [];
     state.sealDraft = null;
+    state.pendingSealDraft = null;
     state.runDifficulty = saveData.difficulty || 'normal';
     state.lastKillHitstopMs = state.lastParryHitstopMs = state.parryLastTriggerMs = 0;
     state.sunriseProgress = 0;
@@ -1164,8 +1219,8 @@
     var hint = plan.hint;
     var healBonus = false;
     if (prevCleared > 0 && (prevCleared % 3 === 0 || prevCleared % 10 === 0)) {
-      if (state.player.hp < state.player.maxHp) {
-        state.player.hp = prevCleared % 10 === 0 ? state.player.maxHp : (state.player.hp + 1);
+      if (state.runDifficulty !== 'shura' && state.player.hp < state.player.maxHp) {
+        state.player.hp = Math.min(state.player.maxHp, prevCleared % 10 === 0 ? state.player.maxHp : (state.player.hp + 1));
         healBonus = true;
       }
       state.surgeMax = plan.surgeBonus > 0 ? plan.surgeBonus : (prevCleared % 10 === 0 ? 5 : 4);
@@ -1537,11 +1592,53 @@
 
   // ==================== 《武士零》范式：随时出刀（0 无敌）、红光拼刀受创、凝神慢镜稀缺 ====================
   function isRedLethalAttack(en) {
-    if (!en || en.stunTimer > 0) return false;
+    if (!en || en.hp <= 0 || en.stunTimer > 0) return false;
     if ((en.type === 'footman' || en.type === 'umbrella') && en.aiState === 'lunge') return true;
     if (en.type === 'boss' && en.aiState === 'iaido_dash') return true;
-    if (en.type === 'assassin' && en.aiState === 'windup' && en.telegraphTimer < 0.24) return true;
+    if (en.type === 'assassin' && en.aiState === 'windup' && en.telegraphTimer <= ASSASSIN_PARRY_WINDOW) return true;
     return false;
+  }
+
+  // 瞄准线预警与实战斩击碰撞共用同一截断判据：杜绝破绽假警、背身闪避误判与长锋印宽度失配！
+  function findDashBlocker(startX, startY, endX, endY, angle) {
+    var dashDirX = Math.cos(angle);
+    var dashDirY = Math.sin(angle);
+    var widthBonus = hasSeal('chang') ? 8 : 0;
+    var bestDist = Infinity;
+    var best = null;
+    for (var i = 0; i < state.enemies.length; i++) {
+      var ben = state.enemies[i];
+      if (!ben || ben.hp <= 0 || ben.stunTimer > 0) continue;
+      var proj = (ben.x - startX) * dashDirX + (ben.y - startY) * dashDirY;
+      if (proj <= 0) continue;
+      var redLethal = isRedLethalAttack(ben);
+      var hitMargin = (redLethal ? 24 : 26) + (redLethal ? 0 : widthBonus);
+      if (pointToSegmentDist(ben.x, ben.y, startX, startY, endX, endY) <= ben.r + hitMargin) {
+        var hasFlaw = ben.flawTimer > 0;
+        var playerInFront = (startX - ben.x) * ben.facing > -6;
+        var fromFront = playerInFront && (dashDirX * ben.facing < -0.25) && (Math.abs(dashDirY) < 0.72);
+        var shieldBlock = !hasFlaw && ((ben.type === 'umbrella' && ben.shieldIntact && fromFront) || (ben.type === 'boss' && ben.shieldIntact));
+        if (redLethal || shieldBlock) {
+          var d = Math.hypot(ben.x - startX, ben.y - startY);
+          if (d < bestDist) {
+            bestDist = d;
+            var stopD = Math.max(8, d - ben.r - (redLethal ? 16 : 14));
+            var bVx = -dashDirX * (redLethal ? 285 : 265);
+            var bVy = redLethal ? -190 : -175;
+            best = {
+              x: clamp(startX + dashDirX * stopD, 26, LOGICAL_W - 26),
+              y: clamp(startY + dashDirY * stopD, 92, LOGICAL_H - 115),
+              bounceVx: bVx,
+              bounceVy: bVy,
+              enemy: ben,
+              isRedClash: redLethal,
+              reboundAngle: Math.atan2(bVy, bVx)
+            };
+          }
+        }
+      }
+    }
+    return best;
   }
 
   function isLightDashMode() {
@@ -1580,6 +1677,8 @@
     var endY = endPt.y;
 
     // 核心规则：随时可斩（绝无蓝条卡死），但出刀本身 0 无敌帧！出刀打断弹反架势；空挥硬直 0.24s 且不续滞空，命中才享极速连斩！
+    // 先记录起手瞬间的真实滞空状态（必须在 p.grounded = false 之前采样，根治孤鸿印平地恒双伤！）
+    var startedAirborne = isPlayerAirborne(p);
     p.parryTimer = 0;
     p.dashCooldown = 0.24;
     p.hangTimer = 0;
@@ -1590,7 +1689,7 @@
     // 预判是否撞上红光突刺（硬撞受创）或正面铁伞/Boss墨铠（截断反弹）
     var batch = { kills: 0, points: 0, x: 0, y: 0, boss: false };
     state.dashBatch = batch;
-    var res = resolveDashCollisions(p, startX, startY, endX, endY, angle);
+    var res = resolveDashCollisions(p, startX, startY, endX, endY, angle, startedAirborne);
     state.dashBatch = null;
     if (batch.kills) announceKills(batch, false);
     if (res.blockStop) {
@@ -1598,15 +1697,16 @@
       endY = res.blockStop.y;
     }
 
+    var airHangBoost = hasSeal('hong') && (startedAirborne || endY < startY - 14);
     if (res.clashHit) {
       p.dashCooldown = 0.28;
       p.hangTimer = 0;
     } else if (res.iaiTriggered) {
       p.dashCooldown = 0.04;
-      p.hangTimer = hasSeal('hong') ? 0.54 : 0.42;
+      p.hangTimer = airHangBoost ? 0.61 : 0.42;
     } else if (res.hitSomething) {
       p.dashCooldown = 0.095;
-      p.hangTimer = hasSeal('hong') ? 0.52 : 0.36;
+      p.hangTimer = airHangBoost ? 0.52 : 0.36;
     } else if (res.blockStop) {
       p.dashCooldown = 0.20;
       p.hangTimer = 0.12;
@@ -1701,47 +1801,26 @@
     return true;
   }
 
-  function resolveDashCollisions(p, startX, startY, endX, endY, angle) {
+  function resolveDashCollisions(p, startX, startY, endX, endY, angle, wasAirborne) {
     var hitSomething = false;
     var deflectedCount = 0;
     var killCount = 0;
     var iaiTriggered = false;
-    var blockStop = null;
-    var bestBlockDist = Infinity;
-    var blockerEn = null;
-    var clashHit = false;
-    var phasePushback = null;
     var dashDirX = Math.cos(angle);
     var widthBonus = hasSeal('chang') ? 8 : 0;
-    var wasAirborne = !p.grounded;
+    var airborneBonus = !!(hasSeal('hong') && wasAirborne);
+    var phasePushback = null;
 
-    // 第一遍：沿斩线找最近一道拦截——优先识别「红光出招硬撞（反噬受创）」或「正面铁伞/Boss墨铠格挡」
-    // 若敌人身带「破绽」印记，居合断刃可无视铁伞与墨铠直接破防！
-    for (var bIdx = 0; bIdx < state.enemies.length; bIdx++) {
-      var ben = state.enemies[bIdx];
-      var redLethal = isRedLethalAttack(ben);
-      var hitMargin = (redLethal ? 24 : 26) + (redLethal ? 0 : widthBonus);
-      if (pointToSegmentDist(ben.x, ben.y, startX, startY, endX, endY) <= ben.r + hitMargin) {
-        var fromFrontB = (dashDirX * ben.facing < -0.25) && (Math.abs(Math.sin(angle)) < 0.72);
-        var hasFlawB = ben.flawTimer > 0;
-        var shieldBlock = !hasFlawB && ((ben.type === 'umbrella' && ben.shieldIntact && fromFrontB) || (ben.type === 'boss' && ben.shieldIntact));
-        if (redLethal || shieldBlock) {
-          var dToB = Math.hypot(ben.x - startX, ben.y - startY);
-          if (dToB < bestBlockDist) {
-            bestBlockDist = dToB;
-            blockerEn = ben;
-            clashHit = redLethal;
-            var stopD = Math.max(8, dToB - ben.r - (redLethal ? 16 : 14));
-            blockStop = {
-              x: clamp(startX + Math.cos(angle) * stopD, 26, LOGICAL_W - 26),
-              y: clamp(startY + Math.sin(angle) * stopD, 92, LOGICAL_H - 115),
-              bounceVx: -Math.cos(angle) * (redLethal ? 285 : 265),
-              bounceVy: redLethal ? -190 : -175
-            };
-          }
-        }
-      }
-    }
+    // 第一遍：与瞄准线预警共用 findDashBlocker——优先识别「红光出招硬撞」或「无破绽正面铁伞/Boss墨铠格挡」
+    var blocker = findDashBlocker(startX, startY, endX, endY, angle);
+    var blockerEn = blocker ? blocker.enemy : null;
+    var clashHit = blocker ? !!blocker.isRedClash : false;
+    var blockStop = blocker ? {
+      x: blocker.x,
+      y: blocker.y,
+      bounceVx: blocker.bounceVx,
+      bounceVy: blocker.bounceVy
+    } : null;
 
     var effEndX = blockStop ? blockStop.x : endX;
     var effEndY = blockStop ? blockStop.y : endY;
@@ -1796,7 +1875,8 @@
         if (en === blockerEn || isRedLethalAttack(en)) continue;
         if (pointToSegmentDist(en.x, en.y, startX, startY, effEndX, effEndY) <= en.r + 26 + widthBonus) {
           var isFlawed = en.flawTimer > 0;
-          var fromFront = (dashDirX * en.facing < -0.25) && (Math.abs(Math.sin(angle)) < 0.72);
+          var playerInFront = (startX - en.x) * en.facing > -6;
+          var fromFront = playerInFront && (dashDirX * en.facing < -0.25) && (Math.abs(Math.sin(angle)) < 0.72);
           if (!isFlawed && ((en.type === 'umbrella' && en.shieldIntact && fromFront) || (en.type === 'boss' && en.shieldIntact))) {
             continue;
           }
@@ -1811,7 +1891,7 @@
             en.flawTimer = 0;
             iaiTriggered = true;
             state.iaiCleaves += 1;
-            var iaiDmg = 2 + (hasSeal('hong') && wasAirborne ? 1 : 0);
+            var iaiDmg = 2 + (airborneBonus ? 1 : 0);
             if (en.type === 'boss' && en.shieldIntact) {
               crackBossArmor(en, curIdx, angle);
             } else {
@@ -1834,8 +1914,8 @@
             spawnFloatingText(en.x, en.y - 44, '居合 · 破绽斩！', '#b4261a', 1.28);
 
             if (hasSeal('xue') && state.iaiCleaves % 3 === 0) {
-              if (p.hp < p.maxHp) {
-                p.hp += 1;
+              if (state.runDifficulty !== 'shura' && p.hp < p.maxHp) {
+                p.hp = Math.min(p.maxHp, p.hp + 1);
                 spawnFloatingText(p.x, p.y - 54, '血墨归瓣 +1', '#d43828', 1.16);
               } else {
                 state.surgeMax = Math.max(state.surgeMax, 2.5);
@@ -1844,7 +1924,7 @@
               }
             }
           } else {
-            var baseDmg = 1 + (hasSeal('hong') && wasAirborne ? 1 : 0);
+            var baseDmg = 1 + (airborneBonus ? 1 : 0);
             dmgRes = damageEnemy(en, curIdx, baseDmg, angle, false);
             if (en.hp > 0 && en.type === 'umbrella' && !en.shieldIntact) {
               applyFlawMarks(en.x, en.y, 80, 1, en);
@@ -1854,7 +1934,7 @@
           if (dmgRes && dmgRes.pushback) phasePushback = dmgRes.pushback;
           if (en.hp <= 0) {
             killCount++;
-            if (hasSeal('hong') && wasAirborne && state.combo >= 5) {
+            if (airborneBonus && state.combo >= 5) {
               var airPts = Math.round(80 * getRunDiffConfig().scoreMult);
               state.score += airPts;
               if (state.dashBatch) state.dashBatch.points += airPts;
@@ -1921,34 +2001,9 @@
     return false;
   }
 
-  // 预判瞄准线是否会撞上红光突刺或正面铁伞/Boss 墨铠（供渲染端画精准落点与警告）
+  // 预判瞄准线是否会撞上红光突刺或无破绽的正面铁伞/Boss 墨铠（与实战碰撞共享 findDashBlocker 单一真相源）
   function previewDashBlock(startX, startY, endX, endY, angle) {
-    var dashDirX = Math.cos(angle);
-    var bestDist = Infinity;
-    var best = null;
-    for (var i = 0; i < state.enemies.length; i++) {
-      var ben = state.enemies[i];
-      var redLethal = isRedLethalAttack(ben);
-      if (pointToSegmentDist(ben.x, ben.y, startX, startY, endX, endY) <= ben.r + (redLethal ? 24 : 26)) {
-        var fromFront = (dashDirX * ben.facing < -0.25) && (Math.abs(Math.sin(angle)) < 0.72);
-        var shieldBlock = (ben.type === 'umbrella' && ben.shieldIntact && fromFront) || (ben.type === 'boss' && ben.shieldIntact);
-        if (redLethal || shieldBlock) {
-          var d = Math.hypot(ben.x - startX, ben.y - startY);
-          if (d < bestDist) {
-            bestDist = d;
-            var stopD = Math.max(8, d - ben.r - (redLethal ? 16 : 14));
-            best = {
-              x: clamp(startX + Math.cos(angle) * stopD, 26, LOGICAL_W - 26),
-              y: clamp(startY + Math.sin(angle) * stopD, 92, LOGICAL_H - 115),
-              enemy: ben,
-              isRedClash: redLethal,
-              reboundAngle: Math.atan2(-180, -Math.cos(angle) * 265)
-            };
-          }
-        }
-      }
-    }
-    return best;
+    return findDashBlocker(startX, startY, endX, endY, angle);
   }
 
   function tryExecuteParry() {
@@ -1990,11 +2045,11 @@
       var blinkD = (en.type === 'assassin' && en.aiState === 'windup')
         ? Math.hypot(en.blinkTargetX - p.x, en.blinkTargetY - p.y)
         : Infinity;
-      if (d <= 86 || blinkD <= 92) {
-        var isAttacking = en.aiState === 'windup' || en.aiState === 'lunge';
-        if (en.type === 'assassin' && isAttacking) {
+      if (d <= 86 || blinkD <= ASSASSIN_PARRY_DIST) {
+        var isAttacking = en.stunTimer <= 0 && (en.aiState === 'windup' || en.aiState === 'lunge');
+        if (en.type === 'assassin' && en.stunTimer <= 0 && en.aiState === 'windup' && en.telegraphTimer <= ASSASSIN_PARRY_WINDOW) {
           if (counterAttackEnemy(en, curIdx, p)) perfectCounter = true;
-        } else if (d <= 86 && en.type === 'boss' && (en.aiState === 'iaido_dash' || (en.aiState === 'iaido_windup' && en.telegraphTimer < 0.24))) {
+        } else if (d <= 86 && en.type === 'boss' && en.stunTimer <= 0 && (en.aiState === 'iaido_dash' || (en.aiState === 'iaido_windup' && en.telegraphTimer <= 0.24))) {
           if (counterAttackEnemy(en, curIdx, p)) perfectCounter = true;
         } else if (d <= 86 && en.type === 'umbrella' && isAttacking) {
           if (counterAttackEnemy(en, curIdx, p)) perfectCounter = true;
@@ -2039,8 +2094,8 @@
       p.focus = 1.0;
       p.parryCooldown = Math.min(p.parryCooldown, hasSeal('hui') ? 0.105 : 0.14);
       p.invulnTimer = Math.max(p.invulnTimer, 0.30);
-      if (p.hp < p.maxHp && Math.floor(prevDelib / 5) < Math.floor(state.deliberateParries / 5)) {
-        p.hp += 1;
+      if (state.runDifficulty !== 'shura' && p.hp < p.maxHp && Math.floor(prevDelib / 5) < Math.floor(state.deliberateParries / 5)) {
+        p.hp = Math.min(p.maxHp, p.hp + 1);
         spawnFloatingText(p.x, p.y - 46, '花瓣回复 +1', '#d43828', 1.12);
       }
     } else {
@@ -2246,31 +2301,34 @@
           spawnFloatingText(en.x, en.y - 26, '破绽斩！', '#d43828', 1.05);
         }
       } else if (!fromEcho && en.stunTimer <= 0 && en.type === 'umbrella') {
-        // 红伞铁傀受击立刻转身进入「红光反撩」，杜绝无限连划白嫖灌死！
+        // 红伞铁傀受击立刻转身进入「红光反撩」（不再重复除 pace，由 updateEnemies 统一按 paceDt 计时）
         var pu = state.player;
         if (pu) en.facing = pu.x >= en.x ? 1 : -1;
         en.aiState = 'windup';
-        en.telegraphTimer = Math.max(0.19, 0.26 / getRunDiffConfig().pace);
+        en.telegraphMax = 0.34;
+        en.telegraphTimer = 0.34;
         en.vx = 0;
         global.BladeAudio.playClangBlocked();
         spawnParticles(en.x + en.facing * 12, en.y - 4, 12, '#ff3b2f', 75, 220, 2, 4.5, 160);
         spawnFloatingText(en.x, en.y - 28, '红光反撩！', '#d43828', 1.08);
       } else if (!fromEcho && en.stunTimer <= 0 && en.type === 'assassin') {
-        // 影刃刺客受击立刻烟遁反瞬，锁背红圈逼迫玩家轻点弹反一击反杀！
+        // 影刃刺客受击立刻烟遁反瞬，锁背红圈逼迫玩家轻点弹反一击反杀（仅吸附近旁平台且不二次除 pace）
         var pa = state.player;
         spawnParticles(en.x, en.y, 14, '#161a21', 55, 180, 2.5, 5.5, 80);
         if (pa) {
           var backX = clamp(pa.x + (pa.x >= en.x ? 46 : -46), 40, LOGICAL_W - 40);
           var backY = clamp(pa.y, 130, LOGICAL_H - 145);
           var snapA = findSupportPlatform(backX, backY);
-          en.blinkTargetX = snapA ? clamp(backX, snapA.x + 18, snapA.x + snapA.w - 18) : backX;
-          en.blinkTargetY = snapA ? snapA.y - 18 : backY;
+          var nearSnapA = snapA && Math.abs((snapA.y - 18) - backY) <= 56;
+          en.blinkTargetX = nearSnapA ? clamp(backX, snapA.x + 18, snapA.x + snapA.w - 18) : backX;
+          en.blinkTargetY = nearSnapA ? snapA.y - 18 : backY;
           var pMinA = en.homePlat ? en.homePlat.x + 16 : 36;
           var pMaxA = en.homePlat ? en.homePlat.x + en.homePlat.w - 16 : LOGICAL_W - 36;
           en.x = clamp(en.x + (pa.x >= en.x ? -34 : 34), pMinA, pMaxA);
         }
         en.aiState = 'windup';
-        en.telegraphTimer = Math.max(0.22, 0.30 / getRunDiffConfig().pace);
+        en.telegraphMax = 0.44;
+        en.telegraphTimer = 0.44;
         spawnFloatingText(en.x, en.y - 28, '影步反袭！', '#d43828', 1.10);
       } else {
         spawnFloatingText(en.x, en.y - 26, en.type === 'boss' ? '破绽斩！' : '破伞！', '#d43828', 1.05);
@@ -2360,7 +2418,7 @@
     if (!p) return;
     state.combo100Triggered = true;
     state.combo100BannerTimer = 1.75;
-    state.score += Math.round(2000 * getDiffConfig().scoreMult);
+    state.score += Math.round(2000 * getRunDiffConfig().scoreMult);
     p.focus = 1.0;
     triggerHitstop(0.22);
     addTrauma(0.65);
@@ -2427,21 +2485,20 @@
     resetInput();
     global.BladeAudio.setSlowMo(false);
     if (ui.sealDraftSub) {
-      ui.sealDraftSub.textContent = subtitleText || '择一墨印传续剑道（点选或按 1 / 2 / 3）';
+      ui.sealDraftSub.textContent = subtitleText || '择一入鞘 · 点选或按 1 / 2 / 3';
     }
     var html = '';
     for (var c = 0; c < choices.length; c++) {
       var sc = choices[c];
-      html += '<button type="button" class="seal-choice-btn" data-seal-idx="' + c + '" data-seal-id="' + sc.id + '">' +
-        '<span class="seal-choice-stamp" aria-hidden="true">' + sc.char + '</span>' +
-        '<span class="seal-choice-body">' +
-        '<span class="seal-choice-head">' +
-        '<span class="seal-choice-name">' + sc.name + '</span>' +
+      html += '<button type="button" class="seal-choice-btn" style="--slip-i:' + c + '" data-seal-idx="' + c + '" data-seal-id="' + sc.id + '" title="' + sc.name + ' · ' + sc.desc + '" aria-label="' + sc.name + '（' + sc.school + '）：' + sc.desc + '">' +
+        '<span class="seal-choice-top">' +
         '<span class="seal-choice-school">' + sc.school + '</span>' +
-        '</span>' +
-        '<span class="seal-choice-desc">' + sc.desc + '</span>' +
-        '</span>' +
         '<span class="seal-choice-key" aria-hidden="true">' + (c + 1) + '</span>' +
+        '</span>' +
+        '<span class="seal-choice-stamp" aria-hidden="true">' + sc.char + '</span>' +
+        '<span class="seal-choice-name">' + sc.name + '</span>' +
+        '<span class="seal-choice-rule" aria-hidden="true"></span>' +
+        '<span class="seal-choice-desc">' + (sc.brief || sc.desc) + '</span>' +
         '</button>';
     }
     ui.sealDraftList.innerHTML = html;
@@ -2463,20 +2520,21 @@
     triggerHaptic([8, 16, 10]);
     state.mode = 'playing';
     syncActiveSealsUI();
-    if (state.player) {
-      spawnParticles(state.player.x, state.player.y, 20, '#d43828', 65, 220, 2.5, 5.5, 90);
-      spawnFloatingText(state.player.x, state.player.y - 52, '得印 · ' + picked.name, '#b4261a', 1.24);
-    }
     lastTime = performance.now();
     accum = 0;
     if (typeof draft.onComplete === 'function') {
       draft.onComplete();
     }
+    // 须在 onComplete（loadChapter / applyEndlessWavePlan）之后落字，避免 clearTransientState 误清「得印」飘字！
+    if (state.player) {
+      spawnParticles(state.player.x, state.player.y, 20, '#d43828', 65, 220, 2.5, 5.5, 90);
+      spawnFloatingText(state.player.x, state.player.y - 62, '得印 · ' + picked.name, '#b4261a', 1.24);
+    }
     return true;
   }
 
   function checkWaveProgression() {
-    if (state.enemies.length > 0 || state.pendingSpawns.length > 0 || state.waveReinforceQueue.length > 0 || state.pendingChapterSwap || state.mode !== 'playing') return;
+    if (state.enemies.length > 0 || state.pendingSpawns.length > 0 || state.waveReinforceQueue.length > 0 || state.pendingChapterSwap || state.pendingSealDraft || state.mode !== 'playing') return;
 
     if (state.runType === 'endless') {
       var cleared = state.endlessWave++;
@@ -2485,9 +2543,24 @@
       var endlessDraftWaves = [1, 3, 5, 8];
       if (state.activeSeals.length < 4 && endlessDraftWaves.indexOf(cleared) !== -1) {
         var nextEndlessW = state.endlessWave;
-        openSealDraft('第 ' + cleared + ' 波破阵 · 择一墨印传续剑道（点选或按 1 / 2 / 3）', function () {
-          applyEndlessWavePlan(nextEndlessW, cleared);
-        });
+        state.projectiles.length = state.skyBlades.length = 0;
+        // 留 0.95s 收刀余韵：待末刀刀光、残墨落叶与归鞘声落定后再浮现极简三签
+        state.pendingSealDraft = {
+          timer: 0.95,
+          maxTimer: 0.95,
+          sheathCued: false,
+          subtitle: '第 ' + cleared + ' 波破阵 · 择一入鞘',
+          onComplete: function () {
+            applyEndlessWavePlan(nextEndlessW, cleared);
+          }
+        };
+        spawnFloatingText(
+          state.player ? state.player.x : 225,
+          (state.player ? state.player.y : 420) - 42,
+          '第 ' + cleared + ' 波 · 破阵',
+          '#b4261a', 1.12
+        );
+        syncHud();
         return;
       }
       applyEndlessWavePlan(state.endlessWave, cleared);
@@ -2520,12 +2593,24 @@
       var nextChIdx = state.chapterIndex + 1;
       var carryVal = (!state.chapterDamaged && state.combo > 0) ? state.combo : 0;
       state.finishRank = chRank;
-      // 折间三选一墨印心法：第 1~4 折破阵后均择一墨印构筑剑派，选完无缝斜劈换景！
+      // 折间三选一墨印心法：先留 0.95s 收刀余韵再轻雾浮签，选完无缝斜劈换景并携「得印」飘字入新折！
       if (state.activeSeals.length < 4 && state.chapterIndex <= 3) {
-        openSealDraft(ch.shortName + '破阵（印·' + chRank + '）· 择一墨印入剑道（点选或按 1 / 2 / 3）', function () {
-          captureSceneSnapshot();
-          loadChapter(nextChIdx, 'next', { carryCombo: carryVal, seamlessCut: true, savedPtr: null });
-        });
+        state.pendingSealDraft = {
+          timer: 0.95,
+          maxTimer: 0.95,
+          sheathCued: false,
+          subtitle: ch.shortName + '破阵 · 印' + chRank + ' · 择一入鞘',
+          onComplete: function () {
+            captureSceneSnapshot();
+            loadChapter(nextChIdx, 'next', { carryCombo: carryVal, seamlessCut: true, savedPtr: null });
+          }
+        };
+        spawnFloatingText(
+          state.player ? state.player.x : 225,
+          (state.player ? state.player.y : 420) - 42,
+          (state.chapterDamaged ? '破阵 · 印' : '无伤破阵 · 印') + chRank,
+          '#b4261a', 1.15
+        );
         syncHud();
         return;
       }
@@ -2832,6 +2917,26 @@
       }
     }
 
+    // 收刀余韵计时（0.95s 帧驱，暂停/切后台自动冻结、重战/退回卷首自动清空，绝无悬空定时器或卡死）
+    if (state.pendingSealDraft) {
+      state.pendingSealDraft.timer -= dt;
+      if (!state.pendingSealDraft.sheathCued && state.pendingSealDraft.timer <= 0.42 && (!state.player || !state.player.dashAnim)) {
+        state.pendingSealDraft.sheathCued = true;
+        if (global.BladeAudio && typeof global.BladeAudio.playSheathDraw === 'function') {
+          global.BladeAudio.playSheathDraw();
+        }
+        if (state.player) {
+          spawnParticles(state.player.x, state.player.y - 6, 8, '#d43828', 22, 72, 1.8, 3.8, 35);
+        }
+      }
+      if (state.pendingSealDraft.timer <= 0 && (!state.player || !state.player.dashAnim)) {
+        var pendDraft = state.pendingSealDraft;
+        state.pendingSealDraft = null;
+        openSealDraft(pendDraft.subtitle, pendDraft.onComplete);
+        return;
+      }
+    }
+
     // 零打断跨关切换：等最后一刀 48ms 收势完（约 0.16s），保留当前手指按住/拖动并瞬间斜劈换景！
     if (state.pendingChapterSwap) {
       state.pendingChapterSwap.timer -= dt;
@@ -2960,7 +3065,7 @@
     checkWaveProgression();
     if (state.mode !== 'playing') return;
 
-    if (state.comboTimer > 0 && !state.pendingChapterSwap && (state.enemies.length > 0 || !state.pendingSpawns.length)) {
+    if (state.comboTimer > 0 && !state.pendingChapterSwap && !state.pendingSealDraft && (state.enemies.length > 0 || !state.pendingSpawns.length)) {
       state.comboTimer -= gdt;
       if (state.comboTimer <= 0) {
         state.combo = 0;
@@ -3339,12 +3444,14 @@
         en.aiTimer -= paceDt;
         if (en.aiState === 'idle' && en.aiTimer <= 0) {
           en.aiState = 'windup';
-          en.telegraphTimer = Math.max(0.28, 0.42 - state.pressure * 0.20);
+          en.telegraphMax = Math.max(0.38, 0.48 - state.pressure * 0.14);
+          en.telegraphTimer = en.telegraphMax;
           var targetX = clamp(p.x + (dx > 0 ? -42 : 42), 40, LOGICAL_W - 40);
           var targetY = clamp(p.y, 130, LOGICAL_H - 145);
           var snapPl = findSupportPlatform(targetX, targetY);
-          en.blinkTargetX = snapPl ? clamp(targetX, snapPl.x + 18, snapPl.x + snapPl.w - 18) : targetX;
-          en.blinkTargetY = snapPl ? snapPl.y - 18 : targetY;
+          var nearSnap = snapPl && Math.abs((snapPl.y - 18) - targetY) <= 56;
+          en.blinkTargetX = nearSnap ? clamp(targetX, snapPl.x + 18, snapPl.x + snapPl.w - 18) : targetX;
+          en.blinkTargetY = nearSnap ? snapPl.y - 18 : targetY;
         } else if (en.aiState === 'windup') {
           en.telegraphTimer -= paceDt;
           if (en.telegraphTimer <= 0) {
@@ -3354,7 +3461,14 @@
             en.grounded = false;
             en.vy = 0;
             spawnParticles(en.x, en.y, 12, '#d43828', 40, 140, 2, 5, 60);
-            if (Math.hypot(p.x - en.x, p.y - en.y) < en.r + p.r + 28) {
+            var blinkHitDist = Math.hypot(p.x - en.x, p.y - en.y);
+            if (p.parryTimer > 0 && blinkHitDist <= ASSASSIN_PARRY_DIST) {
+              var aIdx = state.enemies.indexOf(en);
+              if (aIdx !== -1) counterAttackEnemy(en, aIdx, p);
+              grantParryReward(p, true, 1, true);
+              continue;
+            }
+            if (blinkHitDist < en.r + p.r + 28) {
               hurtPlayer(en.x, en);
             }
             en.aiState = 'idle';
@@ -3617,7 +3731,7 @@
       drawBossDeathActor(isInvert);
       drawPlayer(isInvert);
       drawParticles();
-      drawFloatingTexts();
+      drawFloatingTexts(false);
       // 视觉层级铁律：敌方飞矢与全部致命红光预警永远置顶，高于刀光、墨莲、粒子与得分飘字！
       drawProjectiles();
       drawTopThreatLayer();
@@ -3657,6 +3771,9 @@
 
     if (state.bladeCut) {
       drawBladeSplitTransition();
+    }
+    if (state.mode !== 'title') {
+      drawFloatingTexts(true);
     }
 
     ctx.restore();
@@ -5023,6 +5140,14 @@
       return;
     }
 
+    // 校验锁敌目标实时存活且未切入红光杀招，杜绝残留锁定导致的瞄准线假警
+    if (state.aimLockedTarget && state.aimLockedTarget.ref) {
+      var lref = state.aimLockedTarget.ref;
+      var stillValid = (state.enemies.indexOf(lref) !== -1 && lref.hp > 0 && !isRedLethalAttack(lref)) ||
+        (state.projectiles.indexOf(lref) !== -1 && !lref.deflected);
+      if (!stillValid) state.aimLockedTarget = null;
+    }
+
     var endPt = computeDashEndpoint(p, state.aimAngle, state.aimLockedTarget);
     var blockPrev = previewDashBlock(p.x, p.y, endPt.x, endPt.y, state.aimAngle);
     var drawEndX = blockPrev ? blockPrev.x : endPt.x;
@@ -5125,8 +5250,8 @@
       ctx.beginPath();
       ctx.arc(lt.x, lt.y, 25 + Math.sin(state.realTime * 16) * 2.5, 0, Math.PI * 2);
       ctx.stroke();
-      // 锁敌目标为持伞铁傀时，在其护盾正面勾勒清晰琥珀盾弧，一眼区分正面防劈与绕背破伞侧！
-      if (lt.ref && lt.ref.type === 'umbrella' && lt.ref.shieldIntact) {
+      // 锁敌目标为无破绽的持伞铁傀时，在其护盾正面勾勒清晰琥珀盾弧，一眼区分正面防劈与绕背破伞侧！
+      if (lt.ref && lt.ref.type === 'umbrella' && lt.ref.shieldIntact && !(lt.ref.flawTimer > 0)) {
         var f = lt.ref.facing;
         ctx.strokeStyle = 'rgba(232, 174, 58, 0.90)';
         ctx.lineWidth = 3.4;
@@ -6013,21 +6138,44 @@
         ctx.moveTo(gx, gy - sr); ctx.lineTo(gx, gy + sr);
         ctx.stroke();
       } else if (en.type === 'assassin' && en.aiState === 'windup') {
-        ctx.strokeStyle = 'rgba(255, 245, 224, 0.82)';
-        ctx.lineWidth = 4;
+        var bxRel = en.blinkTargetX - en.x;
+        var byRel = en.blinkTargetY - en.y;
+        var aMax = en.telegraphMax || 0.44;
+        var aFrac = clamp(en.telegraphTimer / aMax, 0, 1);
+        var inParryWin = en.telegraphTimer <= ASSASSIN_PARRY_WINDOW;
+        ctx.strokeStyle = 'rgba(255, 245, 224, 0.85)';
+        ctx.lineWidth = inParryWin ? 4.8 : 3.6;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        ctx.moveTo(0, 0); ctx.lineTo(en.blinkTargetX - en.x, en.blinkTargetY - en.y);
+        ctx.moveTo(0, 0); ctx.lineTo(bxRel, byRel);
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(235, 38, 28, 0.92)';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = inParryWin ? 'rgba(255, 42, 31, 0.98)' : 'rgba(218, 56, 42, 0.78)';
+        ctx.lineWidth = inParryWin ? 2.6 : 1.9;
         ctx.beginPath();
-        ctx.moveTo(0, 0); ctx.lineTo(en.blinkTargetX - en.x, en.blinkTargetY - en.y);
+        ctx.moveTo(0, 0); ctx.lineTo(bxRel, byRel);
         ctx.stroke();
         ctx.setLineDash([]);
+        // 收窄预判外环：随 telegraphTimer 线性收缩至落点圈，进入有效弹反窗即亮起朱金双环与十字芒！
+        var shrinkR = 18 + aFrac * 26;
+        ctx.strokeStyle = inParryWin ? 'rgba(255, 224, 130, 0.95)' : 'rgba(235, 58, 44, 0.65)';
+        ctx.lineWidth = inParryWin ? 2.4 : 1.6;
         ctx.beginPath();
-        ctx.arc(en.blinkTargetX - en.x, en.blinkTargetY - en.y, 19, 0, Math.PI * 2);
+        ctx.arc(bxRel, byRel, shrinkR, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.strokeStyle = inParryWin ? 'rgba(255, 36, 26, 0.98)' : 'rgba(220, 48, 36, 0.86)';
+        ctx.lineWidth = inParryWin ? 2.8 : 2.0;
+        ctx.beginPath();
+        ctx.arc(bxRel, byRel, 18, 0, Math.PI * 2);
+        ctx.stroke();
+        if (inParryWin) {
+          var glR = 7 + Math.sin(state.realTime * 34) * 2;
+          ctx.strokeStyle = '#ffe699';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(bxRel - glR, byRel); ctx.lineTo(bxRel + glR, byRel);
+          ctx.moveTo(bxRel, byRel - glR); ctx.lineTo(bxRel, byRel + glR);
+          ctx.stroke();
+        }
       } else if (en.type === 'boss' && en.aiState === 'volley_windup') {
         ctx.strokeStyle = 'rgba(214, 152, 36, 0.88)';
         ctx.lineWidth = 3.2;
@@ -6071,19 +6219,51 @@
     }
   }
 
-  function drawFloatingTexts() {
+  function drawFloatingTexts(onlySeal) {
     for (var i = 0; i < state.floatingTexts.length; i++) {
       var ft = state.floatingTexts[i];
+      if (!!ft.isSeal !== !!onlySeal) continue;
       var a = clamp(ft.life / ft.maxLife, 0, 1);
       ctx.save();
-      ctx.globalAlpha = Math.min(ft.minor ? 0.72 : 1.0, a * 1.55);
-      ctx.font = (ft.minor ? '700 ' : '900 ') + Math.round(16 * ft.scale) + 'px "STSong", "Songti SC", "PingFang SC", serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = ft.minor ? 2.2 : 3;
-      ctx.strokeStyle = 'rgba(246, 239, 224, 0.88)';
-      ctx.strokeText(ft.text, ft.x, ft.y);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
+      if (ft.isSeal) {
+        var fadeIn = clamp((ft.maxLife - ft.life) / 0.16, 0, 1);
+        var fadeOut = a > 0.35 ? 1 : a / 0.35;
+        ctx.globalAlpha = fadeIn * fadeOut;
+        var padW = ft.half + 10;
+        var pillH = 30;
+        var py = ft.y - 19;
+        var g = ctx.createLinearGradient(ft.x - padW, py, ft.x + padW, py);
+        g.addColorStop(0, 'rgba(248, 241, 226, 0)');
+        g.addColorStop(0.16, 'rgba(248, 241, 226, 0.92)');
+        g.addColorStop(0.84, 'rgba(248, 241, 226, 0.92)');
+        g.addColorStop(1, 'rgba(248, 241, 226, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(ft.x - padW, py, padW * 2, pillH);
+        ctx.strokeStyle = 'rgba(180, 38, 26, 0.58)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(ft.x - padW * 0.72, py + 1);
+        ctx.lineTo(ft.x + padW * 0.72, py + 1);
+        ctx.moveTo(ft.x - padW * 0.72, py + pillH - 1);
+        ctx.lineTo(ft.x + padW * 0.72, py + pillH - 1);
+        ctx.stroke();
+        ctx.font = '900 ' + Math.round(16 * ft.scale) + 'px "STSong", "Songti SC", "PingFang SC", serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = 'rgba(252, 247, 236, 0.96)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      } else {
+        ctx.globalAlpha = Math.min(ft.minor ? 0.72 : 1.0, a * 1.55);
+        ctx.font = (ft.minor ? '700 ' : '900 ') + Math.round(16 * ft.scale) + 'px "STSong", "Songti SC", "PingFang SC", serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = ft.minor ? 2.2 : 3;
+        ctx.strokeStyle = 'rgba(246, 239, 224, 0.88)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
       ctx.restore();
     }
   }
@@ -6602,6 +6782,8 @@
     state.runType = 'story';
     state.chapterIndex = 0;
     state.activeSeals = [];
+    state.player = null;
+    state.runDifficulty = saveData.difficulty || 'normal';
     state.sunriseProgress = 0;
     ui.screenPause.classList.add('hidden');
     ui.screenResult.classList.add('hidden');
@@ -6689,13 +6871,9 @@
       var d = btn.getAttribute('data-diff');
       if (!DIFF_CONFIGS[d] || saveData.difficulty === d) return;
       saveData.difficulty = d;
-      // G01-P1-05: 局中切换难度不实时篡改当前局计分倍率与血上限，重战本折或下局生效！
-      if (state.mode !== 'paused' && state.player) {
+      // 局中切换难度严禁篡改当前局难度与花瓣上限（重战本折与后续折均锁定开局档位，新开一局生效！）
+      if (state.mode === 'title') {
         state.runDifficulty = d;
-        var newMax = getRunDiffConfig().maxHp;
-        state.player.maxHp = newMax;
-        state.player.hp = Math.min(state.player.hp, newMax);
-        syncHud();
       }
       syncSettingsUI();
       if (state.mode === 'paused' && ui.pauseSubtitle) {
