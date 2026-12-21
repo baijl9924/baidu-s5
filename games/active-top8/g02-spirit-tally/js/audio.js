@@ -554,6 +554,37 @@
     }
   }
 
+  function playOathSeal() {
+    unlock();
+    duckBgm(0.30, 0.25, 0.45);
+    /* Deep bronze seal stamp + ominous Em fifth resonance */
+    playTone(146.83, 'triangle', 0, 0.42, 0.30, 73.42);
+    playTone(220.00, 'sine', 0.012, 0.36, 0.20, 218.5);
+    playTone(329.63, 'sawtooth', 0.04, 0.28, 0.14, 329.63 * 1.01, sfxGain, {
+      type: 'lowpass', freq: 2400, endFreq: 520, Q: 2.0
+    });
+    playNoiseBurst(0, 0.075, 1900, 1.4, 0.20, 'bandpass');
+    playMetallicPing(1480, 0.06, 0.12);
+  }
+
+  function playThunderBreak() {
+    unlock();
+    duckBgm(0.18, 0.45, 0.60);
+    /* Crackling thunderclap + sub-bass boom + soaring high pentatonic arcs */
+    playNoiseBurst(0, 0.22, 5400, 0.9, 0.28, 'highpass');
+    playNoiseBurst(0.03, 0.34, 920, 0.8, 0.24, 'bandpass');
+    playTone(118, 'sine', 0, 0.54, 0.38, 36);
+    playTone(196, 'sawtooth', 0.01, 0.32, 0.16, 82, sfxGain, {
+      type: 'lowpass', freq: 1800, endFreq: 260, Q: 1.6
+    });
+    var arcs = [783.99, 987.77, 1318.51, 1567.98, 1975.53];
+    var i;
+    for (i = 0; i < arcs.length; i++) {
+      playTone(arcs[i], 'triangle', 0.04 + i * 0.048, 0.26, 0.145);
+      playTone(arcs[i] * 1.5, 'sine', 0.04 + i * 0.048, 0.14, 0.05);
+    }
+  }
+
   function playStageBreak() {
     unlock();
     duckBgm(0.22, 0.55, 0.58);
@@ -871,6 +902,8 @@
     playDiceLand: playDiceLand,
     playTrigger: playTrigger,
     playSlam: playSlam,
+    playOathSeal: playOathSeal,
+    playThunderBreak: playThunderBreak,
     playStageBreak: playStageBreak,
     playGrandVictory: playGrandVictory,
     playCoin: playCoin,

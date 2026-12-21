@@ -31,12 +31,12 @@
             <span class="crest-mark">算</span>
           </div>
           <h1 class="game-title">灵筹天算</h1>
-          <p class="game-subtitle">四象玉骨落案，十八灵符逆命，智破九霄六重庄局</p>
+          <p class="game-subtitle">四象玉骨落案，廿二灵符逆命，立誓天雷破九霄六重局</p>
 
           <div class="title-pillars">
-            <div class="pillar-chip"><span class="pillar-dot dot-zhu"></span>四象玉牌 · 九大牌型</div>
+            <div class="pillar-chip"><span class="pillar-dot dot-zhu"></span>立誓破局 · 赌命翻倍</div>
             <div class="pillar-chip"><span class="pillar-dot dot-xuan"></span>天机改命骰 · 策略微操</div>
-            <div class="pillar-chip"><span class="pillar-dot dot-bai"></span>十八灵符 · 调序叠倍</div>
+            <div class="pillar-chip"><span class="pillar-dot dot-bai"></span>廿二灵符 · 实时共振</div>
           </div>
 
           <div id="title-best-record" class="best-record hidden"></div>
@@ -121,8 +121,11 @@
           <!-- Score Equation Machine -->
           <div class="score-machine" id="score-machine">
             <div class="score-machine-top">
-              <span class="hand-label" id="hud-hand-name">点选 1–5 枚玉骨牌落筹</span>
-              <span class="hand-level hidden" id="hud-hand-level">Lv.1</span>
+              <div class="score-hand-meta">
+                <span class="hand-label" id="hud-hand-name">点选 1–5 枚玉骨牌落筹</span>
+                <span class="hand-level hidden" id="hud-hand-level">Lv.1</span>
+              </div>
+              <button type="button" class="oath-btn" id="btn-oath" aria-label="立誓破局加注">立誓破局</button>
             </div>
             <div class="equation-row" id="equation-row">
               <div class="eq-box eq-chips" id="eq-chips-box">
@@ -213,7 +216,7 @@
               <span class="act-count" id="hud-fate-aura">灵气 2</span>
             </button>
           </div>
-          <div class="kbd-hint">键盘：1-7选牌 · Space落筹 · R重掷 · D改命 · S排序 · Esc设置</div>
+          <div class="kbd-hint">键盘：1-7选牌 · Space落筹 · R重掷 · D改命 · O立誓 · S排序 · Esc设置</div>
         </div>
       </section>
 

@@ -91,7 +91,7 @@
       'progress-track', 'progress-fill', 'progress-threshold', 'hud-score', 'hud-target', 'hud-sealed-banner',
       'talisman-strip', 'talisman-inspector', 'insp-name', 'insp-lore', 'insp-desc',
       'btn-tal-left', 'btn-tal-right', 'btn-tal-sell', 'btn-tal-close',
-      'score-machine', 'hud-hand-name', 'hud-hand-level', 'equation-row',
+      'score-machine', 'hud-hand-name', 'hud-hand-level', 'btn-oath', 'equation-row',
       'eq-chips-box', 'eq-mult-box', 'eq-total-box',
       'hud-chips', 'hud-mult', 'hud-hand-total', 'hud-total-tag',
       'table-open-zone', 'speedup-pill',
@@ -134,7 +134,13 @@
     playsLeft: 4,
     rerollsLeft: 3,
     stagePlaysMade: 0,
+    stageRerollsUsed: 0,
     stageDiceUsed: 0,
+    oathActive: false,
+    oathClears: 0,
+    thunderBreaks: 0,
+    thunderTriggeredThisStage: false,
+    resonatingSlots: [],
     lastHandQuoted: false,
     aura: 2,
     coins: 4,
@@ -514,20 +520,22 @@
     }
     setDealerQuote(state.stageConfig.broken, 'broken');
 
-    /* Ensure bronze bell resonates cleanly >=150ms after playSlam */
-    var sinceSlam = Date.now() - lastSlamTimeMs;
-    var audioDelay = Math.max(0, 150 - sinceSlam);
-    if (stageBreakAudioTimer) {
-      global.clearTimeout(stageBreakAudioTimer);
-      stageBreakAudioTimer = null;
-    }
-    if (audioDelay <= 10) {
-      Audio.playStageBreak();
-    } else {
-      stageBreakAudioTimer = global.setTimeout(function () {
+    /* Ensure bronze bell resonates cleanly >=150ms after playSlam (skip duplicate bell if thunder fanfare already fired) */
+    if (!state.thunderTriggeredThisStage) {
+      var sinceSlam = Date.now() - lastSlamTimeMs;
+      var audioDelay = Math.max(0, 150 - sinceSlam);
+      if (stageBreakAudioTimer) {
+        global.clearTimeout(stageBreakAudioTimer);
         stageBreakAudioTimer = null;
+      }
+      if (audioDelay <= 10) {
         Audio.playStageBreak();
-      }, audioDelay);
+      } else {
+        stageBreakAudioTimer = global.setTimeout(function () {
+          stageBreakAudioTimer = null;
+          Audio.playStageBreak();
+        }, audioDelay);
+      }
     }
 
     triggerHitstop(0.085);
@@ -730,6 +738,8 @@
     state.inspectedTalIdx = -1;
     state.bestHandScore = 0;
     state.totalRunScore = 0;
+    state.oathClears = 0;
+    state.thunderBreaks = 0;
     state.masterDeck = Data.createStarterDeck();
     state.shopRefreshCount = 0;
     state.shopTotalRefreshes = 0;
@@ -775,7 +785,11 @@
     state.playsLeft = state.stageConfig.plays;
     state.rerollsLeft = state.stageConfig.rerolls;
     state.stagePlaysMade = 0;
+    state.stageRerollsUsed = 0;
     state.stageDiceUsed = 0;
+    state.oathActive = false;
+    state.thunderTriggeredThisStage = false;
+    state.resonatingSlots = [];
     state.lastHandQuoted = false;
     state.sealedSuit = null;
     state.selectedUids = {};
@@ -810,6 +824,9 @@
     dom['score-machine'].classList.remove('blazing');
     if (dom['btn-play']) {
       dom['btn-play'].classList.remove('is-rule-warn');
+    }
+    if (dom['dealer-card']) {
+      dom['dealer-card'].classList.remove('oath-active');
     }
     setDealerQuote(state.stageConfig.taunt, '');
     if (dom['hud-dealer-rule']) {
@@ -1109,6 +1126,73 @@
     updatePlayHUD();
   }
 
+  function buildStateSnap() {
+    return {
+      sealedSuit: state.sealedSuit,
+      rerollsLeft: state.rerollsLeft,
+      stageRerollsUsed: state.stageRerollsUsed,
+      playsLeft: state.playsLeft,
+      coins: state.coins,
+      deckJadeCount: Data.countDeckJades(state.masterDeck),
+      snowballMult: state.snowballMult,
+      stageDiceUsed: state.stageDiceUsed,
+      oathActive: state.oathActive
+    };
+  }
+
+  function applyTalismanResonanceClasses() {
+    var strip = dom['talisman-strip'];
+    if (!strip) return;
+    var i, slot;
+    for (i = 0; i < strip.children.length; i++) {
+      slot = strip.children[i];
+      if (state.resonatingSlots && state.resonatingSlots[i]) {
+        slot.classList.add('resonating');
+      } else {
+        slot.classList.remove('resonating');
+      }
+    }
+  }
+
+  function activateStageOath() {
+    if (state.phase !== 'playing') {
+      return;
+    }
+    if (state.oathActive) {
+      Audio.playButton();
+      showToast('血誓已立：本重门槛+35%且少1手，通关基础赏金×2！', 2000);
+      return;
+    }
+    if (state.stagePlaysMade > 0) {
+      Audio.playError();
+      showToast('仅限每重首手落筹前可立誓破局', 1500);
+      return;
+    }
+    state.oathActive = true;
+    state.stageConfig.target = Math.round((state.stageConfig.target * 1.35) / 10) * 10;
+    state.playsLeft = Math.max(1, state.playsLeft - 1);
+    state.rerollsLeft += 1;
+    state.aura += 1;
+
+    Audio.playOathSeal();
+    triggerHitstop(0.05);
+    addTrauma(0.45);
+    triggerFlash('#ff5266', 0.22);
+    if (dom['dealer-card']) {
+      dom['dealer-card'].classList.add('oath-active');
+    }
+    setDealerQuote('竟敢立血誓加注？好胆色，且看你如何破槛！', 'shock');
+    var tgtPt = getElementCenterInStage(dom['hud-target'], stageW * 0.72, 110);
+    var auraPt = getElementCenterInStage(dom['hud-aura'], stageW * 0.85, 86);
+    spawnBurst(tgtPt.x, tgtPt.y, '#ff5266', 18, 175);
+    spawnBurst(auraPt.x, auraPt.y, '#c084fc', 14, 150);
+    spawnFloatText(stageW * 0.5, getTableRect().y + 34, '立誓破局！赏金×2 · +1掷 +1灵', '#ffd970', 17, { vy: -18 });
+    showToast('血誓已立！门槛+35%少1手，立赠+1掷+1灵，赏×2', 2400);
+    updatePlayHUD();
+    renderTalismanStrip('play');
+    updateHandPreview();
+  }
+
   function updateHandPreview() {
     var sel = getSelectedTiles();
     var evalRes = Data.evaluateHand(sel, state.handLevels, state.talismans, state.stageConfig);
@@ -1119,6 +1203,8 @@
 
     if (!evalRes) {
       state.scoringUidMap = {};
+      state.resonatingSlots = [];
+      applyTalismanResonanceClasses();
       dom['hud-hand-name'].textContent = '点选 1–5 枚玉骨牌落筹';
       dom['hud-hand-level'].classList.add('hidden');
       if (dom['btn-play']) {
@@ -1128,7 +1214,19 @@
       return;
     }
 
+    var held = [];
+    var hi;
+    for (hi = 0; hi < state.hand.length; hi++) {
+      if (!state.selectedUids[state.hand[hi].uid]) {
+        held.push(state.hand[hi]);
+      }
+    }
+    var preview = Data.previewHandResonance(sel, state.handLevels, state.talismans, state.stageConfig, buildStateSnap(), held);
+    state.resonatingSlots = preview.slotFlags || [];
+    applyTalismanResonanceClasses();
+
     state.scoringUidMap = evalRes.scoringUidMap;
+    var baseTotal = Math.round(evalRes.baseChips * evalRes.baseMult);
     if (!evalRes.ruleValid) {
       dom['hud-hand-name'].textContent = evalRes.ruleWarning;
       dom['hud-hand-name'].classList.add('warning');
@@ -1136,8 +1234,9 @@
         dom['btn-play'].classList.add('is-rule-warn');
       }
     } else {
-      var lockSuffix = state.stageConfig.ruleId === 'lock_reroll' ? ' · 机枢×1.2' : '';
-      dom['hud-hand-name'].textContent = evalRes.name + lockSuffix;
+      var lockSuffix = state.stageConfig.ruleId === 'lock_reroll' ? '·×1.2' : '';
+      var resSuffix = preview.resonanceCount > 0 ? (' · 共振' + preview.resonanceCount) : '';
+      dom['hud-hand-name'].textContent = evalRes.name + lockSuffix + resSuffix;
       if (dom['btn-play']) {
         dom['btn-play'].classList.remove('is-rule-warn');
       }
@@ -1145,7 +1244,11 @@
     dom['hud-hand-level'].textContent = 'Lv.' + evalRes.level;
     dom['hud-hand-level'].classList.remove('hidden');
 
-    snapEquationDisplay(evalRes.baseChips, evalRes.baseMult, Math.round(evalRes.baseChips * evalRes.baseMult));
+    var shownEst = (evalRes.ruleValid && preview.total > 0) ? preview.total : baseTotal;
+    if (dom['hud-total-tag']) {
+      dom['hud-total-tag'].textContent = (evalRes.ruleValid && shownEst > baseTotal) ? '预估' : '基础';
+    }
+    snapEquationDisplay(evalRes.baseChips, evalRes.baseMult, shownEst);
   }
 
   /* ==================== REROLL ==================== */
@@ -1169,6 +1272,7 @@
     }
 
     state.rerollsLeft -= 1;
+    state.stageRerollsUsed += 1;
     Audio.playDiscard();
     var ghostDur = settings.fastMode ? 0.095 : 0.14;
     var kept = [];
@@ -1241,7 +1345,7 @@
     var jadeName = target.jade ? (' · ' + Data.JADES[target.jade].name) : '';
     dom['fate-target-info'].textContent = sDef.name + ' ' + target.rank + '点' + jadeName;
 
-    var domSuit = Data.getDominantSuit(state.hand, target.uid, target.suit);
+    var domSuit = Data.getDominantSuit(state.hand, target.uid, target.suit, state.sealedSuit);
     if (domSuit) {
       dom['btn-fate-suit'].disabled = false;
       dom['fate-suit-label'].textContent = '转为「' + Data.SUITS[domSuit].name + '」';
@@ -1286,7 +1390,7 @@
 
     var targetSuit = null;
     if (mode === 'suit') {
-      targetSuit = Data.getDominantSuit(state.hand, target.uid, target.suit);
+      targetSuit = Data.getDominantSuit(state.hand, target.uid, target.suit, state.sealedSuit);
       if (!targetSuit) {
         Audio.playError();
         showToast('已与手牌同宗，无需转换', 1400);
@@ -1339,7 +1443,7 @@
       label = '天机降点 → ' + tile.rank;
       color = '#fae094';
     } else if (anim.mode === 'suit') {
-      var domSuit = anim.targetSuit || Data.getDominantSuit(state.hand, tile.uid, tile.suit);
+      var domSuit = anim.targetSuit || Data.getDominantSuit(state.hand, tile.uid, tile.suit, state.sealedSuit);
       if (domSuit) {
         tile.suit = domSuit;
         label = '四象归宗 → ' + Data.SUITS[domSuit].name;
@@ -1446,6 +1550,9 @@
     var firstZhuqueCut = false;
     var firstScoredSeen = false;
     var scoredSuitMap = {};
+    var isFlushHand = (evalRes.isFlush || evalRes.typeId === 'flush' || evalRes.typeId === 'straight_flush');
+    var isStraightHand = (evalRes.typeId === 'straight' || evalRes.typeId === 'straight_flush');
+    var highRankCount = 0;
     var i, j, tIdx, tile, triggers, effId;
 
     /* Helper: sync equation UI update & bumpBox to Energy Arc arrival */
@@ -1530,6 +1637,9 @@
       }
 
       scoredSuitMap[tile.suit] = true;
+      if (tile.rank >= 6) {
+        highRankCount++;
+      }
 
       triggers = 1;
       var hasGlass = (tile.jade === 'glass');
@@ -1540,7 +1650,11 @@
       if (!firstScoredSeen) {
         firstScoredSeen = true;
         for (tIdx = 0; tIdx < state.talismans.length; tIdx++) {
-          if (Data.resolveTalismanEffectId(state.talismans, tIdx) === 'shuangsheng') {
+          effId = Data.resolveTalismanEffectId(state.talismans, tIdx);
+          if (effId === 'shuangsheng') {
+            triggers += 1;
+            twinSources.push(tIdx);
+          } else if (effId === 'ranyuyin' && isFlushHand) {
             triggers += 1;
             twinSources.push(tIdx);
           }
@@ -1748,6 +1862,20 @@
         queueHandTalisman(tIdx, 45, 0, 0, '浑天 +45筹', '#e5b75a');
       } else if (effId === 'tiansuan' && scoredSuitCount >= 3) {
         queueHandTalisman(tIdx, 0, 0, 2.5, '天算 ×2.5!', '#d09eff');
+      } else if (effId === 'xuleifu' && state.stageRerollsUsed > 0) {
+        var xMul = Math.round((1 + state.stageRerollsUsed * 0.35) * 100) / 100;
+        queueHandTalisman(tIdx, 0, 0, xMul, '蓄雷 ×' + xMul + '!', '#ffd866');
+      } else if (effId === 'ranyuyin' && isFlushHand) {
+        queueHandTalisman(tIdx, 40, 0, 0, '染玉 +40筹', '#5de8ff');
+      } else if (effId === 'wuxinglian' && isStraightHand && highRankCount > 0) {
+        var wMul = Math.round(Math.pow(1.25, highRankCount) * 100) / 100;
+        queueHandTalisman(tIdx, 0, 0, wMul, '连环 ×' + wMul + '!', '#4be39c');
+      } else if (effId === 'dujieyin') {
+        if (state.oathActive) {
+          queueHandTalisman(tIdx, 0, 0, 2, '誓劫 ×2.0!', '#ff6e6e');
+        } else {
+          queueHandTalisman(tIdx, 0, 10, 0, '誓印 +10倍', '#ff9b8a');
+        }
       }
     }
 
@@ -1833,8 +1961,27 @@
 
         var isHuge = (handTotal >= state.stageConfig.target * 0.6);
         var willClear = (state.stageScore >= state.stageConfig.target);
+        var isThunderOverkill = (!state.thunderTriggeredThisStage && state.stageScore >= state.stageConfig.target * 1.5);
         lastSlamTimeMs = Date.now();
-        Audio.playSlam(isHuge);
+        if (isThunderOverkill) {
+          state.thunderTriggeredThisStage = true;
+          state.thunderBreaks += 1;
+          var isSupremeThunder = (state.stageScore >= state.stageConfig.target * 2.2);
+          var thunderCoins = isSupremeThunder ? 4 : 2;
+          state.coins += thunderCoins;
+          Audio.playThunderBreak();
+          triggerHitstop(0.09);
+          addTrauma(0.92);
+          triggerFlash(isSupremeThunder ? '#d9a7ff' : '#ffe47a', 0.34);
+          var tRect = getTableRect();
+          spawnLightningBolt(stageW * 0.25, 0, stageW * 0.45, tRect.y + 42, '#ffe680');
+          spawnLightningBolt(stageW * 0.78, 0, stageW * 0.56, tRect.y + 52, isSupremeThunder ? '#d09eff' : '#fff0a8');
+          spawnEnergyArc(stageW * 0.5, tRect.y + 40, dom['hud-coins'], '#ffe08a');
+          spawnEnergyArc(stageW * 0.56, tRect.y + 52, dom['hud-coins'], '#ffd866');
+          spawnFloatText(stageW * 0.5, tRect.y + 24, (isSupremeThunder ? '⚡ 九霄神雷！+' : '⚡ 天雷破槛！+') + thunderCoins + '钱', '#fff099', 20, { vy: -14, noPushUp: true });
+        } else {
+          Audio.playSlam(isHuge);
+        }
 
         var rect = getTableRect();
         var playedSz = computeTileSize(rect.w, rect.h, 6);
@@ -2007,6 +2154,10 @@
 
     /* Compute bounty */
     var baseReward = state.stageConfig.reward;
+    var oathBonus = state.oathActive ? baseReward : 0;
+    if (state.oathActive) {
+      state.oathClears += 1;
+    }
     var leftHandBonus = state.playsLeft * 2;
     var overBonus = 0;
     if (state.stageScore >= state.stageConfig.target * 2.5) {
@@ -2021,10 +2172,11 @@
         treasureBonus += 2;
       }
     }
-    var totalCoins = baseReward + leftHandBonus + overBonus + treasureBonus;
+    var totalCoins = baseReward + oathBonus + leftHandBonus + overBonus + treasureBonus;
     state.coins += totalCoins;
 
     var parts = ['过关+' + baseReward];
+    if (oathBonus > 0) parts.push('立誓×2(+' + oathBonus + ')');
     if (leftHandBonus > 0) parts.push('余手+' + leftHandBonus);
     if (overBonus > 0) parts.push('破槛+' + overBonus);
     if (treasureBonus > 0) parts.push('聚宝+' + treasureBonus);
@@ -2111,6 +2263,7 @@
       dom['result-title'].textContent = archetype;
       dom['result-desc'].innerHTML =
         '九霄金算盘应声崩裂，玄帘后盲玉匠执礼长揖——自今日起，翡翠长案为你而留。' +
+        ((state.oathClears > 0 || state.thunderBreaks > 0) ? ('<span class="result-tip">本局战绩：立誓破局 ' + state.oathClears + ' 局 · 天雷破槛 ' + state.thunderBreaks + ' 次</span>') : '') +
         '<span class="result-quote">' + cfg.dealer + '：「' + cfg.broken + '」</span>' +
         '<span class="result-tip">可携当前灵符阵势踏入「无尽天算模式」，挑战更高倍率极限。</span>';
       dom['btn-endless'].classList.remove('hidden');
@@ -2446,6 +2599,19 @@
     }
     if (effId === 'tiansuan') return { text: '×2.5', cls: '', slotCls: '' };
     if (effId === 'qingyisezun') return { text: '×2.2', cls: '', slotCls: '' };
+    if (effId === 'xuleifu') {
+      var xCur = Math.round((1 + state.stageRerollsUsed * 0.35) * 100) / 100;
+      return { text: '×' + xCur, cls: state.stageRerollsUsed > 0 ? ' live-hot' : '', slotCls: '' };
+    }
+    if (effId === 'ranyuyin') return { text: '同花重触', cls: '', slotCls: '' };
+    if (effId === 'wuxinglian') return { text: '≥6阶×', cls: '', slotCls: '' };
+    if (effId === 'dujieyin') {
+      return {
+        text: state.oathActive ? '立誓×2!' : '+10倍',
+        cls: state.oathActive ? ' live-hot' : '',
+        slotCls: state.oathActive ? ' pofu-ready' : ''
+      };
+    }
     return { text: Data.TALISMAN_MAP[ownId].tag, cls: '', slotCls: '' };
   }
 
@@ -2488,6 +2654,9 @@
         slot.textContent = '灵符位';
       }
       strip.appendChild(slot);
+    }
+    if (context === 'play') {
+      applyTalismanResonanceClasses();
     }
 
     /* Update inspector */
@@ -2608,6 +2777,23 @@
     }
     dom['btn-clear'].disabled = !interactive || selCount === 0;
     dom['btn-sort'].disabled = !interactive;
+
+    if (dom['btn-oath']) {
+      if (state.oathActive) {
+        dom['btn-oath'].classList.remove('hidden');
+        dom['btn-oath'].classList.add('active');
+        dom['btn-oath'].textContent = '血誓·赏×2';
+        dom['btn-oath'].disabled = false;
+      } else if (state.stagePlaysMade === 0) {
+        dom['btn-oath'].classList.remove('hidden');
+        dom['btn-oath'].classList.remove('active');
+        dom['btn-oath'].textContent = '立誓破局';
+        dom['btn-oath'].disabled = !interactive;
+      } else {
+        dom['btn-oath'].classList.add('hidden');
+        dom['btn-oath'].classList.remove('active');
+      }
+    }
   }
 
   /* ==================== MODALS & SETTINGS ==================== */
@@ -2862,6 +3048,35 @@
         gravity: 520
       });
     }
+  }
+
+  function spawnLightningBolt(x1, y1, x2, y2, color) {
+    if (particles.length >= 240) {
+      return;
+    }
+    var pts = [{ x: x1, y: y1 }];
+    var segs = 7;
+    var i, t, jx, jy;
+    for (i = 1; i < segs; i++) {
+      t = i / segs;
+      jx = (Math.random() - 0.5) * 34;
+      jy = (Math.random() - 0.5) * 14;
+      pts.push({ x: lerp(x1, x2, t) + jx, y: lerp(y1, y2, t) + jy });
+    }
+    pts.push({ x: x2, y: y2 });
+    particles.push({
+      kind: 'lightning',
+      pts: pts,
+      x: x2,
+      y: y2,
+      vx: 0,
+      vy: 0,
+      size: 3.4,
+      color: color || '#ffe680',
+      life: 0,
+      maxLife: 0.34,
+      gravity: 0
+    });
   }
 
   function spawnEnergyArc(startX, startY, targetEl, color, onArrive) {
@@ -3644,6 +3859,23 @@
         c.beginPath();
         c.arc(p.x, p.y, p.size * 0.68, 0, Math.PI * 2);
         c.fill();
+      } else if (p.kind === 'lightning' && p.pts && p.pts.length > 1) {
+        var boltA = clamp(a * 1.4, 0, 1);
+        c.lineJoin = 'miter';
+        c.lineCap = 'round';
+        c.globalAlpha = settings.reduceFlash ? boltA * 0.55 : boltA * 0.85;
+        c.strokeStyle = p.color;
+        c.lineWidth = p.size * 2.4;
+        c.beginPath();
+        c.moveTo(p.pts[0].x, p.pts[0].y);
+        for (var bi = 1; bi < p.pts.length; bi++) {
+          c.lineTo(p.pts[bi].x, p.pts[bi].y);
+        }
+        c.stroke();
+        c.globalAlpha = boltA;
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = Math.max(1.4, p.size * 0.72);
+        c.stroke();
       } else if (p.kind === 'coin') {
         var scaleX = Math.max(0.22, Math.abs(Math.cos(p.spin + p.life * 10)));
         c.translate(p.x, p.y);
@@ -4462,6 +4694,9 @@
     dom['btn-reroll'].addEventListener('click', doReroll);
     dom['btn-play'].addEventListener('click', doPlayHand);
     dom['btn-fate'].addEventListener('click', openFatePopover);
+    if (dom['btn-oath']) {
+      dom['btn-oath'].addEventListener('click', activateStageOath);
+    }
 
     /* Fate Dice Popover */
     dom['btn-fate-cancel'].addEventListener('click', function () {
@@ -4631,6 +4866,8 @@
         doReroll();
       } else if (key === 'd' || key === 'D') {
         openFatePopover();
+      } else if (key === 'o' || key === 'O') {
+        activateStageOath();
       } else if (key === 's' || key === 'S') {
         state.sortMode = (state.sortMode === 'rank') ? 'suit' : 'rank';
         sortHand(false);
