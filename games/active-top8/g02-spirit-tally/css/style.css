@@ -224,8 +224,10 @@ button:focus-visible {
 
 .mini-btn {
   pointer-events: auto;
-  height: 26px;
-  padding: 0 9px;
+  min-width: 34px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
   border-radius: 7px;
   background: rgba(14, 48, 36, 0.92);
   border: 1px solid rgba(229, 183, 90, 0.44);
@@ -237,7 +239,15 @@ button:focus-visible {
   justify-content: center;
   gap: 3px;
   white-space: nowrap;
-  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mini-btn.mini-recommend {
+  background: linear-gradient(180deg, rgba(36, 108, 76, 0.96), rgba(16, 58, 42, 0.98));
+  border-color: rgba(250, 224, 148, 0.78);
+  color: var(--gold-bright);
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), 0 0 8px rgba(250, 224, 148, 0.16);
 }
 
 .svg-chev {
@@ -969,6 +979,8 @@ button:focus-visible {
 
 /* Score Equation Machine */
 .score-machine {
+  position: relative;
+  z-index: 16;
   margin-left: var(--side-pad-left);
   margin-right: var(--side-pad-right);
   padding: 6px 10px;
@@ -1009,7 +1021,9 @@ button:focus-visible {
 .oath-btn {
   pointer-events: auto;
   flex-shrink: 0;
+  min-width: 68px;
   min-height: 32px;
+  height: 32px;
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid rgba(255, 114, 98, 0.78);
@@ -1023,11 +1037,28 @@ button:focus-visible {
   cursor: pointer;
   white-space: nowrap;
   touch-action: manipulation;
-  transition: transform 0.12s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition: transform 0.12s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
 .oath-btn:active {
   transform: scale(0.95);
+}
+
+@keyframes oathArmedPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+.oath-btn.armed {
+  border-color: #ffe08a;
+  background: linear-gradient(180deg, #df3229 0%, #9b1616 100%);
+  color: #fff9db;
+  box-shadow: 0 0 18px rgba(255, 72, 72, 0.9), 0 0 0 2px rgba(255, 224, 130, 0.7);
+  animation: oathArmedPulse 0.85s ease-in-out infinite;
 }
 
 .oath-btn.active {
@@ -1039,6 +1070,43 @@ button:focus-visible {
 
 .oath-btn.hidden {
   display: none;
+}
+
+.oath-confirm-bar {
+  pointer-events: auto;
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 26;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(64, 14, 16, 0.97), rgba(38, 9, 12, 0.98));
+  border: 1.2px solid rgba(255, 112, 98, 0.85);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72), 0 0 14px rgba(239, 71, 71, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  animation: modalPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.oath-confirm-text {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: #ffe3b8;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.oath-cancel-btn {
+  flex-shrink: 0;
+  min-width: 44px;
+  height: 32px;
+  border-color: rgba(255, 160, 144, 0.55);
+  background: rgba(34, 16, 18, 0.92);
+  color: #ffd6cc;
 }
 
 .hand-label {
@@ -1115,16 +1183,37 @@ button:focus-visible {
   color: #8ee7ff;
 }
 
+.eq-chips.boosted {
+  background: rgba(52, 179, 212, 0.28);
+  border-color: #7ee8ff;
+  color: #cbf7ff;
+  box-shadow: 0 0 11px rgba(93, 232, 255, 0.36);
+}
+
 .eq-mult {
   background: rgba(239, 71, 71, 0.2);
   border: 1px solid rgba(239, 71, 71, 0.62);
   color: #ff9292;
 }
 
+.eq-mult.boosted {
+  background: rgba(239, 71, 71, 0.30);
+  border-color: #ff8c7a;
+  color: #ffd2b8;
+  box-shadow: 0 0 12px rgba(255, 92, 92, 0.44);
+}
+
 .eq-total {
   background: rgba(245, 185, 59, 0.18);
   border: 1px solid rgba(245, 185, 59, 0.58);
   color: var(--gold-bright);
+}
+
+.eq-total.boosted {
+  background: rgba(245, 185, 59, 0.28);
+  border-color: #ffe28a;
+  color: #fff5c8;
+  box-shadow: 0 0 12px rgba(246, 203, 90, 0.4);
 }
 
 .eq-tag {
@@ -1183,6 +1272,94 @@ button:focus-visible {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 12px rgba(250, 224, 148, 0.35);
   pointer-events: none;
   z-index: 12;
+}
+
+/* First-Hand 3-Step Plain-Language Guide */
+.first-hand-guide {
+  pointer-events: auto;
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  z-index: 14;
+  padding: 6px 9px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(11, 40, 30, 0.95), rgba(6, 24, 18, 0.97));
+  border: 1.3px solid rgba(250, 224, 148, 0.78);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58), 0 0 16px rgba(229, 183, 90, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  animation: modalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.guide-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.guide-step-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(245, 185, 59, 0.24);
+  border: 1px solid rgba(250, 224, 148, 0.72);
+  color: var(--gold-bright);
+  font-size: 10px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  margin-top: 1px;
+}
+
+.guide-text {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: #fff6dc;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.guide-next-btn {
+  min-width: 50px;
+  height: 32px;
+  background: linear-gradient(180deg, #c9362e 0%, #981d1a 100%);
+  border-color: var(--gold-bright);
+  color: #fff9e6;
+  font-weight: 800;
+}
+
+.guide-skip-btn {
+  min-width: 44px;
+  height: 32px;
+  color: var(--gold-bright);
+}
+
+@keyframes guideFocusPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.86;
+  }
+}
+
+.guide-focus {
+  border-color: #fff0ad !important;
+  box-shadow: 0 0 0 2px rgba(250, 224, 148, 0.85), 0 0 14px rgba(245, 185, 59, 0.55) !important;
+  animation: guideFocusPulse 1.4s ease-in-out infinite;
 }
 
 /* Fate Dice Popover */
@@ -1325,12 +1502,13 @@ button:focus-visible {
 
 .fate-act-btn {
   flex: 1 1 0;
-  height: 24px;
+  min-height: 32px;
+  height: 32px;
   border-radius: 6px;
   background: linear-gradient(180deg, #9353d3, #662ea3);
   border: 1px solid rgba(235, 208, 255, 0.55);
   color: #fff;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -1353,25 +1531,29 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 7px;
-  padding: 4px 8px;
+  padding: 4px 6px;
   border-radius: 9px;
   background: rgba(6, 23, 17, 0.78);
   border: 1px solid rgba(229, 183, 90, 0.25);
 }
 
 .deck-pill, .select-pill {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--ivory-soft);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .deck-pill-btn {
   pointer-events: auto;
-  min-height: 28px;
-  padding: 3px 9px;
+  min-width: 64px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 7px;
   border-radius: 7px;
   background: rgba(14, 48, 36, 0.9);
   border: 1px solid rgba(229, 183, 90, 0.42);
@@ -1394,7 +1576,13 @@ button:focus-visible {
 .hand-tool-btns {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hand-tool-btns .mini-btn {
+  padding: 0 7px;
+  font-size: 10.5px;
 }
 
 /* Bottom Action Dock */
@@ -2006,13 +2194,14 @@ button:focus-visible {
 }
 
 .switch-btn {
-  min-width: 54px;
-  height: 28px;
+  min-width: 56px;
+  min-height: 34px;
+  height: 34px;
   border-radius: 999px;
   background: rgba(95, 118, 108, 0.35);
   border: 1px solid rgba(152, 171, 159, 0.45);
   color: var(--ivory-soft);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -2387,7 +2576,18 @@ button:focus-visible {
 
   .score-machine-top {
     margin-bottom: 3px;
-    min-height: 15px;
+    min-height: 32px;
+  }
+
+  .first-hand-guide {
+    top: 4px;
+    padding: 5px 7px;
+    gap: 6px;
+  }
+
+  .guide-text {
+    font-size: 10.5px;
+    line-height: 1.32;
   }
 
   .table-open-zone {
@@ -2396,7 +2596,7 @@ button:focus-visible {
 
   .hand-tools {
     margin-bottom: 5px;
-    padding: 3px 7px;
+    padding: 3px 5px;
   }
 
   .act-btn {
@@ -2556,13 +2756,13 @@ button:focus-visible {
 
   .stage-pill {
     max-width: 196px;
-    height: 28px;
+    height: 32px;
     font-size: 11px;
   }
 
   .icon-btn {
-    min-width: 28px;
-    height: 28px;
+    min-width: 32px;
+    height: 32px;
     font-size: 12px;
   }
 
@@ -2632,10 +2832,24 @@ button:focus-visible {
     min-height: 150px;
   }
 
-  /* Slim single-row Fate Popover in landscape, cleared below top-right Baidu capsule */
+  /* First-hand guide & Fate Popover in landscape: cleared of top-right Baidu capsule & lifted tiles */
+  .first-hand-guide {
+    top: 6px;
+    left: 0;
+    right: 120px;
+    padding: 5px 8px;
+    gap: 6px;
+  }
+
+  .guide-text {
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+
   .fate-popover {
-    top: 54px;
-    top: max(54px, calc(var(--safe-top) + 50px));
+    top: 6px;
+    left: 0;
+    right: 120px;
     padding: 5px 8px;
     border-radius: 10px;
   }
@@ -2669,9 +2883,10 @@ button:focus-visible {
   }
 
   .fate-head .mini-btn {
-    height: 20px;
-    padding: 0 7px;
-    font-size: 10px;
+    min-height: 32px;
+    height: 32px;
+    padding: 0 8px;
+    font-size: 10.5px;
   }
 
   .fate-grid {
@@ -2708,13 +2923,14 @@ button:focus-visible {
   }
 
   .fate-act-btn {
-    height: 20px;
+    min-height: 32px;
+    height: 32px;
     font-size: 10px;
   }
 
   .hand-tools {
     margin-bottom: 5px;
-    padding: 3px 8px;
+    padding: 3px 6px;
   }
 
   .action-dock {
@@ -2842,11 +3058,20 @@ button:focus-visible {
   .toast-banner { bottom: calc(var(--bottom-guard) + 12px); left: 50%; font-size: 11px; }
 }
 
+@media (max-height: 520px) and (orientation: landscape) and (pointer: fine) {
+  .first-hand-guide,
+  .fate-popover {
+    right: 0;
+  }
+}
+
 /* ==================== REDUCED MOTION ACCESSIBILITY ==================== */
 body.reduce-motion .err-shake,
 body.reduce-motion .progress-track.broken-pop,
 body.reduce-motion .tal-slot.tal-bounce,
-body.reduce-motion .merch-card.merch-enter {
+body.reduce-motion .merch-card.merch-enter,
+body.reduce-motion .oath-btn.armed,
+body.reduce-motion .guide-focus {
   animation: none !important;
 }
 

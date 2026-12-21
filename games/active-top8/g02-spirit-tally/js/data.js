@@ -1155,8 +1155,13 @@
     var n = hand.length;
     var bestMask = 0;
     var bestScore = -1;
+    var bestBits = 99;
+    var bestWastedJades = 99;
+    var bestWastedRank = 999;
+    var bestPreview = null;
+    var bestEval = null;
     var limit = 1 << n;
-    var mask, sub, held, i, bits, sc;
+    var mask, sub, held, i, bits, preview, evalRes, sc, wastedJades, wastedRank, better;
 
     for (mask = 1; mask < limit; mask++) {
       bits = 0;
@@ -1176,10 +1181,48 @@
       if (bits === 0 || bits > 5) {
         continue;
       }
-      sc = estimateHandScore(sub, handLevels, talismans, stageConfig, stateSnap, held);
+      evalRes = evaluateHand(sub, handLevels, talismans, stageConfig);
+      if (!evalRes || !evalRes.ruleValid) {
+        continue;
+      }
+      preview = previewHandResonance(sub, handLevels, talismans, stageConfig, stateSnap, held);
+      sc = preview ? preview.total : -1;
+      if (sc < 0) {
+        continue;
+      }
+
+      wastedJades = 0;
+      wastedRank = 0;
+      for (i = 0; i < sub.length; i++) {
+        if (!evalRes.scoringUidMap[sub[i].uid]) {
+          if (sub[i].jade) {
+            wastedJades++;
+          }
+          wastedRank += sub[i].rank;
+        }
+      }
+
+      better = false;
       if (sc > bestScore) {
+        better = true;
+      } else if (sc === bestScore) {
+        if (bits < bestBits) {
+          better = true;
+        } else if (bits === bestBits && wastedJades < bestWastedJades) {
+          better = true;
+        } else if (bits === bestBits && wastedJades === bestWastedJades && wastedRank < bestWastedRank) {
+          better = true;
+        }
+      }
+
+      if (better) {
         bestScore = sc;
         bestMask = mask;
+        bestBits = bits;
+        bestWastedJades = wastedJades;
+        bestWastedRank = wastedRank;
+        bestPreview = preview;
+        bestEval = evalRes;
       }
     }
 
@@ -1191,7 +1234,11 @@
     }
     return {
       uids: selectedUids,
-      estimatedScore: bestScore
+      estimatedScore: bestScore,
+      chips: bestPreview ? bestPreview.chips : 0,
+      mult: bestPreview ? bestPreview.mult : 0,
+      resonanceCount: bestPreview ? bestPreview.resonanceCount : 0,
+      handName: bestEval ? bestEval.name : ''
     };
   }
 

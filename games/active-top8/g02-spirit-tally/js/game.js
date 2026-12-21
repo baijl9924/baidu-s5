@@ -7,6 +7,7 @@
 
   var STORAGE_KEY_SETTINGS = 'spirit_tally_settings_v1';
   var STORAGE_KEY_RECORD = 'spirit_tally_record_v1';
+  var STORAGE_KEY_GUIDE = 'spirit_tally_guide_done_v1';
   var memStorage = {};
 
   function getAllowedStorage() {
@@ -79,6 +80,8 @@
     clears: 0
   });
 
+  var guideDone = (safeStorageGet(STORAGE_KEY_GUIDE) === '1');
+
   /* DOM Cache */
   var dom = {};
   function cacheDom() {
@@ -92,12 +95,14 @@
       'talisman-strip', 'talisman-inspector', 'insp-name', 'insp-lore', 'insp-desc',
       'btn-tal-left', 'btn-tal-right', 'btn-tal-sell', 'btn-tal-close',
       'score-machine', 'hud-hand-name', 'hud-hand-level', 'btn-oath', 'equation-row',
+      'oath-confirm-bar', 'oath-confirm-text', 'btn-oath-cancel',
       'eq-chips-box', 'eq-mult-box', 'eq-total-box',
       'hud-chips', 'hud-mult', 'hud-hand-total', 'hud-total-tag',
       'table-open-zone', 'speedup-pill',
+      'first-hand-guide', 'guide-step-badge', 'guide-text', 'btn-guide-next', 'btn-guide-skip',
       'fate-popover', 'fate-target-info', 'btn-fate-cancel',
       'btn-fate-minus', 'btn-fate-plus', 'btn-fate-suit', 'fate-suit-label', 'fate-suit-cta', 'btn-fate-jade',
-      'hud-deck', 'hud-selected', 'btn-sort', 'btn-clear',
+      'hud-deck', 'hud-selected', 'btn-recommend', 'btn-sort', 'btn-clear',
       'btn-reroll', 'hud-rerolls', 'btn-play', 'hud-plays', 'btn-fate', 'hud-fate-aura',
       'shop-bounty-text', 'shop-coins', 'btn-shop-hands', 'btn-shop-settings',
       'shop-next-title', 'shop-next-target', 'shop-next-rule', 'shop-next-taunt', 'shop-tal-count',
@@ -137,7 +142,9 @@
     stageRerollsUsed: 0,
     stageDiceUsed: 0,
     oathActive: false,
+    oathArmed: false,
     oathClears: 0,
+    guideStep: 0,
     thunderBreaks: 0,
     thunderTriggeredThisStage: false,
     resonatingSlots: [],
@@ -195,6 +202,12 @@
   var stageH = 844;
   var dpr = 1;
   var feltPattern = null;
+  var scanlinePattern = null;
+  var bgCacheCanvas = null;
+  var fxCanvasDirty = false;
+  var cachedTableRect = null;
+  var cachedScoreMachineRect = null;
+  var oathArmTimer = null;
 
   var animTime = 0;
   var lastFrameTs = 0;
@@ -312,25 +325,60 @@
     );
   }
 
-  function getElementCenterInStage(el, fallbackX, fallbackY) {
-    if (!el || !dom.stage) {
-      return {
-        x: fallbackX !== undefined ? fallbackX : stageW * 0.5,
-        y: fallbackY !== undefined ? fallbackY : stageH * 0.5
-      };
+  function getCanvasBaseRect() {
+    var baseEl = fxCanvas || canvas || dom.stage;
+    if (!baseEl) {
+      return { left: 0, top: 0, width: stageW, height: stageH, scaleX: 1, scaleY: 1 };
     }
-    var sr = dom.stage.getBoundingClientRect();
+    var cr = baseEl.getBoundingClientRect();
+    var w = cr.width > 1 ? cr.width : stageW;
+    var h = cr.height > 1 ? cr.height : stageH;
+    return {
+      left: cr.left,
+      top: cr.top,
+      width: w,
+      height: h,
+      scaleX: stageW / w,
+      scaleY: stageH / h
+    };
+  }
+
+  function getElementRectInStage(el, fallbackRect) {
+    var fb = fallbackRect || {
+      x: stageW * 0.5 - 40,
+      y: stageH * 0.5 - 20,
+      w: 80,
+      h: 40,
+      cx: stageW * 0.5,
+      cy: stageH * 0.5
+    };
+    if (!el || (!canvas && !dom.stage)) {
+      return fb;
+    }
     var er = el.getBoundingClientRect();
     if (er.width < 1 && er.height < 1) {
-      return {
-        x: fallbackX !== undefined ? fallbackX : stageW * 0.5,
-        y: fallbackY !== undefined ? fallbackY : stageH * 0.5
-      };
+      return fb;
     }
+    var base = getCanvasBaseRect();
+    var x = (er.left - base.left) * base.scaleX;
+    var y = (er.top - base.top) * base.scaleY;
+    var w = er.width * base.scaleX;
+    var h = er.height * base.scaleY;
     return {
-      x: (er.left - sr.left) + er.width * 0.5,
-      y: (er.top - sr.top) + er.height * 0.5
+      x: x,
+      y: y,
+      w: w,
+      h: h,
+      cx: x + w * 0.5,
+      cy: y + h * 0.5
     };
+  }
+
+  function getElementCenterInStage(el, fallbackX, fallbackY) {
+    var fx = fallbackX !== undefined ? fallbackX : stageW * 0.5;
+    var fy = fallbackY !== undefined ? fallbackY : stageH * 0.5;
+    var r = getElementRectInStage(el, { x: fx, y: fy, w: 0, h: 0, cx: fx, cy: fy });
+    return { x: r.cx, y: r.cy };
   }
 
   function positionToastBanner() {
@@ -339,11 +387,16 @@
       return;
     }
     if (state.screen === 'play') {
-      var rect = getTableRect();
+      var rect = getTableRect(true);
       var topY = rect.y + 6;
       if (state.fateOpen && dom['fate-popover'] && !dom['fate-popover'].classList.contains('hidden')) {
         var popH = dom['fate-popover'].offsetHeight || 84;
-        topY = rect.y + popH + 12;
+        var popTop = dom['fate-popover'].offsetTop || 6;
+        topY = rect.y + popTop + popH + 8;
+      } else if (dom['first-hand-guide'] && !dom['first-hand-guide'].classList.contains('hidden')) {
+        var guideH = dom['first-hand-guide'].offsetHeight || 48;
+        var guideTop = dom['first-hand-guide'].offsetTop || 6;
+        topY = rect.y + guideTop + guideH + 6;
       }
       el.style.top = Math.round(topY) + 'px';
       el.style.bottom = 'auto';
@@ -611,21 +664,32 @@
     return c;
   }
 
-  function getTableRect() {
-    if (!dom['table-open-zone'] || !dom.stage || state.screen !== 'play') {
+  function refreshTableRect() {
+    if (!dom['table-open-zone'] || (!canvas && !dom.stage) || state.screen !== 'play') {
+      cachedTableRect = { x: 18, y: stageH * 0.28, w: stageW - 36, h: stageH * 0.44 };
+      cachedScoreMachineRect = null;
+      return cachedTableRect;
+    }
+    var r = getElementRectInStage(dom['table-open-zone'], null);
+    if (!r || r.w < 40 || r.h < 60) {
+      cachedTableRect = { x: 18, y: stageH * 0.28, w: stageW - 36, h: stageH * 0.44 };
+    } else {
+      cachedTableRect = { x: r.x, y: r.y, w: r.w, h: r.h };
+    }
+    if (dom['score-machine']) {
+      cachedScoreMachineRect = getElementRectInStage(dom['score-machine'], null);
+    }
+    return cachedTableRect;
+  }
+
+  function getTableRect(forceRefresh) {
+    if (state.screen !== 'play') {
       return { x: 18, y: stageH * 0.28, w: stageW - 36, h: stageH * 0.44 };
     }
-    var sr = dom.stage.getBoundingClientRect();
-    var zr = dom['table-open-zone'].getBoundingClientRect();
-    if (zr.width < 40 || zr.height < 60) {
-      return { x: 18, y: stageH * 0.28, w: stageW - 36, h: stageH * 0.44 };
+    if (forceRefresh || !cachedTableRect) {
+      return refreshTableRect();
     }
-    return {
-      x: zr.left - sr.left,
-      y: zr.top - sr.top,
-      w: zr.width,
-      h: zr.height
-    };
+    return cachedTableRect;
   }
 
   function computeTileSize(zoneW, zoneH, count) {
@@ -663,6 +727,11 @@
       }
     }
     if (name !== 'play') {
+      cancelStageOathArm(true);
+      clearGuideHighlights();
+      if (dom['first-hand-guide']) {
+        dom['first-hand-guide'].classList.add('hidden');
+      }
       floatingTexts = [];
       discardGhosts = [];
       inStageClearHold = false;
@@ -692,6 +761,7 @@
       }
     }
     if (name === 'play') {
+      refreshTableRect();
       layoutHandVisuals(false);
     }
   }
@@ -788,6 +858,7 @@
     state.stageRerollsUsed = 0;
     state.stageDiceUsed = 0;
     state.oathActive = false;
+    cancelStageOathArm(true);
     state.thunderTriggeredThisStage = false;
     state.resonatingSlots = [];
     state.lastHandQuoted = false;
@@ -798,6 +869,7 @@
     state.inspectedTalIdx = -1;
     state.fateOpen = false;
     state.fateTargetUid = null;
+    state.guideStep = (stageNum === 1 && !guideDone) ? 1 : 0;
     discardGhosts = [];
     inStageClearHold = false;
     stageClearHoldElapsed = 0;
@@ -850,13 +922,17 @@
 
     drawUpToSeven(true);
     state.phase = 'playing';
+    refreshTableRect();
     syncPlayBgmMood();
     updatePlayHUD();
     renderTalismanStrip('play');
     updateHandPreview();
+    renderFirstHandGuide();
     saveRecordIfBetter();
 
-    showToast('第 ' + state.stage + ' 重 · ' + state.stageConfig.title + '（门槛 ' + fmtNum(state.stageConfig.target) + '）', 2000);
+    if (!(stageNum === 1 && state.guideStep > 0)) {
+      showToast('第 ' + state.stage + ' 重 · ' + state.stageConfig.title + '（门槛 ' + fmtNum(state.stageConfig.target) + '）', 2000);
+    }
   }
 
   function drawUpToSeven(isFreshDeal, extraDealOffset) {
@@ -1064,6 +1140,9 @@
     if (state.phase !== 'playing') {
       return;
     }
+    if (state.oathArmed) {
+      cancelStageOathArm(true);
+    }
     if (state.fateOpen) {
       closeFatePopover();
     }
@@ -1109,11 +1188,15 @@
     layoutHandVisuals(false);
     updateHandPreview();
     updatePlayHUD();
+    syncFirstHandGuideOnSelection();
   }
 
   function clearSelection() {
     if (state.phase !== 'playing') {
       return;
+    }
+    if (state.oathArmed) {
+      cancelStageOathArm(true);
     }
     if (countSelected() === 0) {
       return;
@@ -1124,6 +1207,182 @@
     layoutHandVisuals(false);
     updateHandPreview();
     updatePlayHUD();
+    syncFirstHandGuideOnSelection();
+  }
+
+  function clearGuideHighlights() {
+    var els = [dom['btn-recommend'], dom['score-machine'], dom['btn-play']];
+    var i;
+    for (i = 0; i < els.length; i++) {
+      if (els[i]) {
+        els[i].classList.remove('guide-focus');
+      }
+    }
+  }
+
+  function renderFirstHandGuide() {
+    var el = dom['first-hand-guide'];
+    clearGuideHighlights();
+    if (!el) {
+      return;
+    }
+    var eligible = (
+      state.screen === 'play' &&
+      state.phase === 'playing' &&
+      state.stage === 1 &&
+      state.stagePlaysMade === 0 &&
+      !guideDone &&
+      !state.fateOpen &&
+      !state.oathArmed &&
+      state.guideStep >= 1 &&
+      state.guideStep <= 3
+    );
+    if (!eligible) {
+      el.classList.add('hidden');
+      if (dom['toast-banner'] && !dom['toast-banner'].classList.contains('hidden')) {
+        positionToastBanner();
+      }
+      return;
+    }
+
+    var badgeEl = dom['guide-step-badge'];
+    var textEl = dom['guide-text'];
+    var nextBtn = dom['btn-guide-next'];
+    var skipBtn = dom['btn-guide-skip'];
+    el.setAttribute('data-step', String(state.guideStep));
+
+    if (state.guideStep === 1) {
+      if (badgeEl) badgeEl.textContent = '1/3';
+      if (textEl) textEl.textContent = '点选下方 1–5 张玉牌凑牌型，或点「推荐选牌」一键选出最优组合';
+      if (nextBtn) nextBtn.classList.add('hidden');
+      if (skipBtn) skipBtn.textContent = '跳过';
+      if (dom['btn-recommend']) dom['btn-recommend'].classList.add('guide-focus');
+    } else if (state.guideStep === 2) {
+      if (badgeEl) badgeEl.textContent = '2/3';
+      if (textEl) textEl.textContent = '看上方：筹码 × 倍率 就是这手预估分，凑够关底目标就过关';
+      if (nextBtn) {
+        nextBtn.textContent = '下一步';
+        nextBtn.classList.remove('hidden');
+      }
+      if (skipBtn) skipBtn.textContent = '跳过';
+      if (dom['score-machine']) dom['score-machine'].classList.add('guide-focus');
+    } else {
+      if (badgeEl) badgeEl.textContent = '3/3';
+      if (textEl) textEl.textContent = '点「落筹」出牌打出去！没好牌也能点「重掷」换牌或掷「天机骰」改命';
+      if (nextBtn) nextBtn.classList.add('hidden');
+      if (skipBtn) skipBtn.textContent = '懂了';
+      if (dom['btn-play']) dom['btn-play'].classList.add('guide-focus');
+    }
+
+    el.classList.remove('hidden');
+    if (dom['toast-banner'] && !dom['toast-banner'].classList.contains('hidden')) {
+      positionToastBanner();
+    }
+  }
+
+  function syncFirstHandGuideOnSelection() {
+    if (state.stage !== 1 || state.stagePlaysMade !== 0 || guideDone || state.guideStep <= 0) {
+      return;
+    }
+    var selCount = countSelected();
+    if (selCount > 0 && state.guideStep === 1) {
+      state.guideStep = 2;
+      renderFirstHandGuide();
+    } else if (selCount === 0 && state.guideStep === 2) {
+      state.guideStep = 1;
+      renderFirstHandGuide();
+    }
+  }
+
+  function advanceFirstHandGuide() {
+    if (state.guideStep === 2) {
+      Audio.playButton();
+      state.guideStep = 3;
+      renderFirstHandGuide();
+      return;
+    }
+    dismissFirstHandGuide(true);
+  }
+
+  function dismissFirstHandGuide(playSfx) {
+    guideDone = true;
+    state.guideStep = 0;
+    safeStorageSet(STORAGE_KEY_GUIDE, '1');
+    clearGuideHighlights();
+    if (dom['first-hand-guide']) {
+      dom['first-hand-guide'].classList.add('hidden');
+    }
+    if (dom['toast-banner'] && !dom['toast-banner'].classList.contains('hidden')) {
+      positionToastBanner();
+    }
+    if (playSfx) {
+      Audio.playButton();
+    }
+  }
+
+  function recommendBestSelection() {
+    if (state.screen !== 'play' || state.phase !== 'playing') {
+      return;
+    }
+    cancelStageOathArm(true);
+    closeFatePopover();
+    closeTalismanInspector('play');
+
+    var best = Data.findBestSelection(state.hand, state.handLevels, state.talismans, state.stageConfig, buildStateSnap());
+    if (!best || !best.uids || best.uids.length === 0 || best.estimatedScore < 0) {
+      Audio.playError();
+      shakeElement(dom['btn-recommend']);
+      showToast('当前手牌暂无合规牌型，可点「重掷」或「改命」', 1700);
+      return;
+    }
+
+    /* Check if the exact recommended hand is already selected */
+    var curCount = countSelected();
+    var same = (curCount === best.uids.length);
+    var i, uid, vis;
+    if (same) {
+      for (i = 0; i < best.uids.length; i++) {
+        if (!state.selectedUids[best.uids[i]]) {
+          same = false;
+          break;
+        }
+      }
+    }
+
+    var resPart = best.resonanceCount > 0 ? (' · 共振' + best.resonanceCount) : '';
+    if (same) {
+      Audio.playSelect(0);
+      for (i = 0; i < best.uids.length; i++) {
+        vis = tileVisuals[best.uids[i]];
+        if (vis) {
+          pulseTile(vis, 1.11, 0.91, 1.1, -0.8);
+          vis.glow = 0.85;
+        }
+      }
+      showToast('已选中最优：' + best.handName + resPart + ' · 预估 ' + fmtNum(best.estimatedScore) + ' 分', 1800);
+      return;
+    }
+
+    state.selectedUids = {};
+    for (i = 0; i < best.uids.length; i++) {
+      uid = best.uids[i];
+      state.selectedUids[uid] = true;
+      vis = tileVisuals[uid];
+      if (vis) {
+        pulseTile(vis, 1.16, 0.86, 1.6, -1.1);
+        vis.glow = 1.0;
+      }
+    }
+    if (Audio && typeof Audio.playRecommend === 'function') {
+      Audio.playRecommend();
+    } else {
+      Audio.playSelect(0);
+    }
+    layoutHandVisuals(false);
+    updateHandPreview();
+    updatePlayHUD();
+    syncFirstHandGuideOnSelection();
+    showToast('已荐最优：' + best.handName + resPart + ' · 预估 ' + fmtNum(best.estimatedScore) + ' 分', 2200);
   }
 
   function buildStateSnap() {
@@ -1154,6 +1413,30 @@
     }
   }
 
+  function cancelStageOathArm(silent) {
+    if (oathArmTimer) {
+      global.clearTimeout(oathArmTimer);
+      oathArmTimer = null;
+    }
+    var wasArmed = state.oathArmed;
+    state.oathArmed = false;
+    if (dom['oath-confirm-bar']) {
+      dom['oath-confirm-bar'].classList.add('hidden');
+    }
+    if (dom['btn-oath']) {
+      dom['btn-oath'].classList.remove('armed');
+    }
+    if (wasArmed) {
+      if (!silent) {
+        Audio.playDeselect();
+      }
+      if (state.screen === 'play') {
+        updatePlayHUD();
+        renderFirstHandGuide();
+      }
+    }
+  }
+
   function activateStageOath() {
     if (state.phase !== 'playing') {
       return;
@@ -1167,6 +1450,38 @@
       Audio.playError();
       showToast('仅限每重首手落筹前可立誓破局', 1500);
       return;
+    }
+
+    /* Two-step confirmation: 1st tap arms, 2nd tap confirms and locks wager */
+    if (!state.oathArmed) {
+      closeFatePopover();
+      closeTalismanInspector('play');
+      hideToast();
+      state.oathArmed = true;
+      Audio.playButton();
+      renderFirstHandGuide();
+      if (dom['oath-confirm-bar']) {
+        dom['oath-confirm-bar'].classList.remove('hidden');
+      }
+      if (oathArmTimer) {
+        global.clearTimeout(oathArmTimer);
+      }
+      oathArmTimer = global.setTimeout(function () {
+        oathArmTimer = null;
+        cancelStageOathArm(true);
+      }, 5500);
+      updatePlayHUD();
+      return;
+    }
+
+    /* Confirmed on 2nd tap/press */
+    if (oathArmTimer) {
+      global.clearTimeout(oathArmTimer);
+      oathArmTimer = null;
+    }
+    state.oathArmed = false;
+    if (dom['oath-confirm-bar']) {
+      dom['oath-confirm-bar'].classList.add('hidden');
     }
     state.oathActive = true;
     state.stageConfig.target = Math.round((state.stageConfig.target * 1.35) / 10) * 10;
@@ -1182,15 +1497,31 @@
       dom['dealer-card'].classList.add('oath-active');
     }
     setDealerQuote('竟敢立血誓加注？好胆色，且看你如何破槛！', 'shock');
+    var tRect = getTableRect(true);
     var tgtPt = getElementCenterInStage(dom['hud-target'], stageW * 0.72, 110);
     var auraPt = getElementCenterInStage(dom['hud-aura'], stageW * 0.85, 86);
     spawnBurst(tgtPt.x, tgtPt.y, '#ff5266', 18, 175);
     spawnBurst(auraPt.x, auraPt.y, '#c084fc', 14, 150);
-    spawnFloatText(stageW * 0.5, getTableRect().y + 34, '立誓破局！赏金×2 · +1掷 +1灵', '#ffd970', 17, { vy: -18 });
+    spawnFloatText(tRect.x + tRect.w * 0.5, tRect.y + 34, '立誓破局！赏金×2 · +1掷 +1灵', '#ffd970', 17, { vy: -18 });
     showToast('血誓已立！门槛+35%少1手，立赠+1掷+1灵，赏×2', 2400);
     updatePlayHUD();
     renderTalismanStrip('play');
     updateHandPreview();
+  }
+
+  function setEquationBoostClasses(chipsBoosted, multBoosted, totalBoosted) {
+    if (dom['eq-chips-box']) {
+      if (chipsBoosted) dom['eq-chips-box'].classList.add('boosted');
+      else dom['eq-chips-box'].classList.remove('boosted');
+    }
+    if (dom['eq-mult-box']) {
+      if (multBoosted) dom['eq-mult-box'].classList.add('boosted');
+      else dom['eq-mult-box'].classList.remove('boosted');
+    }
+    if (dom['eq-total-box']) {
+      if (totalBoosted) dom['eq-total-box'].classList.add('boosted');
+      else dom['eq-total-box'].classList.remove('boosted');
+    }
   }
 
   function updateHandPreview() {
@@ -1205,6 +1536,7 @@
       state.scoringUidMap = {};
       state.resonatingSlots = [];
       applyTalismanResonanceClasses();
+      setEquationBoostClasses(false, false, false);
       dom['hud-hand-name'].textContent = '点选 1–5 枚玉骨牌落筹';
       dom['hud-hand-level'].classList.add('hidden');
       if (dom['btn-play']) {
@@ -1233,22 +1565,34 @@
       if (dom['btn-play']) {
         dom['btn-play'].classList.add('is-rule-warn');
       }
-    } else {
-      var lockSuffix = state.stageConfig.ruleId === 'lock_reroll' ? '·×1.2' : '';
-      var resSuffix = preview.resonanceCount > 0 ? (' · 共振' + preview.resonanceCount) : '';
-      dom['hud-hand-name'].textContent = evalRes.name + lockSuffix + resSuffix;
-      if (dom['btn-play']) {
-        dom['btn-play'].classList.remove('is-rule-warn');
-      }
+      dom['hud-hand-level'].textContent = 'Lv.' + evalRes.level;
+      dom['hud-hand-level'].classList.remove('hidden');
+      setEquationBoostClasses(false, false, false);
+      snapEquationDisplay(evalRes.baseChips, evalRes.baseMult, baseTotal);
+      return;
+    }
+
+    var lockSuffix = state.stageConfig.ruleId === 'lock_reroll' ? '·×1.2' : '';
+    var resSuffix = preview.resonanceCount > 0 ? (' · 共振' + preview.resonanceCount) : '';
+    dom['hud-hand-name'].textContent = evalRes.name + lockSuffix + resSuffix;
+    if (dom['btn-play']) {
+      dom['btn-play'].classList.remove('is-rule-warn');
     }
     dom['hud-hand-level'].textContent = 'Lv.' + evalRes.level;
     dom['hud-hand-level'].classList.remove('hidden');
 
-    var shownEst = (evalRes.ruleValid && preview.total > 0) ? preview.total : baseTotal;
+    /* Keep left-hand Chips * Mult strictly consistent with right-hand Total */
+    var effChips = preview.chips;
+    var effMult = preview.mult;
+    var effTotal = preview.total;
+    var chipsBoosted = (effChips > evalRes.baseChips);
+    var multBoosted = (effMult > evalRes.baseMult);
+    var totalBoosted = (effTotal > baseTotal || chipsBoosted || multBoosted);
     if (dom['hud-total-tag']) {
-      dom['hud-total-tag'].textContent = (evalRes.ruleValid && shownEst > baseTotal) ? '预估' : '基础';
+      dom['hud-total-tag'].textContent = totalBoosted ? '预估' : '基础';
     }
-    snapEquationDisplay(evalRes.baseChips, evalRes.baseMult, shownEst);
+    setEquationBoostClasses(chipsBoosted, multBoosted, totalBoosted);
+    snapEquationDisplay(effChips, effMult, effTotal);
   }
 
   /* ==================== REROLL ==================== */
@@ -1256,6 +1600,7 @@
     if (state.phase !== 'playing') {
       return;
     }
+    cancelStageOathArm(true);
     closeFatePopover();
     var sel = getSelectedTiles();
     if (state.rerollsLeft <= 0) {
@@ -1311,6 +1656,7 @@
     updateHandPreview();
     updatePlayHUD();
     renderTalismanStrip('play');
+    syncFirstHandGuideOnSelection();
   }
 
   /* ==================== FATE DICE (天机改命骰) ==================== */
@@ -1318,6 +1664,7 @@
     if (state.phase !== 'playing') {
       return;
     }
+    cancelStageOathArm(true);
     closeTalismanInspector('play');
     if (state.fateOpen) {
       closeFatePopover();
@@ -1360,14 +1707,19 @@
       }
     }
     dom['fate-popover'].classList.remove('hidden');
+    renderFirstHandGuide();
     hideToast();
   }
 
   function closeFatePopover() {
+    var wasOpen = state.fateOpen;
     state.fateOpen = false;
     state.fateTargetUid = null;
     if (dom['fate-popover']) {
       dom['fate-popover'].classList.add('hidden');
+    }
+    if (wasOpen) {
+      renderFirstHandGuide();
     }
   }
 
@@ -1491,6 +1843,7 @@
     if (state.phase !== 'playing') {
       return;
     }
+    cancelStageOathArm(true);
     closeFatePopover();
     var sel = getSelectedTiles();
     if (sel.length === 0) {
@@ -1507,6 +1860,11 @@
       showToast(evalRes ? evalRes.ruleWarning : '牌型不合法', 1700);
       return;
     }
+
+    if (state.guideStep > 0) {
+      dismissFirstHandGuide(false);
+    }
+    hideToast();
 
     var wasLastPlay = (state.playsLeft === 1);
     state.playsLeft -= 1;
@@ -1604,6 +1962,7 @@
         if (dom['hud-total-tag']) {
           dom['hud-total-tag'].textContent = '本手';
         }
+        setEquationBoostClasses(false, false, false);
         snapEquationDisplay(state.curChips, state.curMult, Math.round(state.curChips * state.curMult));
         bumpBox(dom['eq-chips-box']);
         bumpBox(dom['eq-mult-box']);
@@ -1973,17 +2332,28 @@
           triggerHitstop(0.09);
           addTrauma(0.92);
           triggerFlash(isSupremeThunder ? '#d9a7ff' : '#ffe47a', 0.34);
-          var tRect = getTableRect();
-          spawnLightningBolt(stageW * 0.25, 0, stageW * 0.45, tRect.y + 42, '#ffe680');
-          spawnLightningBolt(stageW * 0.78, 0, stageW * 0.56, tRect.y + 52, isSupremeThunder ? '#d09eff' : '#fff0a8');
-          spawnEnergyArc(stageW * 0.5, tRect.y + 40, dom['hud-coins'], '#ffe08a');
-          spawnEnergyArc(stageW * 0.56, tRect.y + 52, dom['hud-coins'], '#ffd866');
-          spawnFloatText(stageW * 0.5, tRect.y + 24, (isSupremeThunder ? '⚡ 九霄神雷！+' : '⚡ 天雷破槛！+') + thunderCoins + '钱', '#fff099', 20, { vy: -14, noPushUp: true });
+          var tRect = getTableRect(true);
+          var playedSzT = computeTileSize(tRect.w, tRect.h, 6);
+          var trayCx = tRect.x + tRect.w * 0.5;
+          var trayCy = tRect.y + Math.max(playedSzT.h * 0.5 + 14, tRect.h * 0.28);
+          var smBoxT = getElementRectInStage(dom['score-machine'], {
+            x: trayCx - 120, y: Math.max(16, tRect.y - 64), w: 240, h: 64,
+            cx: trayCx, cy: Math.max(48, tRect.y - 32)
+          });
+          var bolt1TopX = clamp(smBoxT.cx - 42, 18, stageW - 18);
+          var bolt2TopX = clamp(trayCx + 48, 18, stageW - 18);
+          spawnLightningBolt(bolt1TopX, 0, smBoxT.cx, smBoxT.cy, '#ffe680');
+          spawnLightningBolt(bolt2TopX, 0, trayCx, trayCy, isSupremeThunder ? '#d09eff' : '#fff0a8');
+          spawnBurst(smBoxT.cx, smBoxT.cy, '#ffe680', 16, 185);
+          spawnBurst(trayCx, trayCy, isSupremeThunder ? '#d09eff' : '#fff0a8', 18, 200);
+          spawnEnergyArc(trayCx, trayCy, dom['hud-coins'], '#ffe08a');
+          spawnEnergyArc(smBoxT.cx, smBoxT.cy, dom['hud-coins'], '#ffd866');
+          spawnFloatText(trayCx, clamp(tRect.y + 24, 28, tRect.y + tRect.h * 0.30), (isSupremeThunder ? '⚡ 九霄神雷！+' : '⚡ 天雷破槛！+') + thunderCoins + '钱', '#fff099', 20, { vy: -14, noPushUp: true });
         } else {
           Audio.playSlam(isHuge);
         }
 
-        var rect = getTableRect();
+        var rect = getTableRect(true);
         var playedSz = computeTileSize(rect.w, rect.h, 6);
         var trayY = rect.y + Math.max(playedSz.h * 0.5 + 14, rect.h * 0.28);
         var handSz = computeTileSize(rect.w, rect.h, Math.max(7, state.hand.length));
@@ -1997,9 +2367,13 @@
           triggerHitstop(0.075);
           addTrauma(0.74);
           triggerFlash('#f6cb5a', 0.28);
-          var smPt = getElementCenterInStage(dom['score-machine'], rect.x + rect.w * 0.5, rect.y + 20);
-          spawnFireBurst(smPt.x, smPt.y, 26);
-          spawnFireBurst(rect.x + rect.w * 0.5, rect.y + 26, 18);
+          var smBox = getElementRectInStage(dom['score-machine'], {
+            x: rect.x + rect.w * 0.5 - 100, y: rect.y, w: 200, h: 60,
+            cx: rect.x + rect.w * 0.5, cy: rect.y + 20
+          });
+          cachedScoreMachineRect = smBox;
+          spawnFireBurst(smBox.cx, smBox.cy, 26, Math.min(140, smBox.w * 0.72));
+          spawnFireBurst(rect.x + rect.w * 0.5, rect.y + 26, 18, Math.min(140, rect.w * 0.45));
           spawnFloatText(rect.x + rect.w * 0.5, slamY, '天算惊筹 +' + fmtNum(handTotal) + '!', '#ffe785', 22, { vy: -20, noPushUp: true });
           if (!willClear) {
             setDealerQuote(state.stageConfig.shock, 'shock');
@@ -2749,18 +3123,31 @@
     dom['hud-target'].textContent = fmtNum(cfg.target);
     syncProgressBarDisplay();
 
+    var sealedBanner = dom['hud-sealed-banner'];
+    var wasSealedHidden = sealedBanner ? sealedBanner.classList.contains('hidden') : true;
     if (state.sealedSuit) {
-      dom['hud-sealed-banner'].textContent = '九霄封印生效：本手「' + Data.SUITS[state.sealedSuit].name + '」玉牌不计分';
-      dom['hud-sealed-banner'].classList.remove('hidden');
+      sealedBanner.textContent = '九霄封印生效：本手「' + Data.SUITS[state.sealedSuit].name + '」玉牌不计分';
+      sealedBanner.classList.remove('hidden');
+      if (wasSealedHidden) {
+        refreshTableRect();
+      }
     } else {
-      dom['hud-sealed-banner'].classList.add('hidden');
+      sealedBanner.classList.add('hidden');
+      if (!wasSealedHidden) {
+        refreshTableRect();
+      }
     }
 
     var selCount = countSelected();
-    var sortKeyHint = isFinePointerDevice() ? ' [S]' : '';
+    var finePtr = isFinePointerDevice();
+    var sortKeyHint = finePtr ? ' [S]' : '';
+    var recKeyHint = finePtr ? ' [H]' : '';
     dom['hud-deck'].textContent = '牌库 ' + state.drawPile.length + '/' + state.masterDeck.length;
     dom['hud-selected'].textContent = '已选 ' + selCount + '/5';
     dom['btn-sort'].textContent = (state.sortMode === 'rank' ? '按点数' : '按花色') + sortKeyHint;
+    if (dom['btn-recommend']) {
+      dom['btn-recommend'].textContent = '推荐选牌' + recKeyHint;
+    }
 
     var interactive = (state.phase === 'playing');
     dom['hud-rerolls'].textContent = '剩 ' + state.rerollsLeft + ' 次';
@@ -2777,21 +3164,32 @@
     }
     dom['btn-clear'].disabled = !interactive || selCount === 0;
     dom['btn-sort'].disabled = !interactive;
+    if (dom['btn-recommend']) {
+      dom['btn-recommend'].disabled = !interactive || state.hand.length === 0;
+    }
 
     if (dom['btn-oath']) {
       if (state.oathActive) {
         dom['btn-oath'].classList.remove('hidden');
+        dom['btn-oath'].classList.remove('armed');
         dom['btn-oath'].classList.add('active');
         dom['btn-oath'].textContent = '血誓·赏×2';
         dom['btn-oath'].disabled = false;
       } else if (state.stagePlaysMade === 0) {
         dom['btn-oath'].classList.remove('hidden');
         dom['btn-oath'].classList.remove('active');
-        dom['btn-oath'].textContent = '立誓破局';
+        if (state.oathArmed) {
+          dom['btn-oath'].classList.add('armed');
+          dom['btn-oath'].textContent = '再点确认立誓';
+        } else {
+          dom['btn-oath'].classList.remove('armed');
+          dom['btn-oath'].textContent = '立誓破局';
+        }
         dom['btn-oath'].disabled = !interactive;
       } else {
         dom['btn-oath'].classList.add('hidden');
         dom['btn-oath'].classList.remove('active');
+        dom['btn-oath'].classList.remove('armed');
       }
     }
   }
@@ -2984,14 +3382,15 @@
     }
   }
 
-  function spawnFireBurst(x, y, count) {
+  function spawnFireBurst(x, y, count, spreadW) {
     var cols = ['#ff5a3c', '#f5b93b', '#fae094', '#ff8c42'];
     var n = settings.reduceFlash ? Math.ceil(count * 0.5) : count;
+    var span = spreadW || 140;
     var i;
     for (i = 0; i < n; i++) {
       particles.push({
         kind: 'flame',
-        x: x + (Math.random() - 0.5) * 140,
+        x: x + (Math.random() - 0.5) * span,
         y: y + (Math.random() - 0.5) * 20,
         vx: (Math.random() - 0.5) * 85,
         vy: -90 - Math.random() * 140,
@@ -3084,8 +3483,8 @@
     var dx = end.x - startX;
     var dy = end.y - startY;
     var bend = (dx >= 0 ? -1 : 1) * clamp(Math.sqrt(dx * dx + dy * dy) * 0.24, 22, 68);
-    var ctrlX = (startX + end.x) * 0.5 + bend * 0.45;
-    var ctrlY = Math.min(startY, end.y) - Math.abs(bend) * 0.65;
+    var ctrlX = clamp((startX + end.x) * 0.5 + bend * 0.45, 18, stageW - 18);
+    var ctrlY = clamp(Math.min(startY, end.y) - Math.abs(bend) * 0.65, 18, stageH - 18);
     var dur = settings.fastMode ? 0.11 : 0.18;
     var trailCount = settings.reduceFlash ? 1 : 3;
     var i;
@@ -3136,7 +3535,8 @@
       }
       guard++;
     }
-    adjustedX = clamp(adjustedX, 54, stageW - 54);
+    var textPad = clamp(Math.round((text ? String(text).length : 4) * (size || 16) * 0.26), 54, Math.floor(stageW * 0.36));
+    adjustedX = clamp(adjustedX, textPad, stageW - textPad);
     adjustedY = Math.max(28, adjustedY);
     floatingTexts.push({
       x: adjustedX,
@@ -3157,9 +3557,84 @@
     fxCanvas = dom['fx-canvas'];
     fxCtx = fxCanvas ? fxCanvas.getContext('2d') : null;
     buildFeltPattern();
+    buildScanlinePattern();
     initDustMotes();
     initTitleShowcase();
     resizeCanvas();
+  }
+
+  function buildScanlinePattern() {
+    var scCanvas = document.createElement('canvas');
+    scCanvas.width = 4;
+    scCanvas.height = 4;
+    var scCtx = scCanvas.getContext('2d');
+    scCtx.fillStyle = 'rgba(0, 0, 0, 0.045)';
+    scCtx.fillRect(0, 0, 4, 1);
+    scanlinePattern = ctx.createPattern(scCanvas, 'repeat');
+  }
+
+  function rebuildBgCache() {
+    if (!ctx || stageW < 10 || stageH < 10) {
+      return;
+    }
+    if (!bgCacheCanvas) {
+      bgCacheCanvas = document.createElement('canvas');
+    }
+    bgCacheCanvas.width = Math.round(stageW * dpr);
+    bgCacheCanvas.height = Math.round(stageH * dpr);
+    var bc = bgCacheCanvas.getContext('2d');
+    bc.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    /* Emerald velvet base */
+    if (feltPattern) {
+      bc.fillStyle = feltPattern;
+      bc.fillRect(0, 0, stageW, stageH);
+    } else {
+      bc.fillStyle = '#0a291f';
+      bc.fillRect(0, 0, stageW, stageH);
+    }
+
+    /* Radial table spotlight */
+    var rad = bc.createRadialGradient(stageW * 0.5, stageH * 0.45, 24, stageW * 0.5, stageH * 0.48, Math.max(stageW, stageH) * 0.68);
+    rad.addColorStop(0, 'rgba(32, 108, 78, 0.28)');
+    rad.addColorStop(0.58, 'rgba(9, 36, 27, 0.12)');
+    rad.addColorStop(1, 'rgba(2, 10, 7, 0.72)');
+    bc.fillStyle = rad;
+    bc.fillRect(0, 0, stageW, stageH);
+
+    /* Gilded copper inner trim */
+    bc.strokeStyle = 'rgba(229, 183, 90, 0.24)';
+    bc.lineWidth = 1.2;
+    drawRoundedRect(bc, 8, 8, stageW - 16, stageH - 16, 14);
+    bc.stroke();
+
+    /* Corner filigree accents */
+    bc.strokeStyle = 'rgba(229, 183, 90, 0.42)';
+    bc.lineWidth = 1.8;
+    var corners = [
+      [14, 14, 1, 1],
+      [stageW - 14, 14, -1, 1],
+      [14, stageH - 14, 1, -1],
+      [stageW - 14, stageH - 14, -1, -1]
+    ];
+    var ci, cx, cy, dx, dy;
+    for (ci = 0; ci < 4; ci++) {
+      cx = corners[ci][0];
+      cy = corners[ci][1];
+      dx = corners[ci][2];
+      dy = corners[ci][3];
+      bc.beginPath();
+      bc.moveTo(cx + dx * 18, cy);
+      bc.lineTo(cx, cy);
+      bc.lineTo(cx, cy + dy * 18);
+      bc.stroke();
+    }
+
+    /* Bake subtle CRT scanlines directly into static bg cache (zero per-frame full-screen fill) */
+    if (!settings.reduceFlash && scanlinePattern) {
+      bc.fillStyle = scanlinePattern;
+      bc.fillRect(0, 0, stageW, stageH);
+    }
   }
 
   function buildFeltPattern() {
@@ -3215,7 +3690,10 @@
     if (!dom.stage || !canvas) {
       return;
     }
-    var r = dom.stage.getBoundingClientRect();
+    var r = canvas.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) {
+      r = dom.stage.getBoundingClientRect();
+    }
     stageW = Math.max(300, Math.round(r.width));
     stageH = Math.max(300, Math.round(r.height));
     dpr = Math.min(global.devicePixelRatio || 1, 2);
@@ -3225,6 +3703,8 @@
       fxCanvas.width = Math.round(stageW * dpr);
       fxCanvas.height = Math.round(stageH * dpr);
     }
+    rebuildBgCache();
+    refreshTableRect();
     if (state.screen === 'play') {
       layoutHandVisuals(false);
       layoutPlayedVisuals(false);
@@ -3667,49 +4147,11 @@
   }
 
   function renderBackground(c) {
-    /* Emerald velvet base */
-    if (feltPattern) {
-      c.fillStyle = feltPattern;
-      c.fillRect(0, 0, stageW, stageH);
+    if (bgCacheCanvas) {
+      c.drawImage(bgCacheCanvas, 0, 0, stageW, stageH);
     } else {
       c.fillStyle = '#0a291f';
       c.fillRect(0, 0, stageW, stageH);
-    }
-
-    /* Radial table spotlight */
-    var rad = c.createRadialGradient(stageW * 0.5, stageH * 0.45, 24, stageW * 0.5, stageH * 0.48, Math.max(stageW, stageH) * 0.68);
-    rad.addColorStop(0, 'rgba(32, 108, 78, 0.28)');
-    rad.addColorStop(0.58, 'rgba(9, 36, 27, 0.12)');
-    rad.addColorStop(1, 'rgba(2, 10, 7, 0.72)');
-    c.fillStyle = rad;
-    c.fillRect(0, 0, stageW, stageH);
-
-    /* Gilded copper inner trim */
-    c.strokeStyle = 'rgba(229, 183, 90, 0.24)';
-    c.lineWidth = 1.2;
-    drawRoundedRect(c, 8, 8, stageW - 16, stageH - 16, 14);
-    c.stroke();
-
-    /* Corner filigree accents */
-    c.strokeStyle = 'rgba(229, 183, 90, 0.42)';
-    c.lineWidth = 1.8;
-    var corners = [
-      [14, 14, 1, 1],
-      [stageW - 14, 14, -1, 1],
-      [14, stageH - 14, 1, -1],
-      [stageW - 14, stageH - 14, -1, -1]
-    ];
-    var ci, cx, cy, dx, dy;
-    for (ci = 0; ci < 4; ci++) {
-      cx = corners[ci][0];
-      cy = corners[ci][1];
-      dx = corners[ci][2];
-      dy = corners[ci][3];
-      c.beginPath();
-      c.moveTo(cx + dx * 18, cy);
-      c.lineTo(cx, cy);
-      c.lineTo(cx, cy + dy * 18);
-      c.stroke();
     }
 
     /* Drifting golden dust motes */
@@ -3722,6 +4164,10 @@
       c.arc(m.x * stageW, m.y * stageH, m.r, 0, Math.PI * 2);
       c.fill();
     }
+  }
+
+  function isFirstHandGuideVisible() {
+    return !!(dom['first-hand-guide'] && !dom['first-hand-guide'].classList.contains('hidden'));
   }
 
   function renderTableMotif(c, rect) {
@@ -3742,7 +4188,7 @@
     c.stroke();
     c.restore();
 
-    if (state.playedTiles.length === 0 && !fateDieAnim && !state.fateOpen) {
+    if (state.playedTiles.length === 0 && !fateDieAnim && !state.fateOpen && !isFirstHandGuideVisible()) {
       var sz = computeTileSize(rect.w, rect.h, 6);
       var gap = Math.min(10, sz.gap + 2);
       var totalW = 5 * sz.w + 4 * gap;
@@ -3943,6 +4389,11 @@
 
   function renderCRTScanlines(c) {
     if (settings.reduceFlash) {
+      return;
+    }
+    if (scanlinePattern) {
+      c.fillStyle = scanlinePattern;
+      c.fillRect(0, 0, stageW, stageH);
       return;
     }
     c.fillStyle = 'rgba(0, 0, 0, 0.045)';
@@ -4178,13 +4629,12 @@
       blazingSparkTimer -= dt;
       if (blazingSparkTimer <= 0) {
         blazingSparkTimer = settings.reduceFlash ? 0.20 : 0.095;
-        var smRect = dom['score-machine'].getBoundingClientRect();
-        var stRect = dom.stage.getBoundingClientRect();
-        if (smRect.width > 20) {
+        var smRect = cachedScoreMachineRect || getElementRectInStage(dom['score-machine'], null);
+        if (smRect && smRect.w > 20) {
           particles.push({
             kind: 'flame',
-            x: (smRect.left - stRect.left) + Math.random() * smRect.width,
-            y: (smRect.top - stRect.top) + 3,
+            x: smRect.x + Math.random() * smRect.w,
+            y: smRect.y + 3,
             vx: (Math.random() - 0.5) * 28,
             vy: -34 - Math.random() * 44,
             size: 2.2 + Math.random() * 2.8,
@@ -4276,11 +4726,10 @@
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    /* Unshaken solid felt base guarantees zero black seams at any shake angle */
-    ctx.fillStyle = '#071d16';
-    ctx.fillRect(0, 0, stageW, stageH);
-
     if (shakeActive) {
+      /* Unshaken solid felt base guarantees zero black seams at any shake angle */
+      ctx.fillStyle = '#071d16';
+      ctx.fillRect(0, 0, stageW, stageH);
       ctx.translate(stageW * 0.5 + shakeOx, stageH * 0.5 + shakeOy);
       ctx.rotate(shakeRoll);
       ctx.scale(shakeOverscan, shakeOverscan);
@@ -4393,22 +4842,32 @@
       ctx.restore();
     }
 
-    renderCRTScanlines(ctx);
+    if (!bgCacheCanvas) {
+      renderCRTScanlines(ctx);
+    }
     ctx.restore();
 
-    /* Render Foreground FX Overlay Canvas (above HUD cards, below modals) */
+    /* Render Foreground FX Overlay Canvas (skip full-screen clear on idle frames) */
     if (fxCtx) {
-      fxCtx.save();
-      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      fxCtx.clearRect(0, 0, stageW, stageH);
-      if (shakeActive) {
-        fxCtx.translate(stageW * 0.5 + shakeOx, stageH * 0.5 + shakeOy);
-        fxCtx.rotate(shakeRoll);
-        fxCtx.scale(shakeOverscan, shakeOverscan);
-        fxCtx.translate(-stageW * 0.5, -stageH * 0.5);
+      var hasFx = (particles.length > 0 || floatingTexts.length > 0);
+      if (hasFx || fxCanvasDirty) {
+        fxCtx.save();
+        fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        fxCtx.clearRect(0, 0, stageW, stageH);
+        if (hasFx) {
+          if (shakeActive) {
+            fxCtx.translate(stageW * 0.5 + shakeOx, stageH * 0.5 + shakeOy);
+            fxCtx.rotate(shakeRoll);
+            fxCtx.scale(shakeOverscan, shakeOverscan);
+            fxCtx.translate(-stageW * 0.5, -stageH * 0.5);
+          }
+          renderParticlesAndPopups(fxCtx);
+          fxCanvasDirty = true;
+        } else {
+          fxCanvasDirty = false;
+        }
+        fxCtx.restore();
       }
-      renderParticlesAndPopups(fxCtx);
-      fxCtx.restore();
     }
 
     scheduleNextFrame();
@@ -4419,9 +4878,9 @@
     if (state.screen !== 'play' || state.phase !== 'playing') {
       return null;
     }
-    var r = dom.stage.getBoundingClientRect();
-    var px = clientX - r.left;
-    var py = clientY - r.top;
+    var base = getCanvasBaseRect();
+    var px = (clientX - base.left) * base.scaleX;
+    var py = (clientY - base.top) * base.scaleY;
 
     var useSwipeBand = !!(isSwiping || swipeActive);
     var rect = getTableRect();
@@ -4499,9 +4958,9 @@
     }
 
     function handleCanvasMove(clientX, clientY, isTouch) {
-      var sr = dom.stage ? dom.stage.getBoundingClientRect() : { left: 0, top: 0 };
-      pointerStageX = clientX - sr.left;
-      pointerStageY = clientY - sr.top;
+      var base = getCanvasBaseRect();
+      pointerStageX = (clientX - base.left) * base.scaleX;
+      pointerStageY = (clientY - base.top) * base.scaleY;
 
       if (swipeActive && state.screen === 'play' && state.phase === 'playing') {
         var swipeUid = hitTestHandTile(clientX, clientY, true);
@@ -4638,6 +5097,7 @@
 
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
+        cancelStageOathArm(true);
         haltFrameLoop();
       } else {
         lastFrameTs = 0;
@@ -4645,7 +5105,10 @@
       }
     }, false);
 
-    global.addEventListener('pagehide', haltFrameLoop, false);
+    global.addEventListener('pagehide', function () {
+      cancelStageOathArm(true);
+      haltFrameLoop();
+    }, false);
     global.addEventListener('pageshow', function () {
       if (!document.hidden) {
         lastFrameTs = 0;
@@ -4685,8 +5148,12 @@
     });
 
     dom['hud-deck'].addEventListener('click', openDeckPopover);
+    if (dom['btn-recommend']) {
+      dom['btn-recommend'].addEventListener('click', recommendBestSelection);
+    }
     dom['btn-sort'].addEventListener('click', function () {
       if (state.phase !== 'playing') return;
+      cancelStageOathArm(true);
       state.sortMode = (state.sortMode === 'rank') ? 'suit' : 'rank';
       sortHand(false);
     });
@@ -4697,6 +5164,34 @@
     if (dom['btn-oath']) {
       dom['btn-oath'].addEventListener('click', activateStageOath);
     }
+    if (dom['btn-oath-cancel']) {
+      dom['btn-oath-cancel'].addEventListener('click', function () {
+        cancelStageOathArm(false);
+      });
+    }
+    if (dom['btn-guide-next']) {
+      dom['btn-guide-next'].addEventListener('click', advanceFirstHandGuide);
+    }
+    if (dom['btn-guide-skip']) {
+      dom['btn-guide-skip'].addEventListener('click', function () {
+        dismissFirstHandGuide(true);
+      });
+    }
+
+    /* Tapping outside the Oath button / confirm strip cancels the armed confirmation */
+    document.addEventListener(global.PointerEvent ? 'pointerdown' : 'mousedown', function (ev) {
+      if (!state.oathArmed) {
+        return;
+      }
+      var target = ev.target;
+      if (dom['btn-oath'] && (target === dom['btn-oath'] || dom['btn-oath'].contains(target))) {
+        return;
+      }
+      if (dom['oath-confirm-bar'] && (target === dom['oath-confirm-bar'] || dom['oath-confirm-bar'].contains(target))) {
+        return;
+      }
+      cancelStageOathArm(true);
+    }, true);
 
     /* Fate Dice Popover */
     dom['btn-fate-cancel'].addEventListener('click', function () {
@@ -4771,6 +5266,7 @@
     dom['sw-reduce-flash'].addEventListener('click', function () {
       settings.reduceFlash = !settings.reduceFlash;
       syncSettingsUI();
+      rebuildBgCache();
       Audio.playButton();
     });
 
@@ -4822,6 +5318,8 @@
       if (key === 'Escape' || code === 'Escape') {
         if (isAnyModalOpen()) {
           closeAllModals();
+        } else if (state.oathArmed) {
+          cancelStageOathArm(false);
         } else if (state.fateOpen) {
           closeFatePopover();
         } else {
@@ -4864,11 +5362,14 @@
         }
       } else if (key === 'r' || key === 'R') {
         doReroll();
+      } else if (key === 'h' || key === 'H') {
+        recommendBestSelection();
       } else if (key === 'd' || key === 'D') {
         openFatePopover();
       } else if (key === 'o' || key === 'O') {
         activateStageOath();
       } else if (key === 's' || key === 'S') {
+        cancelStageOathArm(true);
         state.sortMode = (state.sortMode === 'rank') ? 'suit' : 'rank';
         sortHand(false);
       }

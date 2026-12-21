@@ -458,6 +458,21 @@
     playTone(760 * pVar, 'triangle', 0, 0.045, 0.105 * gVar, 880 * pVar);
   }
 
+  function playRecommend() {
+    unlock();
+    /* Crisp ascending jade-chime triad for recommended hand auto-pick */
+    var notes = [659.25, 987.77, 1318.51];
+    var pVar = pitchVar();
+    var i, off, f;
+    for (i = 0; i < notes.length; i++) {
+      off = i * 0.045;
+      f = notes[i] * pVar;
+      playNoiseBurst(off, 0.012, 3600 + i * 350, 3.0, 0.085, 'bandpass', sfxGain, 0.0015);
+      playTone(f, 'sine', off, 0.14, 0.135, f * 1.006);
+      playTone(f * 2, 'triangle', off + 0.003, 0.07, 0.042);
+    }
+  }
+
   function playError() {
     unlock();
     /* Warm muffled dual-mode wood knock (210->145Hz + 315->220Hz, LP 700Hz) */
@@ -897,6 +912,7 @@
     playTileClack: playTileClack,
     playDiscard: playDiscard,
     playButton: playButton,
+    playRecommend: playRecommend,
     playError: playError,
     playDiceRoll: playDiceRoll,
     playDiceLand: playDiceLand,

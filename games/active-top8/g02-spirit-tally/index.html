@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="format-detection" content="telephone=no">
   <title>灵筹天算</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -143,6 +144,10 @@
                 <span class="eq-val" id="hud-hand-total">0</span>
               </div>
             </div>
+            <div class="oath-confirm-bar hidden" id="oath-confirm-bar" role="alert">
+              <span class="oath-confirm-text" id="oath-confirm-text">门槛+35% · 少1手 · +1掷+1灵 · 赏金×2</span>
+              <button type="button" class="mini-btn oath-cancel-btn" id="btn-oath-cancel">取消</button>
+            </div>
           </div>
         </div>
 
@@ -150,6 +155,17 @@
           <!-- Open Table Window over Canvas -->
           <div class="table-open-zone" id="table-open-zone">
             <div id="speedup-pill" class="speedup-pill hidden" aria-hidden="true">×2.2 疾算中</div>
+            <!-- First-Hand 3-Step Plain-Language Guide -->
+            <div class="first-hand-guide hidden" id="first-hand-guide" role="region" aria-label="新手三步引导">
+              <div class="guide-body">
+                <span class="guide-step-badge" id="guide-step-badge">1/3</span>
+                <span class="guide-text" id="guide-text">点选下方 1–5 张玉牌凑牌型，或点「推荐选牌」一键选出当前最优组合</span>
+              </div>
+              <div class="guide-actions">
+                <button type="button" class="mini-btn guide-next-btn hidden" id="btn-guide-next">下一步</button>
+                <button type="button" class="mini-btn guide-skip-btn" id="btn-guide-skip">跳过</button>
+              </div>
+            </div>
             <!-- Fate Dice Popover -->
             <div class="fate-popover hidden" id="fate-popover" role="dialog" aria-label="天机改命骰">
               <div class="fate-head">
@@ -196,6 +212,7 @@
             <button type="button" class="deck-pill deck-pill-btn" id="hud-deck" aria-label="查看牌库余牌">牌库 29/36</button>
             <span class="select-pill" id="hud-selected">已选 0/5</span>
             <div class="hand-tool-btns">
+              <button type="button" class="mini-btn mini-recommend" id="btn-recommend" aria-label="一键推荐最优选牌">推荐选牌</button>
               <button type="button" class="mini-btn" id="btn-sort">按点数</button>
               <button type="button" class="mini-btn" id="btn-clear">清空</button>
             </div>
@@ -216,7 +233,7 @@
               <span class="act-count" id="hud-fate-aura">灵气 2</span>
             </button>
           </div>
-          <div class="kbd-hint">键盘：1-7选牌 · Space落筹 · R重掷 · D改命 · O立誓 · S排序 · Esc设置</div>
+          <div class="kbd-hint">键盘：1-7选牌 · H荐牌 · Space落筹 · R重掷 · D改命 · O立誓 · S排序 · Esc设置</div>
         </div>
       </section>
 
