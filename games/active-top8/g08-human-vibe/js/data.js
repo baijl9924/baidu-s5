@@ -455,8 +455,98 @@
     return '双红灯润去吃锅 · 速测今晚谁请全糖波霸配红油锅！';
   }
 
+  var MUTATORS = [
+    {
+      id: 'standard',
+      shortLabel: '标准日',
+      label: '标准摸鱼日',
+      tagline: '07:55 早八到 01:30 内耗 · 极限骚操作爆燃狂热送体面盾',
+      speedMult: 1.0,
+      durMult: 1.0,
+      feverChargeMult: 1.0,
+      scoreMult: 1.0,
+      startFever: 0,
+      stuntWindowMult: 1.0,
+      shieldStuntNeed: 0,
+      accent: '#2ED8A3'
+    },
+    {
+      id: 'iced_coffee',
+      shortLabel: '☕续命',
+      label: '冰美式续命',
+      tagline: '词条生效：极限判定宽 +25% · 狂热充能 ×1.35 · 开局自带热身',
+      speedMult: 1.02,
+      durMult: 1.0,
+      feverChargeMult: 1.35,
+      scoreMult: 1.15,
+      startFever: 25,
+      stuntWindowMult: 1.25,
+      shieldStuntNeed: 0,
+      accent: '#FF9F1C'
+    },
+    {
+      id: 'monday_rush',
+      shortLabel: '⚡狂飙',
+      label: '周一早高峰',
+      tagline: '词条生效：全局提速 1.16× · 得分 ×1.5 · 开局预热 48% 狂热',
+      speedMult: 1.16,
+      durMult: 1.0,
+      feverChargeMult: 1.25,
+      scoreMult: 1.5,
+      startFever: 48,
+      stuntWindowMult: 1.08,
+      shieldStuntNeed: 0,
+      accent: '#FF5A5F'
+    },
+    {
+      id: 'boss_behind',
+      shortLabel: '🎭硬核',
+      label: '导师在背后',
+      tagline: '词条生效：限时 -12% 极限压迫 · 得分 ×1.65 · 每2次骚操作送盾',
+      speedMult: 1.06,
+      durMult: 0.88,
+      feverChargeMult: 1.3,
+      scoreMult: 1.65,
+      startFever: 30,
+      stuntWindowMult: 1.0,
+      shieldStuntNeed: 2,
+      accent: '#9B5DE5'
+    }
+  ];
+
+  function getMutatorById(id) {
+    for (var i = 0; i < MUTATORS.length; i++) {
+      if (MUTATORS[i].id === id) return MUTATORS[i];
+    }
+    return MUTATORS[0];
+  }
+
+  var FEVER_DANMAKU = {
+    stunt: [
+      '这波操作建议申遗！',
+      '活人浓度直接拉爆！',
+      '奥斯卡评委连夜起身鼓掌',
+      '丝滑得像涂了黄油！',
+      '舍友：你管这叫装正常？',
+      '手速已超纲，请交出秘籍'
+    ],
+    fever: [
+      '★ MAX 活人狂热！影帝附体！',
+      '★ 狂热 ×3！体面急救盾已就位！',
+      '★ 全场尖叫！这才是真活人！'
+    ],
+    shield: [
+      '体面盾救场！差点就社死了',
+      '演得滴水不漏！没人看见！',
+      '假装无事发生，继续装正常！'
+    ]
+  };
+
   var api = {
     ACTS: ACTS,
+    MUTATORS: MUTATORS,
+    getMutatorById: getMutatorById,
+    FEVER_DANMAKU: FEVER_DANMAKU,
     MEME_AMMO: MEME_AMMO,
     MEME_HIT_WORDS: MEME_HIT_WORDS,
     QUESTIONS: QUESTIONS,
