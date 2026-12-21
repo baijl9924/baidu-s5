@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>赛博打窝：全塘捞活人</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="赛博打窝：全塘捞活人鱼塘主画布"></canvas>
+
+    <header class="hud-top is-hidden" id="hud-top">
+      <div class="hud-controls">
+        <button type="button" class="stamp-btn" id="btn-pause" aria-label="暂停游戏">暂停</button>
+        <button type="button" class="stamp-btn" id="btn-mute" aria-label="切换音效">声开</button>
+        <div class="hud-tag" id="hud-wave">W1 · 晨露</div>
+      </div>
+      <div class="hud-metrics">
+        <div class="hud-pill" id="hud-score">0分 · ×1</div>
+        <div class="hud-pill hud-koi" id="hud-koi">活人 0/1</div>
+      </div>
+    </header>
+
+    <section class="overlay" id="overlay-title" aria-label="开塘主页">
+      <div class="paper-card title-card">
+        <div class="seal-mark" aria-hidden="true">清塘</div>
+        <p class="eyebrow">青瓷水产 · 图灵清塘局</p>
+        <h1 class="game-title">赛博打窝：全塘捞活人</h1>
+        <p class="game-sub">打窝聚爆人机蓝鱼，一划搅涡清屏捞活人！</p>
+
+        <div class="guide-strip">
+          <div class="guide-step">
+            <span class="step-num">壹</span>
+            <span class="step-txt">点水打窝</span>
+          </div>
+          <div class="guide-step">
+            <span class="step-num">贰</span>
+            <span class="step-txt">一划搅涡</span>
+          </div>
+          <div class="guide-step">
+            <span class="step-num">叁</span>
+            <span class="step-txt">独游捞活人</span>
+          </div>
+        </div>
+
+        <p class="best-line is-hidden" id="title-best">历史最高：0 分</p>
+
+        <button type="button" class="vermilion-btn" id="btn-start">开塘打窝</button>
+        <p class="micro-hint">触屏点窝拖划 · 键鼠左键或 WASD + 空格/K</p>
+      </div>
+    </section>
+
+    <section class="overlay is-hidden" id="overlay-pick" aria-label="竹签择技">
+      <div class="paper-card pick-card">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow" id="pick-eyebrow">波次通关 · 赠签一枚</p>
+            <h2 class="card-title">竹签择技 · 三选一</h2>
+          </div>
+          <div class="seal-mini" aria-hidden="true">择签</div>
+        </div>
+        <p class="pick-tip" id="pick-tip">任选一枚入囊，配成双签可激起共振奇效。</p>
+        <div class="slip-list" id="slip-list"></div>
+      </div>
+    </section>
+
+    <section class="overlay is-hidden" id="overlay-pause" aria-label="暂停">
+      <div class="paper-card pause-card">
+        <p class="eyebrow">青瓷塘岸</p>
+        <h2 class="card-title">歇竿小憩</h2>
+        <p class="card-desc">切离页面将自动停帧静音，随时归塘续战。</p>
+        <div class="owned-slips" id="pause-slips"></div>
+        <div class="btn-stack">
+          <button type="button" class="vermilion-btn" id="btn-resume">继续清塘</button>
+          <div class="btn-row">
+            <button type="button" class="ink-ghost-btn" id="btn-mute-pause">音效：开</button>
+            <button type="button" class="ink-ghost-btn" id="btn-restart-pause">重开一塘</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay is-hidden" id="overlay-result" aria-label="水产战报">
+      <div class="paper-card receipt-card">
+        <div class="receipt-top">
+          <div>
+            <p class="eyebrow" id="result-eyebrow">今日清塘水产战报</p>
+            <h2 class="card-title" id="result-title">满月封王</h2>
+          </div>
+          <div class="receipt-seal" id="result-seal">大吉</div>
+        </div>
+
+        <div class="receipt-body">
+          <div class="polaroid-wrap">
+            <canvas id="polaroid-canvas" width="280" height="210" aria-label="本局高光抓拍"></canvas>
+            <p class="polaroid-caption" id="polaroid-caption">沸塘实拍 · 现场存证</p>
+          </div>
+
+          <div class="receipt-details">
+            <div class="bounty-strip" id="bounty-strip" aria-label="三星赏格">
+              <span class="bounty-stamp" id="star-crown">☆封王·破W6</span>
+              <span class="bounty-stamp" id="star-whale">☆鲸吞·连20</span>
+              <span class="bounty-stamp" id="star-sight">☆慧眼·识伪</span>
+            </div>
+
+            <p class="receipt-quip" id="receipt-quip">「满月封王收竿！」</p>
+
+            <div class="stat-grid">
+              <div class="stat-cell">
+                <span class="stat-k">本塘总分</span>
+                <strong class="stat-v" id="stat-score">0</strong>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-k">捞起活人</span>
+                <strong class="stat-v" id="stat-koi">0 条</strong>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-k">最高连吞</span>
+                <strong class="stat-v" id="stat-swallow">0 条</strong>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-k">拆穿伪人</span>
+                <strong class="stat-v" id="stat-fake">0 次</strong>
+              </div>
+            </div>
+
+            <div class="owned-slips compact" id="result-slips"></div>
+            <p class="res-hook" id="result-res-hook">共振图鉴 0/6 · 下局可凑「肆+伍 → 酸辣永动弹球」</p>
+
+            <div class="btn-row result-actions">
+              <button type="button" class="gold-btn is-hidden" id="btn-endless">闯无尽沸塘</button>
+              <button type="button" class="vermilion-btn" id="btn-restart">再打一窝</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="rotate-guard" aria-live="polite">
+    <div class="paper-card">
+      <p class="eyebrow">青瓷塘岸提示</p>
+      <h2 class="card-title">请竖屏执勺清塘</h2>
+      <p class="card-desc">请将手机旋转为竖屏，获得最佳打窝与搅涡视野。</p>
+    </div>
+  </div>
+
+  <script src="./js/sim.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/render.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>
