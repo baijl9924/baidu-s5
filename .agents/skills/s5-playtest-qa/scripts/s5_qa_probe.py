@@ -21,6 +21,7 @@ import http.server
 import json
 import math
 import os
+import shutil
 import socketserver
 import sys
 import threading
@@ -820,6 +821,28 @@ def collect_findings(results: list[dict[str, Any]], storage_probe: dict[str, Any
     return {"p0": p0, "p1": p1, "p2": p2}
 
 
+def launch_chromium(pw: Any) -> Any:
+    """Launch Playwright Chromium, falling back to system Chrome/Chromium (e.g. on Linux servers)."""
+    try:
+        return pw.chromium.launch(headless=True)
+    except Exception:
+        for candidate in (
+            os.environ.get("CHROME_BIN"),
+            shutil.which("google-chrome"),
+            shutil.which("chromium"),
+            shutil.which("chromium-browser"),
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium",
+        ):
+            if candidate and Path(candidate).is_file():
+                return pw.chromium.launch(
+                    headless=True,
+                    executable_path=candidate,
+                    args=["--no-sandbox", "--disable-dev-shm-usage"],
+                )
+        raise
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Baidu S5 multi-viewport runtime QA probe")
     parser.add_argument("game_dir", help="Path to unpacked game directory containing index.html")
@@ -868,7 +891,7 @@ def main() -> int:
     storage_probe: dict[str, Any] | None = None
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+            browser = launch_chromium(pw)
             for idx, vp_name in enumerate(vp_names):
                 res = run_viewport_probe(
                     browser=browser,
