@@ -832,6 +832,23 @@
     playTone({ type: 'sine', freq: N.G6, freqEnd: N.G6 * 1.01, dur: 0.17, vol: 0.22, delay: 0.115, jitter: 0 });
   }
 
+  function playDecoyPlace() {
+    // Crisp wooden signpost stake thump + playful cardboard pop
+    playTone({ type: 'triangle', freq: 240, freqEnd: 112, dur: 0.085, vol: 0.30, jitter: 0.02 });
+    playTone({ type: 'sine', freq: N.G4, freqEnd: N.C5, dur: 0.09, vol: 0.22, delay: 0.028, jitter: 0 });
+    playNoiseBurst(0.04, 1450, 0.18, 0.005);
+  }
+
+  function playDecoyBonk() {
+    // Cartoon cardboard THWACK + spring BOING + dizzy comic chime!
+    duckBgm(0.42, 0.32);
+    playNoiseBurst(0.065, 760, 0.30, 0);
+    playTone({ type: 'triangle', freq: 190, freqEnd: 580, dur: 0.14, vol: 0.32, delay: 0.02, jitter: 0.02 });
+    playTone({ type: 'sine', freq: 560, freqEnd: 290, dur: 0.15, vol: 0.24, delay: 0.11, jitter: 0.02 });
+    playTone({ type: 'sine', freq: N.C6, freqEnd: N.G5, dur: 0.12, vol: 0.17, delay: 0.18, jitter: 0 });
+    playTone({ type: 'sine', freq: N.Eb5, freqEnd: N.C6, dur: 0.13, vol: 0.16, delay: 0.25, jitter: 0 });
+  }
+
   function playTick(urgent) {
     playTone({
       type: urgent ? 'triangle' : 'sine',
@@ -869,6 +886,8 @@
     playReject: playReject,
     playUndo: playUndo,
     playBaitBonus: playBaitBonus,
+    playDecoyPlace: playDecoyPlace,
+    playDecoyBonk: playDecoyBonk,
     playTick: playTick
   };
 

@@ -91,22 +91,32 @@
             <span id="hud-dist-badge" class="dist-badge">距校门: 5步</span>
             <span id="hud-exits-badge" class="exits-badge">出口: --</span>
           </div>
-          <!-- Prime Tactical Action Slot: Dorm Double-Seal Charge Button <-> Auto-Sweep CTA -->
-          <button id="btn-double-seal" class="double-seal-btn" type="button" title="截断要道或诱踩陷阱充能2格后，单回合连拍2块路障 (快捷键 Q)">
-            <svg class="svg-icon svg-xs" viewBox="0 0 24 24" aria-hidden="true">
-              <path class="seal-bolt-fill" d="M13.5 2L4.5 13.5h6.2L9.5 22l10-12h-6.4z" fill="#ffd60a" stroke="#1b1b2f" stroke-width="2.3" stroke-linejoin="round"/>
-            </svg>
-            <span id="double-seal-label">双封</span>
-            <span id="double-seal-pips" class="seal-pips" aria-hidden="true">
-              <i class="pip"></i><i class="pip"></i>
-            </span>
-          </button>
-          <button id="btn-auto-sweep" class="auto-sweep-btn hidden" type="button">
-            <svg class="svg-icon svg-sm" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M13.5 2L4.5 13.5h6.2L9.5 22l10-12h-6.4z" fill="#ffd60a" stroke="#1b1b2f" stroke-width="2.2" stroke-linejoin="round"/>
-            </svg>
-            <span>一键收网<span class="key-hint"> (E)</span></span>
-          </button>
+          <!-- Prime Tactical Action Slot: Fake Gate Decoy + Dorm Double-Seal <-> Auto-Sweep CTA -->
+          <div class="intel-actions">
+            <button id="btn-decoy" class="decoy-btn" type="button" title="每局1次：在内圈空绿格竖起纸板假校门，引诱2格内主角一头撞上并弹退晕眩1回合 (快捷键 F)">
+              <svg class="svg-icon svg-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 14v8" stroke="#1b1b2f" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M4 5h13l4 4.5-4 4.5H4z" fill="#fde047" stroke="#1b1b2f" stroke-width="2.2" stroke-linejoin="round"/>
+                <path d="M8 9.5h6.5M12.5 7.2l2.5 2.3-2.5 2.3" fill="none" stroke="#dc2626" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span id="decoy-label">假校门×1</span>
+            </button>
+            <button id="btn-double-seal" class="double-seal-btn" type="button" title="截断要道或诱踩陷阱充能2格后，单回合连拍2块路障 (快捷键 Q)">
+              <svg class="svg-icon svg-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path class="seal-bolt-fill" d="M13.5 2L4.5 13.5h6.2L9.5 22l10-12h-6.4z" fill="#ffd60a" stroke="#1b1b2f" stroke-width="2.3" stroke-linejoin="round"/>
+              </svg>
+              <span id="double-seal-label">双封</span>
+              <span id="double-seal-pips" class="seal-pips" aria-hidden="true">
+                <i class="pip"></i><i class="pip"></i>
+              </span>
+            </button>
+            <button id="btn-auto-sweep" class="auto-sweep-btn hidden" type="button">
+              <svg class="svg-icon svg-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M13.5 2L4.5 13.5h6.2L9.5 22l10-12h-6.4z" fill="#ffd60a" stroke="#1b1b2f" stroke-width="2.2" stroke-linejoin="round"/>
+              </svg>
+              <span>一键收网<span class="key-hint"> (E)</span></span>
+            </button>
+          </div>
         </div>
 
         <div id="canvas-stage" class="canvas-stage">
@@ -262,6 +272,7 @@
 
           <!-- Desktop-only Special Terrain Pop Guide -->
           <div class="desktop-legend-strip desktop-only" aria-hidden="true">
+            <span class="dleg-pill tag-decoy"><b>假校门(F)</b> 诱撞弹退</span>
             <span class="dleg-pill tag-freeze"><b>断网</b> 冻1回合</span>
             <span class="dleg-pill tag-slip"><b>手抖</b> 随机滑步</span>
             <span class="dleg-pill tag-portal"><b>传送</b> 闪现/可焊死</span>
@@ -374,11 +385,11 @@
           <div class="desktop-keys" aria-hidden="true">
             <span>WASD 移光标</span>
             <span>Space 拍障</span>
+            <span>F 假校门</span>
             <span>Q 双封</span>
             <span>Z 撤回</span>
             <span>E 收网</span>
             <span>B 配乐</span>
-            <span>M 静音</span>
             <span>R 重开</span>
           </div>
         </section>
@@ -453,7 +464,8 @@
             <h4>核心规则 &amp; 原创战术技说明</h4>
             <ul class="rules-list">
               <li><strong>校门绝杀判定</strong>：外圈黄格即校门绝杀线——主角一旦在未冻结状态下踏上黄格即宣告逃脱（拍路障无法拦截；若尚有「撤回」将暂停提醒并防误触，再点棋盘放弃则跨出判负）。</li>
-              <li><strong>宿管双封（充能技 · 快捷键 Q）</strong>：单步<strong>截断要道</strong>（令逃生距 +2 / 出口锐减 ≥6 / 隔格锁喉 / 焊死威胁传送门）或<strong>诱踩断网/手抖</strong>（未出界）均可充能 +1；攒满 2 格点击「双封就绪」可在单回合连续拍下 2 块路障，瞬间合龙缺口！</li>
+              <li><strong>纸板假校门（每局1次 · 快捷键 F）</strong>：点击「假校门×1」并在内圈空绿格竖起出口指示牌，可强力引诱 2 格内的主角掉头扑上去！撞上纸板后立刻<strong>向内弹退 1 格并晕眩 1 回合</strong>，同时触发双封充能 +1（极速模式 +3.0s），关键时刻可破边界双岔口！</li>
+              <li><strong>宿管双封（充能技 · 快捷键 Q）</strong>：单步<strong>截断要道</strong>（令逃生距 +2 / 出口锐减 ≥6 / 隔格锁喉 / 焊死威胁传送门）或<strong>诱踩假校门/断网/手抖</strong>（未出界）均可充能 +1；攒满 2 格点击「双封就绪」可在单回合连续拍下 2 块路障，瞬间合龙缺口！</li>
               <li><strong>校园网断连（蓝格）</strong>：踩中后原地转圈冻结 1 回合；未出界即触发双封充能 +1（极速模式同步 +3.0s）。</li>
               <li><strong>食堂阿姨手抖（橙格）</strong>：踩中后随机滑向相邻 1 格；未滑出界即触发双封充能 +1（极速模式同步 +3.0s）。</li>
               <li><strong>如何呢传送门（紫格）</strong>：成对双向一次性传送；可直接拍路障把传送门焊死！</li>
