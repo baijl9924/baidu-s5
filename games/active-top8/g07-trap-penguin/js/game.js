@@ -217,8 +217,6 @@
   var btnResultPrimary = document.getElementById('btn-result-primary');
   var btnResultRetry = document.getElementById('btn-result-retry');
   var btnSavePoster = document.getElementById('btn-save-poster');
-  var btnCopyReport = document.getElementById('btn-copy-report');
-  var copyReportLabel = document.getElementById('copy-report-label');
 
   var btnModeCampaign = document.getElementById('btn-mode-campaign');
   var btnModeDaily = document.getElementById('btn-mode-daily');
@@ -1078,10 +1076,10 @@
     state.steps = snap.steps;
     state.wasSealed = snap.wasSealed;
     state.tacticalEnergy = snap.tacticalEnergy || 0;
-    state.doubleSealArmed = !!snap.doubleSealArmed;
+    state.doubleSealArmed = false;
     state.doubleSealPending = snap.doubleSealPending || 0;
     state.decoyLeft = (typeof snap.decoyLeft === 'number') ? snap.decoyLeft : 1;
-    state.decoyArmed = !!snap.decoyArmed;
+    state.decoyArmed = false;
     state.stunKind = snap.stunKind || 'freeze';
     state.interceptStreak = snap.interceptStreak || 0;
     state.borderRescueWarnedAt = 0;
@@ -2151,37 +2149,43 @@
     return true;
   }
 
+  function triggerDecoyImpact(decoyEv, finalPos, frozenTurns, floaterText) {
+    state.frozenTurns = frozenTurns;
+    state.stunKind = 'decoy';
+    state.roundStats.decoyBaited++;
+    rebuildDynamicMasks();
+    var dFromPt = cellToPixel(decoyEv.from.r, decoyEv.from.c);
+    Audio.playDecoyBonk();
+    hitStop.trigger(46, 0.1);
+    camera.add(0.26);
+    flasher.trigger('#fde047', 0.22);
+    triggerHaptic([16, 18, 24], false);
+    ripples.spawn(dFromPt.x, dFromPt.y, metrics.hexR * 0.55, metrics.hexR * 3.1, '#f59e0b', 0.45);
+    particles.burst(dFromPt.x, dFromPt.y, 16, ['#fde047', '#f97316', '#ef4444', '#ffffff'], {
+      minSpeed: 65, maxSpeed: 195, size: 5.2, maxLife: 0.56, gravity: 170, shape: 'star'
+    });
+    floaters.spawn(dFromPt.x, dFromPt.y - metrics.hexR * 1.55, floaterText || '撞上假校门！弹退+晕1回合!', '#78350f', '#fde047', 13.5);
+    if (!AI.isBorderCell(finalPos.r, finalPos.c, BOARD_SIZE)) {
+      grantTrapBaitBonus(dFromPt);
+    }
+    setBubble(pickSkinEventQuip('decoy'), 2.2);
+    updateHUD();
+    startCharAnim('decoy', decoyEv.from.r, decoyEv.from.c, finalPos.r, finalPos.c, 0.21, null, function () {
+      if (state.screen !== 'playing') return;
+      state.pos = { r: finalPos.r, c: finalPos.c };
+      state.squashX = 1.32;
+      state.squashY = 0.72;
+      finishAITurn();
+    });
+  }
+
   function processSpecialEvents(resolved) {
     if (state.screen !== 'playing') return;
     var ev0 = resolved.events[0];
     var finalPos = resolved.pos;
 
     if (ev0.type === 'decoy') {
-      state.frozenTurns = resolved.frozenTurns;
-      state.stunKind = 'decoy';
-      state.roundStats.decoyBaited++;
-      var dFromPt = cellToPixel(ev0.from.r, ev0.from.c);
-      Audio.playDecoyBonk();
-      hitStop.trigger(46, 0.1);
-      camera.add(0.26);
-      flasher.trigger('#fde047', 0.22);
-      triggerHaptic([16, 18, 24], false);
-      ripples.spawn(dFromPt.x, dFromPt.y, metrics.hexR * 0.55, metrics.hexR * 3.1, '#f59e0b', 0.45);
-      particles.burst(dFromPt.x, dFromPt.y, 16, ['#fde047', '#f97316', '#ef4444', '#ffffff'], {
-        minSpeed: 65, maxSpeed: 195, size: 5.2, maxLife: 0.56, gravity: 170, shape: 'star'
-      });
-      floaters.spawn(dFromPt.x, dFromPt.y - metrics.hexR * 1.55, '撞上假校门！弹退+晕1回合!', '#78350f', '#fde047', 13.5);
-      if (!AI.isBorderCell(finalPos.r, finalPos.c, BOARD_SIZE)) {
-        grantTrapBaitBonus(dFromPt);
-      }
-      setBubble(pickSkinEventQuip('decoy'), 2.2);
-      startCharAnim('decoy', ev0.from.r, ev0.from.c, finalPos.r, finalPos.c, 0.21, null, function () {
-        if (state.screen !== 'playing') return;
-        state.pos = { r: finalPos.r, c: finalPos.c };
-        state.squashX = 1.32;
-        state.squashY = 0.72;
-        finishAITurn();
-      });
+      triggerDecoyImpact(ev0, finalPos, resolved.frozenTurns, '撞上假校门！弹退+晕1回合!');
       return;
     }
 
@@ -2234,11 +2238,13 @@
       camera.add(0.20);
       var slipMid = ev0.to;
       var sPt = cellToPixel(ev0.from.r, ev0.from.c);
+      var chainedEv = resolved.events.length > 1 ? resolved.events[1] : null;
+      var chainsToDecoy = !!(chainedEv && chainedEv.type === 'decoy');
       particles.burst(sPt.x, sPt.y, 10, ['#ff8c42', '#fed7aa', '#ffd60a'], {
         minSpeed: 50, maxSpeed: 150, size: 4.5
       });
       floaters.spawn(sPt.x, sPt.y - metrics.hexR * 1.5, '阿姨手抖！脚滑', '#9a3412', '#ffedd5', 12);
-      if (!AI.isBorderCell(finalPos.r, finalPos.c, BOARD_SIZE)) {
+      if (!chainsToDecoy && !AI.isBorderCell(finalPos.r, finalPos.c, BOARD_SIZE)) {
         grantTrapBaitBonus(sPt);
       }
       setBubble(pickSkinEventQuip('slip'), 2.0);
@@ -2249,20 +2255,23 @@
         state.squashX = 1.26;
         state.squashY = 0.76;
 
-        if (resolved.events.length > 1) {
-          var ev1 = resolved.events[1];
-          if (ev1.type === 'portal') {
+        if (chainedEv) {
+          if (chainedEv.type === 'decoy') {
+            triggerDecoyImpact(chainedEv, finalPos, resolved.frozenTurns, '滑撞假校门！弹退+晕1回合!');
+            return;
+          }
+          if (chainedEv.type === 'portal') {
             Audio.playPortal();
             hitStop.trigger(38, 0.1);
             camera.add(0.24);
             flasher.trigger('#c084fc', 0.20);
-            var pMid = cellToPixel(ev1.from.r, ev1.from.c);
+            var pMid = cellToPixel(chainedEv.from.r, chainedEv.from.c);
             var pDest = cellToPixel(finalPos.r, finalPos.c);
             particles.burst(pMid.x, pMid.y, 12, ['#a855f7', '#e9d5ff', '#ffd60a'], {
               minSpeed: 40, maxSpeed: 140, size: 5, shape: 'star'
             });
             ripples.spawn(pDest.x, pDest.y, metrics.hexR * 0.5, metrics.hexR * 2.8, '#a855f7', 0.42);
-            startCharAnim('portal', ev1.from.r, ev1.from.c, finalPos.r, finalPos.c, 0.20, null, function () {
+            startCharAnim('portal', chainedEv.from.r, chainedEv.from.c, finalPos.r, finalPos.c, 0.20, null, function () {
               if (state.screen !== 'playing') return;
               state.pos = { r: finalPos.r, c: finalPos.c };
               state.frozenTurns = resolved.frozenTurns;
@@ -2277,7 +2286,7 @@
             });
             return;
           }
-          if (ev1.type === 'freeze') {
+          if (chainedEv.type === 'freeze') {
             state.pos = { r: finalPos.r, c: finalPos.c };
             state.frozenTurns = resolved.frozenTurns;
             state.stunKind = 'freeze';
@@ -2960,13 +2969,12 @@
       }
     }
 
-    // Prime Tactical Action Slot: Fake Gate Decoy + Dorm Double-Seal <-> Auto-Sweep seamlessly!
+    // Auto-Sweep CTA in intel bar + Core Tactical Buttons in below-board dock
     var showSweep = (state.screen === 'playing' && state.sealed && !state.autoSweep.active && !state.autoSweep.pending);
     if (btnAutoSweep) {
       btnAutoSweep.classList.toggle('hidden', !showSweep);
     }
     if (btnDecoy) {
-      btnDecoy.classList.toggle('hidden', showSweep);
       var decoyAvail = state.decoyLeft > 0 && !state.sealed && state.screen === 'playing' && state.doubleSealPending === 0;
       var decoyArmNow = state.decoyArmed && decoyAvail;
       btnDecoy.classList.toggle('is-armed', decoyArmNow);
@@ -2979,7 +2987,6 @@
       }
     }
     if (btnDoubleSeal) {
-      btnDoubleSeal.classList.toggle('hidden', showSweep);
       var dsReady = state.tacticalEnergy >= 2 && !state.sealed && state.screen === 'playing' && state.doubleSealPending === 0;
       var dsArmed = state.doubleSealArmed && dsReady;
       var dsHalf = state.doubleSealPending > 0 && state.screen === 'playing';
@@ -3443,47 +3450,6 @@
       try { state.lastFocusBeforeModal.focus({ preventScroll: true }); } catch (e) {}
     }
     state.lastFocusBeforeModal = null;
-  }
-
-  // Wordle-Style 7x7 True Board-Sampled Campus Battle Report (ZERO external URLs, ZERO HTML textarea!)
-  function buildBattleReportText() {
-    var meta = state.lastResultMeta;
-    if (!meta) return '';
-    var starBar = '';
-    for (var i = 0; i < 3; i++) starBar += (i < meta.stars ? '\u2B50' : '\u2606');
-    var lines = [];
-    lines.push('【围住高雅企鹅】' + meta.masthead);
-    lines.push(starBar + ' | ' + meta.steps + '步' + (meta.isWin ? '拿下' : '放跑') + getActiveSkinName() + ' [' + meta.stamp + ']');
-    if (meta.badges && meta.badges.length > 0) {
-      lines.push('标签：' + meta.badges.join(' · '));
-    }
-    var r0 = Math.max(0, Math.min(BOARD_SIZE - 7, state.pos.r - 3));
-    var c0 = Math.max(0, Math.min(BOARD_SIZE - 7, state.pos.c - 3));
-    var charGlyph = meta.isWin ? '\uD83D\uDD12' : '\uD83D\uDCA8';
-    for (var r = r0; r < r0 + 7; r++) {
-      var rowStr = '';
-      for (var c = c0; c < c0 + 7; c++) {
-        var idx = r * BOARD_SIZE + c;
-        if (r === state.pos.r && c === state.pos.c) rowStr += charGlyph;
-        else if (state.grid[r][c] === Data.CELL_WALL) rowStr += (meta.isWin && sealedWallMask[idx]) ? '\uD83D\uDFE9' : '\u2B1B';
-        else if (AI.isBorderCell(r, c, BOARD_SIZE)) rowStr += '\uD83D\uDFE8';
-        else rowStr += '\u2B1C';
-      }
-      lines.push(rowStr);
-    }
-    lines.push('“' + meta.quote + '”');
-    if (meta.rankLine) lines.push(meta.rankLine);
-    lines.push('抓捕勋章 ' + countUnlockedAchievements() + '/' + Data.ACHIEVEMENTS.length + ' · 来校园围堵早八逃犯！');
-    return lines.join('\n');
-  }
-
-  function copyBattleReport() {
-    // S5 WebView E4: share via visual poster modal instead of text copy
-    if (typeof openPosterModal === 'function') {
-      openPosterModal();
-    } else if (aiBannerText) {
-      aiBannerText.textContent = '长按保存战报海报即可发寝室群晒图！';
-    }
   }
 
   // =========================================================================
@@ -5878,16 +5844,22 @@
     triggerResultSecondary();
   });
 
-  btnModeCampaign.addEventListener('click', function () {
-    hasUserGesture = true;
-    blurActiveButton();
-    Audio.init();
-    Audio.playUI();
-    if (state.mode !== 'campaign' || state.screen !== 'playing') {
+  if (btnModeCampaign) {
+    btnModeCampaign.addEventListener('click', function () {
+      hasUserGesture = true;
+      blurActiveButton();
+      Audio.init();
+      Audio.playUI();
+      var shouldInit = (state.mode !== 'campaign' || state.screen !== 'playing');
       state.mode = 'campaign';
-      initBoard();
-    }
-  });
+      closeSettingsModal();
+      if (shouldInit) {
+        initBoard();
+      } else {
+        updateHUD();
+      }
+    });
+  }
 
   if (btnModeDaily) {
     btnModeDaily.addEventListener('click', function () {
@@ -5895,25 +5867,35 @@
       blurActiveButton();
       Audio.init();
       Audio.playUI();
-      if (state.mode !== 'daily' || state.screen !== 'playing') {
-        state.mode = 'daily';
+      var shouldInit = (state.mode !== 'daily' || state.screen !== 'playing');
+      state.mode = 'daily';
+      closeSettingsModal();
+      if (shouldInit) {
         initBoard();
+      } else {
+        updateHUD();
       }
     });
   }
 
-  btnModeBlitz.addEventListener('click', function () {
-    hasUserGesture = true;
-    blurActiveButton();
-    Audio.init();
-    Audio.playUI();
-    if (state.mode !== 'blitz' || state.screen !== 'playing') {
+  if (btnModeBlitz) {
+    btnModeBlitz.addEventListener('click', function () {
+      hasUserGesture = true;
+      blurActiveButton();
+      Audio.init();
+      Audio.playUI();
+      var shouldInit = (state.mode !== 'blitz' || state.screen !== 'playing');
       state.mode = 'blitz';
-      state.blitzStreak = 0;
-      state.blitzSeed = makeFreshBlitzSeed(state.blitzSeed);
-      initBoard();
-    }
-  });
+      closeSettingsModal();
+      if (shouldInit) {
+        state.blitzStreak = 0;
+        state.blitzSeed = makeFreshBlitzSeed(state.blitzSeed);
+        initBoard();
+      } else {
+        updateHUD();
+      }
+    });
+  }
 
   if (btnDecoy) {
     btnDecoy.addEventListener('click', function () {
@@ -5985,15 +5967,6 @@
       Audio.init();
       Audio.playUI();
       openPosterModal();
-    });
-  }
-
-  if (btnCopyReport) {
-    btnCopyReport.addEventListener('click', function () {
-      hasUserGesture = true;
-      Audio.init();
-      Audio.playUI();
-      copyBattleReport();
     });
   }
 

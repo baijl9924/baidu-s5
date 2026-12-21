@@ -320,7 +320,7 @@ body {
   }
 
   .app-shell:not(.is-start-screen) .board-wrap {
-    flex: 0 1 396px;
+    flex: 0 1 444px;
   }
 
   .app-shell.is-start-screen .board-wrap {
@@ -504,7 +504,7 @@ body {
   color: #991b1b;
 }
 
-/* Board Intel Strip + Prime Tactical Skill Slot */
+/* Board Intel Strip + Auto-Sweep Slot */
 .board-intel-bar {
   position: relative;
   z-index: 3;
@@ -512,8 +512,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
-  min-height: 36px;
+  gap: 6px;
+  min-height: 34px;
   padding: 4px 9px;
   background: #fff8db;
   border-bottom: 2px dashed rgba(27, 27, 47, 0.24);
@@ -563,14 +563,15 @@ body {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 32px;
-  padding: 0 8px;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
+  height: 42px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
   background: linear-gradient(180deg, #fef9c3 0%, #fde047 100%);
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   color: var(--ink);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 900;
   white-space: nowrap;
   cursor: pointer;
@@ -585,38 +586,40 @@ body {
   background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
   color: #ffffff;
   border-color: var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   animation: sweepPulse 0.85s ease-in-out infinite alternate;
 }
 
 .decoy-btn.is-used,
 .decoy-btn:disabled {
-  background: #f1f5f9;
+  background: #e2e8f0;
   color: #64748b;
-  box-shadow: none;
-  opacity: 0.72;
+  box-shadow: 1px 1px 0 rgba(27, 27, 47, 0.45);
+  opacity: 0.78;
   cursor: default;
 }
 
 .decoy-btn:not(:disabled):active {
-  transform: translate(1px, 1px);
+  transform: translate(2px, 2px);
   box-shadow: 1px 1px 0 var(--ink);
 }
 
-/* Dorm Double-Seal Chargeable Tactical Skill Button (Battery Pips + Generous Touch Pill!) */
+/* Dorm Double-Seal Chargeable Tactical Skill Button (Battery Pips + Generous Touch Target!) */
 .double-seal-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 9px;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
+  gap: 3px;
+  height: 42px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
   background: #f1f5f9;
+  box-shadow: 1px 1px 0 rgba(27, 27, 47, 0.45);
   color: #475569;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 900;
   white-space: nowrap;
   cursor: pointer;
@@ -639,15 +642,16 @@ body {
 .seal-pips {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2.5px;
+  flex: 0 0 auto;
 }
 
 .seal-pips .pip {
   display: inline-block;
-  width: 10px;
-  height: 7px;
-  border-radius: 3px;
-  border: 1.6px solid var(--ink);
+  width: 8px;
+  height: 6px;
+  border-radius: 2.5px;
+  border: 1.5px solid var(--ink);
   background: #ffffff;
 }
 
@@ -658,7 +662,7 @@ body {
 .double-seal-btn.is-ready {
   background: linear-gradient(180deg, #fef08a 0%, #facc15 100%);
   color: var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   animation: sweepPulse 0.9s ease-in-out infinite alternate;
 }
 
@@ -671,7 +675,7 @@ body {
   background: linear-gradient(180deg, #fb923c 0%, #f97316 100%);
   color: #ffffff;
   border-color: var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 
 .double-seal-btn:disabled {
@@ -944,24 +948,25 @@ body {
 .share-stack {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 5px;
+  justify-content: stretch;
   height: 66px;
   min-width: 0;
 }
 
 .share-mini-btn {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
   width: 100%;
-  padding: 0 6px;
-  border: 2.2px solid var(--ink);
-  border-radius: 10px;
+  height: 100%;
+  padding: 4px 6px;
+  border: 2.3px solid var(--ink);
+  border-radius: 13px;
   box-shadow: 2px 2px 0 var(--ink);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 900;
   color: var(--ink);
   white-space: nowrap;
@@ -974,9 +979,22 @@ body {
   box-shadow: 0.5px 0.5px 0 var(--ink);
 }
 
-.share-poster { background: #bae6fd; }
-.share-copy { background: #e9d5ff; }
-.share-copy.copied { background: #bbf7d0; color: #14532d; }
+.share-poster {
+  background: linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%);
+}
+
+.share-main-label {
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.share-sub-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: #0369a1;
+  line-height: 1.05;
+}
 
 .wanted-title-row {
   display: flex;
@@ -1213,7 +1231,7 @@ body {
 .cta-daily     { background: #a7f3d0; color: var(--ink); }
 .cta-secondary { background: #bbf7d0; color: var(--ink); }
 
-/* Control Dock */
+/* Control Dock — Minimalist Single-Row Core Actions below board */
 .skin-bar {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1226,8 +1244,14 @@ body {
   gap: 6px;
 }
 
+.core-action-bar {
+  display: grid;
+  grid-template-columns: 1.16fr 1.20fr 1.00fr 0.72fr;
+  gap: 6px;
+  align-items: stretch;
+}
+
 .mode-switch {
-  flex: 1 1 auto;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   background: var(--paper);
@@ -1235,7 +1259,7 @@ body {
   border-radius: 12px;
   box-shadow: var(--shadow-sm);
   overflow: hidden;
-  height: 40px;
+  height: 38px;
 }
 
 .mode-btn {
@@ -1246,7 +1270,7 @@ body {
   font-size: 12px;
   font-weight: 900;
   white-space: nowrap;
-  padding: 0 2px;
+  padding: 0 4px;
   cursor: pointer;
 }
 
@@ -1260,12 +1284,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 40px;
-  padding: 0 10px;
+  height: 42px;
+  min-width: 0;
+  padding: 0 6px;
   border: 2.5px solid var(--ink);
   border-radius: 12px;
   box-shadow: var(--shadow-sm);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 900;
   color: var(--ink);
   white-space: nowrap;
@@ -1275,7 +1300,7 @@ body {
 
 .util-btn {
   background: #fef08a;
-  padding: 0 8px;
+  padding: 0 6px;
 }
 
 .util-btn.is-rescue-urgent {
@@ -1363,25 +1388,33 @@ body {
   .quip-text { font-size: 10.6px; }
   .banner-text { font-size: 10px; }
 
-  .board-intel-bar { min-height: 36px; padding: 3px 6px; }
-  .decoy-btn,
-  .double-seal-btn,
+  .board-intel-bar { min-height: 32px; padding: 3px 6px; }
   .auto-sweep-btn { height: 32px; }
   .control-dock { gap: 5px; }
 
   .skin-btn,
   .skin-pick {
-    height: 33px;
+    height: 34px;
     font-size: 11px;
   }
 
   .svg-skin { width: 19px; height: 19px; }
 
-  .mode-switch,
+  .mode-switch {
+    height: 36px;
+  }
+
+  .core-action-bar {
+    gap: 5px;
+  }
+
+  .decoy-btn,
+  .double-seal-btn,
   .util-btn,
   .restart-btn {
-    height: 36px;
-    font-size: 11.5px;
+    height: 38px;
+    font-size: 11px;
+    padding: 0 4px;
   }
 
   .start-card { padding: 8px 10px 9px; }
@@ -1394,8 +1427,10 @@ body {
   .res-portrait-canvas { width: 48px; height: 48px; }
   .minimap-box { width: 68px; height: 54px; }
   .res-minimap-canvas { width: 59.2px; height: 41.6px; }
-  .share-stack { height: 54px; gap: 4px; }
-  .share-mini-btn { font-size: 10px; padding: 0 4px; }
+  .share-stack { height: 54px; }
+  .share-mini-btn { font-size: 10.5px; padding: 3px 4px; gap: 1px; }
+  .share-main-label { font-size: 10.5px; }
+  .share-sub-label { font-size: 8.5px; }
   .wanted-body { padding: 6px 9px 7px; }
   .wanted-visual-row { margin-bottom: 8px; }
   .res-quote { padding: 3.5px 7px; margin-bottom: 4px; font-size: 11px; }
@@ -1617,9 +1652,14 @@ body {
   }
 
   .control-dock { order: 4; gap: 9px; }
-  .skin-btn { height: 41px; font-size: 12px; }
+  .skin-btn { height: 40px; font-size: 12px; }
 
-  .mode-switch,
+  .mode-switch {
+    height: 40px;
+  }
+
+  .decoy-btn,
+  .double-seal-btn,
   .util-btn,
   .restart-btn {
     height: 42px;
@@ -1642,6 +1682,63 @@ body {
     display: grid !important;
     grid-template-columns: 1fr 1fr;
     gap: 7px;
+  }
+}
+
+/* Short Desktop Viewport Tuning (e.g. 1280x500) */
+@media (min-width: 860px) and (max-height: 580px) {
+  .top-bar {
+    min-height: 42px;
+    padding: 5px 18px 2px;
+  }
+
+  .main-stage {
+    padding: 4px 18px 10px;
+    gap: 12px;
+  }
+
+  .side-panel {
+    gap: 6px;
+  }
+
+  .desktop-hero-medallion {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 4px;
+  }
+
+  .desktop-hero-medallion canvas {
+    width: 48px;
+    height: 48px;
+  }
+
+  .start-card {
+    padding: 9px 12px 10px;
+  }
+
+  .game-title { font-size: 20px; margin: 1px 0 3px; }
+  .game-subtitle { font-size: 11px; margin-bottom: 6px; }
+  .start-skins { margin-bottom: 7px; }
+  .desktop-legend-strip { padding: 4px 8px; }
+  #btn-start-campaign { height: 38px; font-size: 13.5px; }
+  .cta-btn { height: 34px; font-size: 12px; }
+
+  .hud-chip { min-height: 42px; padding: 3px 6px; }
+  .ai-banner { min-height: 58px; padding: 6px 9px; }
+  .mood-avatar { width: 40px; height: 40px; }
+  .desktop-par-strip { padding: 4px 8px; font-size: 10.5px; }
+  .decoy-btn,
+  .double-seal-btn,
+  .util-btn,
+  .restart-btn { height: 36px; font-size: 11.5px; }
+  .desktop-keys { padding: 4px 8px; font-size: 10px; gap: 3px 10px; }
+
+  .modal-card {
+    padding: 10px 12px;
+  }
+
+  .modal-head {
+    padding-bottom: 6px;
   }
 }
 
@@ -1742,6 +1839,30 @@ body {
   font-size: 9.5px;
   font-weight: 900;
   box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+
+.settings-block {
+  margin-bottom: 11px;
+}
+
+.settings-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.settings-block-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.settings-block-hint {
+  font-size: 10px;
+  font-weight: 800;
+  color: #475569;
 }
 
 .setting-group {
@@ -2009,21 +2130,24 @@ body {
 
 @media (max-width: 400px) {
   .board-intel-bar {
-    padding: 4px 6px;
-    gap: 3px;
+    padding: 3px 6px;
+    gap: 4px;
   }
   .dist-badge,
   .exits-badge {
     padding: 0 5px;
     font-size: 9.5px;
   }
-  .intel-actions {
+  .core-action-bar {
     gap: 4px;
   }
   .decoy-btn,
-  .double-seal-btn {
-    padding: 0 7px;
-    font-size: 10px;
+  .double-seal-btn,
+  .util-btn,
+  .restart-btn {
+    padding: 0 4px;
+    font-size: 10.5px;
+    gap: 2px;
   }
 }
 

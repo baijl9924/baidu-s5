@@ -715,6 +715,8 @@
 
   var BORDER_WIN_SCORE = 3800;
   var FORK_WIN_BONUS = 950;
+  var DECOY_DIRECT_BOOST = 950;
+  var DECOY_APPROACH_BOOST = 360;
 
   function countImmediateBorderExits(grid, pos, portals, freezes) {
     var n = grid.length;
@@ -1211,6 +1213,7 @@
     var portalMap = buildPortalMap(groups.portals, grid);
     var frozenSet = buildFrozenSet(groups.freezes);
     var slipSet = buildSlipSet(groups.slips);
+    var hasImmediateBorderEscape = countImmediateBorderExits(grid, pos, groups.portals, groups.freezes) > 0;
 
     var bestMove = moves[0];
     var bestScore = -Infinity;
@@ -1291,7 +1294,8 @@
       var tieBreak = (15 - analysis.dist[m.r][m.c]) * 0.01 - mi * 0.0001;
       if (isFinite(tieBreak)) moveScore += tieBreak;
 
-      // Fake Campus Gate Decoy Lure: cardboard "EXIT" sign genuinely fools the penguin within 2 hex rings!
+      // Fake Campus Gate Decoy Lure: reliably lures interior Ring-1 & Ring-2 moves,
+      // but never overrides an immediate 1-step real border escape!
       if (groups.decoys && groups.decoys.length > 0) {
         var decoyBoost = 0;
         for (var di = 0; di < groups.decoys.length; di++) {
@@ -1300,12 +1304,18 @@
           var distPosToDecoy = hexRingDist(pos.r, pos.c, decSp.r, decSp.c);
           if (distPosToDecoy > 2) continue;
           if (m.r === decSp.r && m.c === decSp.c) {
-            if (2600 > decoyBoost) decoyBoost = 2600;
+            if (DECOY_DIRECT_BOOST > decoyBoost) decoyBoost = DECOY_DIRECT_BOOST;
           } else if (distPosToDecoy === 2 && hexRingDist(m.r, m.c, decSp.r, decSp.c) === 1) {
-            if (650 > decoyBoost) decoyBoost = 650;
+            if (DECOY_APPROACH_BOOST > decoyBoost) decoyBoost = DECOY_APPROACH_BOOST;
           }
         }
-        moveScore += decoyBoost;
+        if (decoyBoost > 0) {
+          if (hasImmediateBorderEscape && !isBorderCell(m.r, m.c, n)) {
+            moveScore = Math.min(moveScore + decoyBoost * 0.25, BORDER_WIN_SCORE - 40);
+          } else {
+            moveScore += decoyBoost;
+          }
+        }
       }
 
       if (moveScore > bestScore) {
@@ -1366,7 +1376,8 @@
           var edgeMargin = Math.min(candB.r, n - 1 - candB.r, candB.c, n - 1 - candB.c);
           var centerDist = hexRingDist(candB.r, candB.c, CENTER_R, CENTER_C);
           var nonBorderBonus = isBorderCell(candB.r, candB.c, n) ? -200 : 120;
-          var bScore = nonBorderBonus + edgeMargin * 45 - centerDist * 8 - dbi * 0.01;
+          var activeSpPenalty = findActiveSpecial(candB.r, candB.c) ? -35 : 0;
+          var bScore = nonBorderBonus + activeSpPenalty + edgeMargin * 45 - centerDist * 8 - dbi * 0.01;
           if (bScore > bestBounceScore) {
             bestBounceScore = bScore;
             bestBounce = candB;
