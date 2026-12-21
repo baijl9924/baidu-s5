@@ -146,8 +146,8 @@ button:focus-visible {
   padding-top: calc(10px + env(safe-area-inset-top));
   padding-left: calc(18px + constant(safe-area-inset-left));
   padding-left: calc(18px + env(safe-area-inset-left));
-  padding-right: calc(104px + constant(safe-area-inset-right));
-  padding-right: calc(104px + env(safe-area-inset-right));
+  padding-right: calc(116px + constant(safe-area-inset-right));
+  padding-right: calc(116px + env(safe-area-inset-right));
   pointer-events: none;
 }
 
@@ -1048,8 +1048,8 @@ button:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-right: calc(104px + constant(safe-area-inset-right));
-  padding-right: calc(104px + env(safe-area-inset-right));
+  padding-right: calc(116px + constant(safe-area-inset-right));
+  padding-right: calc(116px + env(safe-area-inset-right));
 }
 
 .title-tag {
@@ -1938,8 +1938,8 @@ button:focus-visible {
     padding-top: calc(6px + env(safe-area-inset-top));
     padding-left: calc(18px + constant(safe-area-inset-left));
     padding-left: calc(18px + env(safe-area-inset-left));
-    padding-right: calc(104px + constant(safe-area-inset-right));
-    padding-right: calc(104px + env(safe-area-inset-right));
+    padding-right: calc(116px + constant(safe-area-inset-right));
+    padding-right: calc(116px + env(safe-area-inset-right));
   }
 
   .hud-mid {

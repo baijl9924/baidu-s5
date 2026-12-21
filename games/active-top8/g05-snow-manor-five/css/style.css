@@ -419,7 +419,7 @@ button:active {
   }
 }
 
-/* ==================== 顶部 HUD（手机及平板触屏右侧避让 104px 胶囊） ==================== */
+/* ==================== 顶部 HUD（手机及平板触屏右侧避让 116px 胶囊） ==================== */
 .top-hud {
   flex: 0 0 auto;
   height: 38px;
@@ -431,9 +431,9 @@ button:active {
   margin-right: -18px;
   margin-right: calc(-1 * max(18px, constant(safe-area-inset-right)));
   margin-right: calc(-1 * max(18px, env(safe-area-inset-right)));
-  padding-right: 106px;
-  padding-right: calc(106px + constant(safe-area-inset-right));
-  padding-right: calc(106px + env(safe-area-inset-right));
+  padding-right: 116px;
+  padding-right: calc(116px + constant(safe-area-inset-right));
+  padding-right: calc(116px + env(safe-area-inset-right));
 }
 
 @media (min-width: 720px) and (pointer: fine) {

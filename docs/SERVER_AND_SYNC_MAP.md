@@ -8,8 +8,8 @@
 
 | 节点 | 地址 / 别名 | 核心角色 | 关键路径与服务 |
 | --- | --- | --- | --- |
-| **`s36`（现役主力迭代机 & Linux 统一工坊镜像）** | `36.139.194.68` | **Top 8 游戏 24h 自动迭代 + 干净 Linux 统一工坊仓** | 自动迭代目录：`/srv/game-iter/`（`s5-game-iter.service` 已升级进程组超时防泄漏、四视口 + 断权 `playtest_harness.mjs` v2、root Chrome `--no-sandbox` 首帧封装与 schema 3 解析；目录权限已收紧至 `755`/`700`，**严禁直接覆盖正在跑的 worktrees**）<br>统一 GitHub 镜像工坊：**`/srv/baidu-s5`**（从 `github.com/baijl9924/baidu-s5` 同步，自带 6 个跨平台 S5 Skill、`s5_preflight.py` 与全量 11 款源码，可直接在 Linux 无缝开发/打包/跑门禁）<br>Nginx 预览与最新 zip：已收紧至 `127.0.0.1:8081`（本地通过 `ssh -N -L 8081:127.0.0.1:8081 s36` 访问 `http://127.0.0.1:8081/`，拉包优先走 SSH）<br>Codex 账号状态：`worker` / `judge` 当前额度耗尽（待补额），`release` 可用 |
-| **`jp-any`（日本出口桥）** | `jp-any` | 为 `s36` 提供日本 TLS 出口隧道 + 存方案咨询记录 | 隧道服务：`s36-tls-egress.mjs`（对应 `s36` 上 `jp-tls-bridge.service`）<br>历史咨询记录：`/tmp/s5_consult_*.{txt,md}` |
+| **`jp-any`（现役云端游戏工坊 & 门禁审核主机）** | `jp-any` (`64.83.34.29`) | **已承接 `s36` 全量游戏制作目录、Skill 与 v3 客观门禁/人工审核工坊（直连 Antigravity）** | 统一工坊仓：**`/srv/baidu-s5`**（`182MB`，含全量 11 款源码、`.agents/skills/` 6 套 S5 Skill、`.venv` 内置 `playwright` + `pillow`、`tools/s5_preflight.py`）<br>迭代与门禁目录：**`/srv/game-iter`**（`348MB`，已排除 `codex-homes`；工作台 **v3.5** 已切换至 **Antigravity CLI `agy`** 驱动、完全不用 GPT/无模型评分，`GP` 玩法改造优先、单轮预算 `<= 12` 文件 / `<= 2500` 行，独立 `review/<run_id>` git 分支隔离，`review.py list|accept|reject|confirm|release`，Chrome 159 + ffmpeg 软链至 `/usr/bin/google-chrome`、`/usr/local/bin/google-chrome-nosandbox`、`/usr/local/bin/ffmpeg`）<br>后台服务：`s5-game-iter.service`（已开机启动，登录 `agy` 后自动开工）+ `s5-preview.service`（仅监听 `127.0.0.1:8081`，本地通过 `ssh -N -L 8081:127.0.0.1:8081 jp-any` 打开 `http://127.0.0.1:8081/`）<br>GPT 账号已停用；原出口隧道 `s36-egress-tls.service`（8443）已停用并 disable |
+| **`s36`（已归档冷备机）** | `36.139.194.68` | 原 24h 自动迭代机（2026-12-21 已迁至 `jp-any`，仅作只读冷备） | `s5-game-iter.service` 与 `jp-tls-bridge.service` 均已停用并 disable；`codex-homes` 未迁出；不再作为开发/打包节点 |
 | **`HK2`（全量总仓 & 合规机）** | `45.207.221.151` | **全部 5 批次 24 款 S5 游戏原始仓 + 历史多轮产物 + 合规脚本** | `/home/ai-hacks/baidu-s5-games/`（8 款 + `tools/audit_compliance.py`）<br>`/home/ai-hacks/s5-four-games/`（4 款）<br>`/home/ai-hacks/s5-batch2-games/`（4 款，Cycle 3 终版 + 19:28 `dist/*.zip`）<br>`/home/ai-hacks/s5-meme-quad/`（4 款，含 02/03 19:32 大改）<br>`/home/ai-hacks/s5-viral-games/`（4 款，含 04 19:32 大改） |
 | **Cloudflare Workers** | `blade-echo.svsjavj.workers.dev` | 手机真机公网 HTTPS 试玩预览 | 当前部署：《一刃回响》本地精修版（纯静态资产，已配置 Observability；如需国内加速可绑自定义域名） |
 
@@ -29,10 +29,10 @@
 
 ---
 
-## 三、拉取 `s36` 最新包到本地工作区的推荐方式
+## 三、拉取 `jp-any` 最新包到本地工作区的推荐方式
 
-当 `s36` 跑完一阶段想把 Top 8 最新成果同步到本工作区 `games/active-top8/` 或 `submissions/` 时：
-1. 直接从 `http://36.139.194.68:8081/dist/` 拉取最新 `*-latest.zip`（或通过 SSH/rsync 从 `s36:/srv/game-iter/` 拉对应游戏 `main` 分支源码）；
+当在 `jp-any` 改完游戏并过完 v3 门禁，想把成果同步到本工作区 `games/active-top8/` 或 `submissions/` 时：
+1. 先走 SSH 隧道打开看板：`ssh -N -L 8081:127.0.0.1:8081 jp-any`，浏览器访问 `http://127.0.0.1:8081/` 试玩并下载 `*-latest.zip`（或直接 `scp jp-any:/srv/game-iter/dist/<slug>-latest.zip ...` / 同步 `jp-any:/srv/baidu-s5` 推回 GitHub）；
 2. 解压至 `games/active-top8/<游戏目录>/`；
 3. 跑 `node tools/s5_playtest_server.mjs` 在 `http://127.0.0.1:8590/` 本地双端试玩；
 4. 按 `docs/S5_RULES_AND_SUBMISSION.md` 执行 `check.py` → `screenshot.py` → `pack_meta.py --confirmed --pack-zip` 生成最终投稿包并登记进 `submissions/SUBMISSION_TRACKER.md`。
