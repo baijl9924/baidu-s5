@@ -37,6 +37,9 @@
         </div>
       </header>
 
+      <!-- 已择墨印心法微章（贴左上次安全区，零遮挡） -->
+      <div id="active-seals-strip" class="active-seals-strip hidden" aria-label="已择墨印心法"></div>
+
       <!-- Boss 血条与墨铠层数 -->
       <div id="boss-hud" class="hidden" role="status" aria-live="polite">
         <div class="boss-title" id="boss-title-text">残墨大将 · 墨铠护体</div>
@@ -111,7 +114,7 @@
             </div>
             <div class="rule-row">
               <span class="rule-badge">弹</span>
-              <span>敌人红光突刺不可硬撞，轻点屏幕或空格弹反反杀</span>
+              <span>红光突刺轻点/空格弹反烙「破绽」，再划斩触发双倍居合断刃</span>
             </div>
           </div>
 
@@ -263,6 +266,32 @@
           <div class="card-actions">
             <button type="button" class="btn-primary" id="btn-close-codex">合上卷宗</button>
           </div>
+          </div>
+          <div class="scroll-rod scroll-rod-bottom" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 折间三选一墨印心法（宣纸线装卷轴） -->
+      <section id="screen-seal-draft" class="overlay-screen modal-backdrop seal-draft-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="seal-draft-heading">
+        <div class="paper-card scroll-card seal-draft-card">
+          <div class="scroll-rod scroll-rod-top" aria-hidden="true">
+            <span class="scroll-cap scroll-cap-l"></span>
+            <span class="scroll-rod-shaft"></span>
+            <span class="scroll-cap scroll-cap-r"></span>
+          </div>
+          <div class="scroll-sheet">
+            <div class="scroll-header">
+              <span class="scroll-seal" aria-hidden="true">印</span>
+              <div class="scroll-title-wrap">
+                <h2 id="seal-draft-heading" class="card-title">折间择印 · 剑意入墨</h2>
+                <p class="scroll-sub" id="seal-draft-sub">择一墨印传续剑道（点选或按 1 / 2 / 3）</p>
+              </div>
+            </div>
+            <div id="seal-draft-list" class="seal-draft-list" role="group" aria-label="墨印三选一"></div>
           </div>
           <div class="scroll-rod scroll-rod-bottom" aria-hidden="true">
             <span class="scroll-cap scroll-cap-l"></span>
