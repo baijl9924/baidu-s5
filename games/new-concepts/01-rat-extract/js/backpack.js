@@ -260,17 +260,21 @@
     var elDangerBar = document.getElementById('bag-danger-fill');
     var elDangerText = document.getElementById('bag-danger-text');
     var elTotalVal = document.getElementById('bag-total-val');
+    var elBtnRotate = document.getElementById('btn-bag-rotate');
+    var elBtnRotateLabel = document.getElementById('btn-bag-rotate-label');
     var elBtnDrop = document.getElementById('btn-bag-drop');
     var elBtnAuto = document.getElementById('btn-bag-auto');
     var elBtnClose = document.getElementById('btn-bag-close');
 
     var bagRef = null;
     var activeCrate = null;
-    var sel = null; // { source: 'bag'|'crate'|'safe', uid, itemId, rot }
+    var sel = null; // { source: 'bag'|'crate'|'safe', uid, itemId, rot, pendingRot }
     var hoverCell = null;
     var drag = {
       active: false,
       moved: false,
+      wasSameSel: false,
+      overSafe: false,
       pointerId: -1,
       startX: 0,
       startY: 0,
@@ -279,6 +283,120 @@
       grabCellY: 0
     };
     var gridMetrics = { cell: 48, pad: 8, w: 240, h: 180, dpr: 1 };
+
+    function shapesEqual(a, b) {
+      if (a.length !== b.length || a[0].length !== b[0].length) return false;
+      for (var y = 0; y < a.length; y++) {
+        for (var x = 0; x < a[0].length; x++) {
+          if (!!a[y][x] !== !!b[y][x]) return false;
+        }
+      }
+      return true;
+    }
+
+    function isOverSafeSlot(clientX, clientY) {
+      if (!elSafeSlot) return false;
+      var r = elSafeSlot.getBoundingClientRect();
+      var pad = 12;
+      return clientX >= r.left - pad && clientX <= r.right + pad && clientY >= r.top - pad && clientY <= r.bottom + pad;
+    }
+
+    function clearSafeDropHighlight() {
+      if (!elSafeSlot) return;
+      elSafeSlot.classList.remove('is-drop-ok');
+      elSafeSlot.classList.remove('is-drop-bad');
+    }
+
+    function planSafeMoveOrSwap(bag, selObj) {
+      if (!bag || !selObj || selObj.source === 'safe') {
+        return { ok: false, reason: 'invalid' };
+      }
+      var need = itemCellSize(selObj.itemId);
+      if (need > bag.safeCap) {
+        return { ok: false, reason: 'oversize', need: need };
+      }
+      if (canFitInSafe(bag, selObj.itemId)) {
+        return { ok: true, mode: 'direct' };
+      }
+      if (bag.safeItems.length === 0) {
+        return { ok: false, reason: 'oversize', need: need };
+      }
+
+      // 安全箱已占用但新物品体积 <= 上限：尝试把安全箱原物品互换回背包空位（优先放在刚腾出的原位）
+      var deficit = safeUsedCells(bag) + need - bag.safeCap;
+      var evictCandidates = [];
+      for (var i = 0; i < bag.safeItems.length; i++) {
+        if (itemCellSize(bag.safeItems[i].itemId) >= deficit) {
+          evictCandidates.push([bag.safeItems[i]]);
+        }
+      }
+      evictCandidates.push(bag.safeItems.slice());
+
+      var origBagItem = null;
+      if (selObj.source === 'bag') {
+        for (var b = 0; b < bag.items.length; b++) {
+          if (bag.items[b].uid === selObj.uid) {
+            origBagItem = bag.items[b];
+            break;
+          }
+        }
+      }
+
+      for (var c = 0; c < evictCandidates.length; c++) {
+        var toEvict = evictCandidates[c];
+        var simBag = {
+          cols: bag.cols,
+          rows: bag.rows,
+          safeCap: bag.safeCap,
+          items: [],
+          safeItems: []
+        };
+        for (var j = 0; j < bag.items.length; j++) {
+          if (selObj.source === 'bag' && bag.items[j].uid === selObj.uid) continue;
+          simBag.items.push(bag.items[j]);
+        }
+
+        var placements = [];
+        var allFit = true;
+        for (var e = 0; e < toEvict.length; e++) {
+          var evIt = toEvict[e];
+          var evDef = Data.LOOT_BY_ID[evIt.itemId];
+          var placed = null;
+          if (evDef && origBagItem) {
+            for (var rot = 0; rot < 4; rot++) {
+              var sh = rotateShape(evDef.shape, rot);
+              if (canPlace(simBag, sh, origBagItem.x, origBagItem.y, null)) {
+                placed = { x: origBagItem.x, y: origBagItem.y, rot: rot };
+                break;
+              }
+            }
+          }
+          if (!placed) {
+            placed = findFirstFit(simBag, evIt.itemId, null);
+          }
+          if (!placed) {
+            allFit = false;
+            break;
+          }
+          var nextEntry = { uid: evIt.uid, itemId: evIt.itemId, x: placed.x, y: placed.y, rot: placed.rot };
+          simBag.items.push(nextEntry);
+          placements.push(nextEntry);
+        }
+
+        if (allFit) {
+          return { ok: true, mode: 'swap', evict: toEvict, placements: placements };
+        }
+      }
+
+      return { ok: false, reason: 'no_swap_space', need: need };
+    }
+
+    function updateSafeDropHighlight(isOver) {
+      clearSafeDropHighlight();
+      if (!isOver || !bagRef || !sel || sel.source === 'safe') return;
+      var plan = planSafeMoveOrSwap(bagRef, sel);
+      elSafeSlot.classList.add(plan.ok ? 'is-drop-ok' : 'is-drop-bad');
+    }
 
     function isOpen() {
       return !overlay.classList.contains('is-hidden');
@@ -290,6 +408,9 @@
       sel = null;
       hoverCell = null;
       drag.active = false;
+      drag.moved = false;
+      drag.overSafe = false;
+      clearSafeDropHighlight();
       overlay.classList.remove('is-hidden');
       overlay.setAttribute('aria-hidden', 'false');
       renderAll();
@@ -301,6 +422,9 @@
       sel = null;
       hoverCell = null;
       drag.active = false;
+      drag.moved = false;
+      drag.overSafe = false;
+      clearSafeDropHighlight();
       activeCrate = null;
       if (opts.onClose) opts.onClose();
     }
@@ -374,31 +498,48 @@
       renderAll();
     }
 
-    function placeSelectedAt(gx, gy) {
+    function placeSelectedAt(gx, gy, allowNudge) {
       if (!bagRef || !sel) return false;
       var def = Data.LOOT_BY_ID[sel.itemId];
       if (!def) return false;
       var sh = rotateShape(def.shape, sel.rot);
       var ignoreUid = sel.source === 'bag' ? sel.uid : null;
-      if (!canPlace(bagRef, sh, gx, gy, ignoreUid)) {
-        return false;
+      var targetX = gx;
+      var targetY = gy;
+
+      if (!canPlace(bagRef, sh, targetX, targetY, ignoreUid)) {
+        if (!allowNudge) return false;
+        var found = false;
+        for (var sy = 0; sy < sh.length && !found; sy++) {
+          for (var sx = 0; sx < sh[0].length && !found; sx++) {
+            if (!sh[sy][sx]) continue;
+            var nx = gx - sx;
+            var ny = gy - sy;
+            if (canPlace(bagRef, sh, nx, ny, ignoreUid)) {
+              targetX = nx;
+              targetY = ny;
+              found = true;
+            }
+          }
+        }
+        if (!found) return false;
       }
 
       var before = evaluateBag(bagRef).synergyValueDelta;
       if (sel.source === 'bag') {
         for (var i = 0; i < bagRef.items.length; i++) {
           if (bagRef.items[i].uid === sel.uid) {
-            bagRef.items[i].x = gx;
-            bagRef.items[i].y = gy;
+            bagRef.items[i].x = targetX;
+            bagRef.items[i].y = targetY;
             bagRef.items[i].rot = sel.rot;
             break;
           }
         }
       } else if (sel.source === 'crate') {
-        bagRef.items.push({ uid: sel.uid, itemId: sel.itemId, x: gx, y: gy, rot: sel.rot });
+        bagRef.items.push({ uid: sel.uid, itemId: sel.itemId, x: targetX, y: targetY, rot: sel.rot });
         removeFromCrate(sel.uid);
       } else if (sel.source === 'safe') {
-        bagRef.items.push({ uid: sel.uid, itemId: sel.itemId, x: gx, y: gy, rot: sel.rot });
+        bagRef.items.push({ uid: sel.uid, itemId: sel.itemId, x: targetX, y: targetY, rot: sel.rot });
         for (var s = 0; s < bagRef.safeItems.length; s++) {
           if (bagRef.safeItems[s].uid === sel.uid) {
             bagRef.safeItems.splice(s, 1);
@@ -416,31 +557,111 @@
     }
 
     function rotateSelected() {
-      if (!sel) return;
-      sel.rot = (sel.rot + 1) % 4;
+      if (!bagRef) return false;
+      if (!sel) {
+        // 若尚未点选物品，优先自动选中背包/箱内第一个可旋转的非正方形物品
+        for (var bi = 0; bi < bagRef.items.length; bi++) {
+          var bDef = Data.LOOT_BY_ID[bagRef.items[bi].itemId];
+          if (bDef && !shapesEqual(bDef.shape, rotateShape(bDef.shape, 1))) {
+            sel = { source: 'bag', uid: bagRef.items[bi].uid, itemId: bagRef.items[bi].itemId, rot: bagRef.items[bi].rot, pendingRot: false };
+            break;
+          }
+        }
+        if (!sel && activeCrate) {
+          for (var ci = 0; ci < activeCrate.loot.length; ci++) {
+            var ce = activeCrate.loot[ci];
+            if (!ce.revealed) continue;
+            var cDef = Data.LOOT_BY_ID[ce.itemId];
+            if (cDef && !shapesEqual(cDef.shape, rotateShape(cDef.shape, 1))) {
+              sel = { source: 'crate', uid: ce.uid, itemId: ce.itemId, rot: 0, pendingRot: false };
+              break;
+            }
+          }
+        }
+        if (!sel) {
+          if (opts.onToast) opts.onToast('请先点选要旋转的物品');
+          return false;
+        }
+      }
+
+      var def = Data.LOOT_BY_ID[sel.itemId];
+      if (!def) return false;
+      var curSh = rotateShape(def.shape, sel.rot);
+      var nextRot = (sel.rot + 1) % 4;
+      var nextSh = rotateShape(def.shape, nextRot);
+      if (shapesEqual(curSh, nextSh)) {
+        if (opts.audio) opts.audio.playPackRotate();
+        if (opts.onToast) opts.onToast(def.shortName + ' 是正方形，无需旋转');
+        renderAll();
+        return false;
+      }
+
+      sel.rot = nextRot;
       if (opts.audio) opts.audio.playPackRotate();
-      if (sel.source === 'bag' && bagRef) {
+
+      if (sel.source === 'bag') {
         for (var i = 0; i < bagRef.items.length; i++) {
           if (bagRef.items[i].uid === sel.uid) {
-            var def = Data.LOOT_BY_ID[sel.itemId];
-            var sh = rotateShape(def.shape, sel.rot);
-            if (canPlace(bagRef, sh, bagRef.items[i].x, bagRef.items[i].y, sel.uid)) {
-              bagRef.items[i].rot = sel.rot;
-              if (opts.onChanged) opts.onChanged();
+            var it = bagRef.items[i];
+            // 墙踢微调偏移：贴边/贴角旋转时自动向内挪 1~2 格，绝不原地死锁！
+            var kicks = [
+              [0, 0], [-1, 0], [0, -1], [1, 0], [0, 1],
+              [-1, -1], [1, -1], [-1, 1], [1, 1],
+              [-2, 0], [0, -2], [2, 0], [0, 2]
+            ];
+            var fitted = false;
+            for (var k = 0; k < kicks.length; k++) {
+              var kx = it.x + kicks[k][0];
+              var ky = it.y + kicks[k][1];
+              if (canPlace(bagRef, nextSh, kx, ky, sel.uid)) {
+                it.x = kx;
+                it.y = ky;
+                it.rot = sel.rot;
+                sel.pendingRot = false;
+                fitted = true;
+                if (opts.onChanged) opts.onChanged();
+                break;
+              }
+            }
+            if (!fitted) {
+              // 原地放不下时保留旋转朝向，允许玩家直接点空位或拖到新空位放置！
+              sel.pendingRot = true;
+              if (opts.onToast) {
+                opts.onToast('已转为 ' + nextSh[0].length + '×' + nextSh.length + '，点空位或拖动放入');
+              }
             }
             break;
           }
         }
+      } else {
+        sel.pendingRot = true;
+        if (opts.onToast) {
+          opts.onToast('已转为 ' + nextSh[0].length + '×' + nextSh.length + '，点背包空位放入');
+        }
       }
       renderAll();
+      return true;
     }
 
     function moveSelectedToSafe() {
-      if (!bagRef || !sel || sel.source === 'safe') return;
-      if (!canFitInSafe(bagRef, sel.itemId)) {
-        if (opts.onToast) opts.onToast('安全箱余格不足（去大厅升级钛合金安全箱！）');
-        return;
+      if (!bagRef || !sel || sel.source === 'safe') return false;
+      var plan = planSafeMoveOrSwap(bagRef, sel);
+      if (!plan.ok) {
+        if (plan.reason === 'oversize') {
+          if (opts.onToast) {
+            opts.onToast('该物品占 ' + plan.need + ' 格，安全箱上限 ' + bagRef.safeCap + ' 格（已放回原位）');
+          }
+        } else {
+          if (opts.onToast) {
+            opts.onToast('背包无空位互换安全箱物品（已放回原位）');
+          }
+        }
+        clearSafeDropHighlight();
+        hoverCell = null;
+        renderAll();
+        return false;
       }
+
       if (sel.source === 'bag') {
         for (var i = 0; i < bagRef.items.length; i++) {
           if (bagRef.items[i].uid === sel.uid) {
@@ -451,13 +672,33 @@
       } else if (sel.source === 'crate') {
         removeFromCrate(sel.uid);
       }
+
+      if (plan.mode === 'swap') {
+        for (var e = 0; e < plan.evict.length; e++) {
+          var evUid = plan.evict[e].uid;
+          for (var s = 0; s < bagRef.safeItems.length; s++) {
+            if (bagRef.safeItems[s].uid === evUid) {
+              bagRef.safeItems.splice(s, 1);
+              break;
+            }
+          }
+        }
+        for (var p = 0; p < plan.placements.length; p++) {
+          bagRef.items.push(plan.placements[p]);
+        }
+      }
+
       bagRef.safeItems.push({ uid: sel.uid, itemId: sel.itemId });
       sel = null;
       hoverCell = null;
+      clearSafeDropHighlight();
       if (opts.audio) opts.audio.playSafeLock();
-      if (opts.onToast) opts.onToast('已锁死进裤兜安全箱，暴毙不掉！');
+      if (opts.onToast) {
+        opts.onToast(plan.mode === 'swap' ? '已与安全箱物品互换锁入，暴毙不掉！' : '已锁死进裤兜安全箱，暴毙不掉！');
+      }
       if (opts.onChanged) opts.onChanged();
       renderAll();
+      return true;
     }
 
     function dropSelected() {
@@ -497,7 +738,7 @@
     function renderGridCanvas(evalRes) {
       if (!bagRef) return;
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      var maxW = Math.min(274, Math.max(198, (window.innerWidth || 390) - 122));
+      var maxW = Math.min(264, Math.max(186, (window.innerWidth || 390) - 160));
       var cell = Math.floor(Math.min(50, (maxW - 14) / bagRef.cols));
       if (bagRef.rows >= 4 && (window.innerHeight || 844) < 700) {
         cell = Math.min(cell, 38);
@@ -612,6 +853,17 @@
           ctx.textBaseline = 'top';
           ctx.fillText(badgeTxt, pad + it.x * cell + 5, pad + it.y * cell + 5);
         }
+        if (isSel && sel.pendingRot) {
+          var rotSh = rotateShape(def.shape, sel.rot);
+          var pendTxt = '转' + rotSh[0].length + '×' + rotSh.length;
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(pad + (it.x + sh[0].length) * cell - 34, pad + it.y * cell + 3, 31, 14);
+          ctx.fillStyle = '#1b2432';
+          ctx.font = '900 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(pendTxt, pad + (it.x + sh[0].length) * cell - 18.5, pad + it.y * cell + 10);
+        }
         ctx.restore();
       }
 
@@ -719,12 +971,16 @@
           btn.appendChild(meta);
 
           btn.addEventListener('click', function () {
+            if (sel && sel.source === 'crate' && sel.uid === entry.uid) {
+              rotateSelected();
+              return;
+            }
             if (tryAutoPackCrateItem(entry)) {
               renderAll();
             } else {
-              sel = { source: 'crate', uid: entry.uid, itemId: entry.itemId, rot: 0 };
+              sel = { source: 'crate', uid: entry.uid, itemId: entry.itemId, rot: 0, pendingRot: false };
               if (opts.audio) opts.audio.playPackPick();
-              if (opts.onToast) opts.onToast('格子满啦！先丢掉杂物或旋转腾位');
+              if (opts.onToast) opts.onToast('格子满啦！点「旋转」转向或丢掉杂物腾位');
               renderAll();
             }
           });
@@ -754,7 +1010,11 @@
           row.appendChild(span);
           row.addEventListener('click', function (ev) {
             ev.stopPropagation();
-            sel = { source: 'safe', uid: si.uid, itemId: si.itemId, rot: 0 };
+            if (sel && sel.source !== 'safe') {
+              moveSelectedToSafe();
+              return;
+            }
+            sel = { source: 'safe', uid: si.uid, itemId: si.itemId, rot: 0, pendingRot: false };
             if (opts.audio) opts.audio.playPackPick();
             renderAll();
           });
@@ -788,17 +1048,28 @@
       }
 
       if (!sel) {
-        elInfoTitle.textContent = '拖动换位 · 再点旋转 · 拖出丢弃';
-        elInfoDesc.textContent = '选中物品后点右侧安全箱可锁死（暴毙必保）！';
+        elInfoTitle.textContent = '拖动换位 · 点「旋转」转向';
+        elInfoDesc.textContent = '拖动或点选后点右侧安全箱即可锁死大红（绝不误删）！';
         elBtnDrop.classList.add('is-hidden');
+        if (elBtnRotate) {
+          if (elBtnRotateLabel) elBtnRotateLabel.textContent = '旋转 90°';
+          elBtnRotate.className = 'bag-rotate-btn';
+        }
         return;
       }
 
       var def = Data.LOOT_BY_ID[sel.itemId];
+      var curShape = rotateShape(def.shape, sel.rot);
       var info = sel.source === 'bag' ? evalRes.byUid[sel.uid] : null;
       var valShow = info ? info.effectiveValue : def.value;
-      elInfoTitle.textContent = def.name + ' · ¥' + valShow;
-      elInfoDesc.textContent = def.desc;
+      elInfoTitle.textContent = def.name + ' · ¥' + valShow + ' (' + curShape[0].length + '×' + curShape.length + ')';
+      elInfoDesc.textContent = sel.pendingRot
+        ? ('已转向 ' + curShape[0].length + '×' + curShape.length + '：点击背包空位或拖动即可放入！')
+        : def.desc;
+      if (elBtnRotate) {
+        if (elBtnRotateLabel) elBtnRotateLabel.textContent = '旋转 ' + curShape[0].length + '×' + curShape.length;
+        elBtnRotate.className = 'bag-rotate-btn ' + (sel.pendingRot ? 'is-pending' : 'is-ready');
+      }
       if (sel.source === 'crate') elBtnDrop.classList.add('is-hidden');
       else elBtnDrop.classList.remove('is-hidden');
     }
@@ -839,37 +1110,50 @@
 
     elGridCanvas.addEventListener('pointerdown', function (e) {
       if (!isOpen() || !bagRef) return;
+      if (e.button === 2) return;
       e.preventDefault();
       var cell = hitCellFromEvent(e);
       if (!cell) return;
       var hit = findItemAtCell(cell.x, cell.y);
 
-      // 若已选中某物品且点的是空位，直接放入
+      // 若已选中某物品且点的是空位，按当前旋转朝向直接放入（支持自动吸附空位）
       if (sel && !hit) {
-        if (placeSelectedAt(cell.x, cell.y)) return;
+        if (placeSelectedAt(cell.x, cell.y, true)) return;
       }
 
       if (hit) {
         var wasSameSel = !!(sel && sel.source === 'bag' && sel.uid === hit.uid);
-        sel = { source: 'bag', uid: hit.uid, itemId: hit.itemId, rot: hit.rot };
+        // 关键修复：再次按住已选中的物品准备拖动时，保留其待放旋转朝向 sel.rot，不重置回 hit.rot！
+        var keepRot = wasSameSel ? sel.rot : hit.rot;
+        var keepPending = wasSameSel ? !!sel.pendingRot : false;
+        var hitDef = Data.LOOT_BY_ID[hit.itemId];
+        var activeSh = hitDef ? rotateShape(hitDef.shape, keepRot) : [[1]];
+        sel = { source: 'bag', uid: hit.uid, itemId: hit.itemId, rot: keepRot, pendingRot: keepPending };
         drag.active = true;
         drag.moved = false;
         drag.wasSameSel = wasSameSel;
+        drag.overSafe = false;
         drag.pointerId = e.pointerId;
         drag.startX = e.clientX;
         drag.startY = e.clientY;
         drag.item = hit;
-        drag.grabCellX = cell.x - hit.x;
-        drag.grabCellY = cell.y - hit.y;
+        drag.grabCellX = Math.max(0, Math.min(activeSh[0].length - 1, cell.x - hit.x));
+        drag.grabCellY = Math.max(0, Math.min(activeSh.length - 1, cell.y - hit.y));
         hoverCell = cell;
         try { elGridCanvas.setPointerCapture(e.pointerId); } catch (_) {}
         if (!wasSameSel && opts.audio) opts.audio.playPackPick();
         renderAll();
       } else if (sel) {
-        if (!placeSelectedAt(cell.x, cell.y) && opts.onToast) {
-          opts.onToast('这里放不下，轻点物品旋转或拖出杂物腾格');
+        if (!placeSelectedAt(cell.x, cell.y, true) && opts.onToast) {
+          opts.onToast('这里放不下，点右侧「旋转」转向或腾格');
         }
       }
+    });
+
+    elGridCanvas.addEventListener('contextmenu', function (e) {
+      if (!isOpen() || !bagRef) return;
+      e.preventDefault();
+      rotateSelected();
     });
 
     elGridCanvas.addEventListener('pointermove', function (e) {
@@ -878,7 +1162,10 @@
         if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 7) {
           drag.moved = true;
         }
-        hoverCell = hitCellFromEvent(e);
+        var overSafe = drag.moved && isOverSafeSlot(e.clientX, e.clientY);
+        drag.overSafe = overSafe;
+        updateSafeDropHighlight(overSafe);
+        hoverCell = overSafe ? null : hitCellFromEvent(e);
         renderGridCanvas(evaluateBag(bagRef));
       } else if (sel && !drag.active) {
         hoverCell = hitCellFromEvent(e);
@@ -890,29 +1177,37 @@
       if (!drag.active || e.pointerId !== drag.pointerId) return;
       var wasMoved = drag.moved;
       var wasSameSel = drag.wasSameSel;
-      var dropCell = hitCellFromEvent(e);
-      var rect = elGridCanvas.getBoundingClientRect();
-      var outside = e.clientX < rect.left - 16 || e.clientX > rect.right + 16 || e.clientY < rect.top - 16 || e.clientY > rect.bottom + 16;
+      var overSafe = wasMoved && isOverSafeSlot(e.clientX, e.clientY);
+      var dropCell = overSafe ? null : hitCellFromEvent(e);
       var gxOffset = drag.grabCellX;
       var gyOffset = drag.grabCellY;
       drag.active = false;
       drag.moved = false;
       drag.wasSameSel = false;
+      drag.overSafe = false;
       drag.pointerId = -1;
+      clearSafeDropHighlight();
 
-      if (wasMoved && outside && sel && sel.source === 'bag') {
-        dropSelected();
-        if (opts.onToast) opts.onToast('已丢出背包腾空位！');
+      if (overSafe && sel && sel.source !== 'safe') {
+        // 拖至安全箱：合法锁入/互换；超格或无空位时原样退回，绝不删货！
+        moveSelectedToSafe();
       } else if (wasMoved && dropCell && sel) {
         var tx = dropCell.x - gxOffset;
         var ty = dropCell.y - gyOffset;
-        if (!placeSelectedAt(tx, ty)) {
-          if (opts.audio) opts.audio.playPackDrop();
+        if (!placeSelectedAt(tx, ty, false)) {
+          if (opts.audio) opts.audio.playPackPick();
+          if (opts.onToast) opts.onToast('这里放不下，已退回原位（可点「旋转」转向）');
           hoverCell = null;
           renderAll();
         }
+      } else if (wasMoved) {
+        // 拖到网格外但非安全箱区域：原样弹回原位，绝不误删物品！
+        if (opts.audio) opts.audio.playPackPick();
+        if (opts.onToast) opts.onToast('已放回原位（丢弃请点「×丢弃」）');
+        hoverCell = null;
+        renderAll();
       } else if (!wasMoved && wasSameSel && sel) {
-        // 再次轻点已选中物品 = 原地旋转 90°！
+        // 再次轻点已选中物品 = 旋转 90°！
         rotateSelected();
       } else {
         hoverCell = null;
@@ -920,15 +1215,34 @@
       }
     }
 
+    function cancelDrag(e) {
+      if (!drag.active || e.pointerId !== drag.pointerId) return;
+      drag.active = false;
+      drag.moved = false;
+      drag.wasSameSel = false;
+      drag.overSafe = false;
+      drag.pointerId = -1;
+      hoverCell = null;
+      clearSafeDropHighlight();
+      renderAll();
+    }
+
     elGridCanvas.addEventListener('pointerup', finishDrag);
-    elGridCanvas.addEventListener('pointercancel', finishDrag);
+    elGridCanvas.addEventListener('pointercancel', cancelDrag);
+
+    if (elBtnRotate) {
+      elBtnRotate.addEventListener('click', function () {
+        if (!isOpen() || !bagRef) return;
+        rotateSelected();
+      });
+    }
 
     elSafeSlot.addEventListener('click', function () {
       if (!bagRef) return;
       if (sel && sel.source !== 'safe') {
         moveSelectedToSafe();
       } else if (bagRef.safeItems.length === 0 && opts.onToast) {
-        opts.onToast('先点选任意物品，再点这里锁进安全箱');
+        opts.onToast('拖动物品至此或点选后再点这里锁进安全箱');
       }
     });
 

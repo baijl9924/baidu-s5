@@ -1,0 +1,106 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-21T19:24:47+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 8,
+  "bytes": 244356,
+  "digest": "0b76bce02ecabd5a1d1b619cfe5c2151"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (orientation: landscape"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 19,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 20,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 21,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": null,
+  "intro": null,
+  "source_mode": "existing",
+  "confirmed_by_author": false
+ },
+ "assets": {
+  "icon": {
+   "path": null,
+   "ratio": "1:1",
+   "status": "missing"
+  },
+  "cover_9_16": {
+   "path": null,
+   "ratio": "9:16",
+   "status": "missing",
+   "safe_zone": "3:4_center"
+  },
+  "cover_16_9": {
+   "path": null,
+   "ratio": "16:9",
+   "status": "missing",
+   "safe_zone": "4:3_center"
+  },
+  "first_frame_portrait": {
+   "path": null,
+   "ratio": "portrait_xr",
+   "status": "missing"
+  },
+  "first_frame_landscape": {
+   "path": null,
+   "ratio": "landscape_xr",
+   "status": "missing"
+  }
+ }
+}

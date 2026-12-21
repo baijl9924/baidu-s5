@@ -9,7 +9,8 @@
 </head>
 <body>
   <div id="stage">
-    <canvas id="game-canvas" aria-label="鼠鼠大摸金主战场"></canvas>
+    <canvas id="floor-canvas" class="stage-canvas" aria-label="鼠鼠大摸金地板与光影层"></canvas>
+    <canvas id="game-canvas" class="stage-canvas" aria-label="鼠鼠大摸金主战场"></canvas>
 
     <!-- 极简顶栏：1 条状态数据 + 1 个暂停键，严格避让右上 116x56 胶囊 -->
     <header class="hud-top is-hidden" id="hud-top">
@@ -26,7 +27,7 @@
     <!-- 局内动态提示条 -->
     <div class="toast-banner is-hidden" id="toast-banner" aria-live="polite"></div>
 
-    <!-- 极简底部区：左侧仅姿态/耐力，右侧仅 2 个核心战斗大键（严格位于底部 >=88px 安全区之上） -->
+    <!-- 极简底部区：左侧姿态/耐力，右侧仅保留 1 个「打窝」大键（拖动移动推满狂奔，轻点滑铲；位于底部 >=88px 安全区之上） -->
     <footer class="hud-bottom is-hidden" id="hud-bottom">
       <div class="hud-left-status">
         <div class="posture-badge" id="hud-posture">从从容容</div>
@@ -37,7 +38,6 @@
 
       <div class="hud-right-actions">
         <button type="button" class="act-btn act-bait" id="btn-bait">打窝 ×2</button>
-        <button type="button" class="act-btn act-sprint" id="btn-sprint">滑步 / 奔</button>
       </div>
     </footer>
 
@@ -66,7 +66,7 @@
             装备升级 <span class="dot-badge is-hidden" id="badge-can-upgrade">可升</span>
           </button>
         </div>
-        <div class="ctrl-hint">轻点冲刺/空格=滑步 · 长按/Shift=狂奔 · Q=打窝</div>
+        <div class="ctrl-hint">拖动移动（推满狂奔）· 轻点滑铲 · 点打窝引怪</div>
       </div>
     </section>
 
@@ -91,7 +91,8 @@
           <div class="bag-side-col">
             <div class="section-mini-title" id="bag-safe-title">安全箱 0/1</div>
             <button type="button" class="safe-slot" id="bag-safe-slot">空 (暴毙不掉)</button>
-            <div class="safe-note">选中后点此锁入</div>
+            <div class="safe-note">拖入或点此锁入</div>
+            <button type="button" class="bag-rotate-btn" id="btn-bag-rotate" aria-label="旋转选中物品"><svg class="rot-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.8 1.8v2.8H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="btn-bag-rotate-label">旋转 90°</span></button>
           </div>
         </div>
 
@@ -99,10 +100,10 @@
 
         <div class="sel-box">
           <div class="sel-head-row">
-            <div class="sel-title" id="bag-sel-title">拖动物品换位 · 轻点原地旋转</div>
+            <div class="sel-title" id="bag-sel-title">拖动物品换位 · 点「旋转」转向</div>
             <button type="button" class="mini-drop-btn is-hidden" id="btn-bag-drop">×丢弃</button>
           </div>
-          <div class="sel-desc" id="bag-sel-desc">拖出网格即可丢弃，选中后点右侧安全箱锁死大红！</div>
+          <div class="sel-desc" id="bag-sel-desc">拖到右侧安全箱可直接锁入大红，旋转后点空位或拖动放入！</div>
         </div>
 
         <div class="bag-btn-row">

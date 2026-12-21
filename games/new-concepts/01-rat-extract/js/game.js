@@ -7,7 +7,7 @@
   var Audio = window.RatAudio;
   var Backpack = window.RatBackpack;
 
-  var MAX_DPR = 2;
+  var MAX_DPR = 1.5;
   var STORAGE_KEY = 's5_rat_extract_save_v2';
   var MAP = Maps.CAMPUS_MAP;
 
@@ -87,9 +87,11 @@
 
   var profile = loadProfile();
 
-  // DOM 句柄
+  // DOM 句柄（双层画布：floorCanvas 绘地板与遮挡光锥，canvas 绘墙体家具/角色/UI）
+  var floorCanvas = document.getElementById('floor-canvas');
+  var floorCtx = floorCanvas.getContext('2d', { alpha: false });
   var canvas = document.getElementById('game-canvas');
-  var ctx = canvas.getContext('2d', { alpha: false });
+  var ctx = canvas.getContext('2d', { alpha: true });
   var hudTop = document.getElementById('hud-top');
   var hudBottom = document.getElementById('hud-bottom');
   var elTime = document.getElementById('hud-time');
@@ -102,7 +104,6 @@
   var btnPauseMute = document.getElementById('btn-pause-mute');
   var btnPause = document.getElementById('btn-pause');
   var btnBait = document.getElementById('btn-bait');
-  var btnSprint = document.getElementById('btn-sprint');
   var btnBag = document.getElementById('btn-bag');
 
   var overlayTitle = document.getElementById('overlay-title');
@@ -128,7 +129,17 @@
 
   var view = { left: 0, top: 0, cssW: 390, cssH: 844, dpr: 1, camScale: 1 };
   var paperPattern = null;
-  var bakedSceneCanvas = null;
+  var bakedFloorCanvas = null;
+  var bakedWallCanvas = null;
+
+  var DODGE_CASH_TIERS = [350, 250, 150];
+  var MAX_DODGE_CASH_PER_RAID = 750;
+  var GUARD_DODGE_REWARD_CD = 12.0;
+
+  // 零 GC 光锥可见多边形缓冲
+  var coneOffsets = [];
+  var conePtsX = new Float64Array(192);
+  var conePtsY = new Float64Array(192);
 
   var toastTimer = 0;
   function showToast(msg, dur) {
@@ -282,6 +293,15 @@
 
     camX: 540,
     camY: 630,
+    intro: {
+      active: false,
+      timer: 0,
+      duration: 2.0,
+      startX: 640,
+      startY: 460,
+      startZoomMult: 0.48,
+      curZoomMult: 1.0
+    },
 
     player: {
       x: MAP.spawn.x,
@@ -302,6 +322,7 @@
       dodgeBoost: 0,
       dodgeCooldown: 0,
       dodgeCount: 0,
+      dodgeCashCount: 0,
       dodgeBonusCash: 0,
       wobble: 0,
       squash: 0,
@@ -325,11 +346,35 @@
     crateReopenCooldown: 0
   };
 
+  var JOY_MAX_R = 52;
+  var JOY_SPRINT_ON = 0.78;
+  var JOY_SPRINT_OFF = 0.70;
+  var TAP_MAX_MS = 260;
+  var TAP_MAX_DIST = 16;
+
   var keys = Object.create(null);
-  var joy = { active: false, pointerId: -1, ox: 0, oy: 0, cx: 0, cy: 0, dx: 0, dy: 0 };
-  var sprintHold = false;
-  var sprintPointerId = -1;
-  var sprintDownMs = 0;
+  var joy = {
+    active: false,
+    pointerId: -1,
+    ox: 0,
+    oy: 0,
+    cx: 0,
+    cy: 0,
+    dx: 0,
+    dy: 0,
+    ratio: 0,
+    sprint: false,
+    downMs: 0,
+    maxTravel: 0
+  };
+  var auxTap = {
+    active: false,
+    pointerId: -1,
+    ox: 0,
+    oy: 0,
+    downMs: 0,
+    maxTravel: 0
+  };
 
   function clearInputs() {
     for (var k in keys) keys[k] = false;
@@ -337,9 +382,12 @@
     joy.pointerId = -1;
     joy.dx = 0;
     joy.dy = 0;
-    sprintHold = false;
-    sprintPointerId = -1;
-    btnSprint.classList.remove('is-active');
+    joy.ratio = 0;
+    joy.sprint = false;
+    joy.maxTravel = 0;
+    auxTap.active = false;
+    auxTap.pointerId = -1;
+    auxTap.maxTravel = 0;
   }
 
   var bagUI = Backpack.createBackpackUI({
@@ -381,13 +429,13 @@
       tctx.lineTo(128, g + 0.5);
       tctx.stroke();
     }
-    paperPattern = ctx.createPattern(tile, 'repeat');
+    paperPattern = floorCtx.createPattern(tile, 'repeat');
 
-    // 2. 一次性离屏烘焙整座 1080x1260 建筑地板、房间装饰、家具与光影（每帧仅需 1 次 drawImage！）
-    var sc = document.createElement('canvas');
-    sc.width = MAP.width;
-    sc.height = MAP.height;
-    var sctx = sc.getContext('2d');
+    // 2. 拆分为「地板层」与「墙体/家具层」两张 1080x1260 离屏烘焙图（光锥绘在地板层，墙体家具绘在上层画布，物理杜绝穿家具！）
+    var fl = document.createElement('canvas');
+    fl.width = MAP.width;
+    fl.height = MAP.height;
+    var sctx = fl.getContext('2d');
 
     sctx.fillStyle = '#f5efe0';
     sctx.fillRect(0, 0, MAP.width, MAP.height);
@@ -566,62 +614,72 @@
       }
     }
 
-    // 绘制立体感墙体与实体家具（带顶面高光、硬投影、书本/抽屉细节）
+    // 在地板层绘制家具与墙体的地面投射软影（严格位于光锥之下）
+    for (var ws = 0; ws < MAP.walls.length; ws++) {
+      var wSh = MAP.walls[ws];
+      sctx.fillStyle = 'rgba(27, 36, 50, 0.22)';
+      sctx.fillRect(wSh.x + 6, wSh.y + 7, wSh.w, wSh.h);
+    }
+    bakedFloorCanvas = fl;
+
+    // 3. 独立烘焙上层墙体与实体家具画布（透明底，绘于所有手电/红外光锥之上！）
+    var wl = document.createElement('canvas');
+    wl.width = MAP.width;
+    wl.height = MAP.height;
+    var wctx = wl.getContext('2d');
+
     for (var wi = 0; wi < MAP.walls.length; wi++) {
       var w = MAP.walls[wi];
-      sctx.fillStyle = 'rgba(27, 36, 50, 0.22)';
-      sctx.fillRect(w.x + 6, w.y + 7, w.w, w.h);
-
       if (w.kind === 'desk') {
-        sctx.fillStyle = '#d4a977';
-        sctx.fillRect(w.x, w.y, w.w, w.h);
-        sctx.fillStyle = 'rgba(255,255,255,0.22)';
-        sctx.fillRect(w.x + 3, w.y + 3, w.w - 6, 8);
+        wctx.fillStyle = '#d4a977';
+        wctx.fillRect(w.x, w.y, w.w, w.h);
+        wctx.fillStyle = 'rgba(255,255,255,0.22)';
+        wctx.fillRect(w.x + 3, w.y + 3, w.w - 6, 8);
         // 桌上小书本装饰
-        sctx.fillStyle = '#f8fafc';
-        sctx.fillRect(w.x + 18, w.y + 11, 22, 16);
-        sctx.fillStyle = '#3b82f6';
-        sctx.fillRect(w.x + w.w - 42, w.y + 14, 18, 14);
+        wctx.fillStyle = '#f8fafc';
+        wctx.fillRect(w.x + 18, w.y + 11, 22, 16);
+        wctx.fillStyle = '#3b82f6';
+        wctx.fillRect(w.x + w.w - 42, w.y + 14, 18, 14);
       } else if (w.kind === 'cabinet') {
-        sctx.fillStyle = '#b6c5d8';
-        sctx.fillRect(w.x, w.y, w.w, w.h);
-        sctx.fillStyle = 'rgba(255,255,255,0.35)';
-        sctx.fillRect(w.x + 3, w.y + 3, w.w - 6, 7);
-        sctx.strokeStyle = 'rgba(33, 75, 128, 0.35)';
-        sctx.lineWidth = 1.5;
+        wctx.fillStyle = '#b6c5d8';
+        wctx.fillRect(w.x, w.y, w.w, w.h);
+        wctx.fillStyle = 'rgba(255,255,255,0.35)';
+        wctx.fillRect(w.x + 3, w.y + 3, w.w - 6, 7);
+        wctx.strokeStyle = 'rgba(33, 75, 128, 0.35)';
+        wctx.lineWidth = 1.5;
         for (var cx2 = w.x + 44; cx2 < w.x + w.w - 20; cx2 += 44) {
-          sctx.beginPath();
-          sctx.moveTo(cx2, w.y + 3);
-          sctx.lineTo(cx2, w.y + w.h - 3);
-          sctx.stroke();
+          wctx.beginPath();
+          wctx.moveTo(cx2, w.y + 3);
+          wctx.lineTo(cx2, w.y + w.h - 3);
+          wctx.stroke();
         }
       } else if (w.kind === 'pillar') {
-        sctx.fillStyle = '#cbd5e1';
-        sctx.fillRect(w.x, w.y, w.w, w.h);
-        sctx.strokeStyle = 'rgba(33, 75, 128, 0.35)';
-        sctx.lineWidth = 2;
-        sctx.strokeRect(w.x + 10, w.y + 10, w.w - 20, w.h - 20);
+        wctx.fillStyle = '#cbd5e1';
+        wctx.fillRect(w.x, w.y, w.w, w.h);
+        wctx.strokeStyle = 'rgba(33, 75, 128, 0.35)';
+        wctx.lineWidth = 2;
+        wctx.strokeRect(w.x + 10, w.y + 10, w.w - 20, w.h - 20);
       } else {
-        sctx.fillStyle = '#214b80';
-        sctx.fillRect(w.x, w.y, w.w, w.h);
-        sctx.fillStyle = 'rgba(255,255,255,0.16)';
-        sctx.fillRect(w.x + 2, w.y + 2, w.w - 4, 5);
+        wctx.fillStyle = '#214b80';
+        wctx.fillRect(w.x, w.y, w.w, w.h);
+        wctx.fillStyle = 'rgba(255,255,255,0.16)';
+        wctx.fillRect(w.x + 2, w.y + 2, w.w - 4, 5);
       }
 
-      sctx.strokeStyle = '#1b2432';
-      sctx.lineWidth = 2.6;
-      sctx.strokeRect(w.x, w.y, w.w, w.h);
+      wctx.strokeStyle = '#1b2432';
+      wctx.lineWidth = 2.6;
+      wctx.strokeRect(w.x, w.y, w.w, w.h);
 
       if (w.label) {
-        sctx.fillStyle = w.kind === 'wall' ? '#e2e8f0' : '#1b2432';
-        sctx.font = '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-        sctx.textAlign = 'center';
-        sctx.textBaseline = 'middle';
-        sctx.fillText(w.label, w.x + w.w * 0.5, w.y + w.h * 0.5);
+        wctx.fillStyle = w.kind === 'wall' ? '#e2e8f0' : '#1b2432';
+        wctx.font = '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+        wctx.textAlign = 'center';
+        wctx.textBaseline = 'middle';
+        wctx.fillText(w.label, w.x + w.w * 0.5, w.y + w.h * 0.5);
       }
     }
 
-    bakedSceneCanvas = sc;
+    bakedWallCanvas = wl;
   }
 
   // 几何与射线工具
@@ -655,8 +713,8 @@
   }
 
   function rayRectIntersect(ox, oy, dx, dy, maxDist, rect) {
-    var invX = dx !== 0 ? 1 / dx : 1e9;
-    var invY = dy !== 0 ? 1 / dy : 1e9;
+    var invX = Math.abs(dx) > 1e-9 ? (1 / dx) : (dx >= 0 ? 1e9 : -1e9);
+    var invY = Math.abs(dy) > 1e-9 ? (1 / dy) : (dy >= 0 ? 1e9 : -1e9);
     var t1 = (rect.x - ox) * invX;
     var t2 = (rect.x + rect.w - ox) * invX;
     var t3 = (rect.y - oy) * invY;
@@ -664,7 +722,8 @@
     var tmin = Math.max(Math.min(t1, t2), Math.min(t3, t4));
     var tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4));
     if (tmax < 0 || tmin > tmax || tmin > maxDist) return maxDist;
-    return tmin >= 0 ? tmin : maxDist;
+    if (tmin < 0) return 0;
+    return tmin;
   }
 
   function castRayWalls(ox, oy, angle, maxDist, walls) {
@@ -683,7 +742,7 @@
     var dy = y2 - y1;
     var dist = Math.hypot(dx, dy);
     if (dist < 1) return true;
-    return castRayWalls(x1, y1, Math.atan2(dy, dx), dist, walls) >= dist - 3;
+    return castRayWalls(x1, y1, Math.atan2(dy, dx), dist, walls) >= dist - 1.5;
   }
 
   function angleDiff(a, b) {
@@ -691,6 +750,77 @@
     while (d > Math.PI) d -= Math.PI * 2;
     while (d < -Math.PI) d += Math.PI * 2;
     return d;
+  }
+
+  // 障碍物角点精确可见光锥多边形（零穿桌/零切角漏光，与 hasLineOfSight 共享同一套射线求交！）
+  function buildConePolygon(ox, oy, centerAng, halfAng, range, arcSteps) {
+    coneOffsets.length = 0;
+    for (var i = 0; i <= arcSteps; i++) {
+      coneOffsets.push(-halfAng + (halfAng * 2 * i) / arcSteps);
+    }
+
+    var rPad2 = (range + 6) * (range + 6);
+    var walls = MAP.walls;
+    for (var wi = 0; wi < walls.length; wi++) {
+      var w = walls[wi];
+      var nx = Math.max(w.x, Math.min(ox, w.x + w.w));
+      var ny = Math.max(w.y, Math.min(oy, w.y + w.h));
+      var d2 = (ox - nx) * (ox - nx) + (oy - ny) * (oy - ny);
+      if (d2 > rPad2) continue;
+
+      var x0 = w.x;
+      var x1 = w.x + w.w;
+      var y0 = w.y;
+      var y1 = w.y + w.h;
+      for (var c = 0; c < 4; c++) {
+        var cx = (c === 0 || c === 3) ? x0 : x1;
+        var cy = (c === 0 || c === 1) ? y0 : y1;
+        var da = angleDiff(centerAng, Math.atan2(cy - oy, cx - ox));
+        if (Math.abs(da) <= halfAng + 0.002) {
+          var aL = da - 0.0008;
+          var aC = da;
+          var aR = da + 0.0008;
+          if (aL < -halfAng) aL = -halfAng;
+          if (aL > halfAng) aL = halfAng;
+          if (aC < -halfAng) aC = -halfAng;
+          if (aC > halfAng) aC = halfAng;
+          if (aR < -halfAng) aR = -halfAng;
+          if (aR > halfAng) aR = halfAng;
+          coneOffsets.push(aL, aC, aR);
+        }
+      }
+    }
+
+    // 小数组插入排序（零分配）
+    for (var s = 1; s < coneOffsets.length; s++) {
+      var val = coneOffsets[s];
+      var j = s - 1;
+      while (j >= 0 && coneOffsets[j] > val) {
+        coneOffsets[j + 1] = coneOffsets[j];
+        j--;
+      }
+      coneOffsets[j + 1] = val;
+    }
+
+    var count = 0;
+    var prev = -999;
+    var maxPts = conePtsX.length;
+    for (var k = 0; k < coneOffsets.length && count < maxPts; k++) {
+      var off = coneOffsets[k];
+      if (off - prev < 0.00015) continue;
+      prev = off;
+      var a = centerAng + off;
+      var dist = castRayWalls(ox, oy, a, range, walls);
+      conePtsX[count] = ox + Math.cos(a) * dist;
+      conePtsY[count] = oy + Math.sin(a) * dist;
+      count++;
+    }
+    return count;
+  }
+
+  function computeIntroStartZoom() {
+    var fitScale = Math.min(view.cssW / (MAP.width + 64), view.cssH / (MAP.height + 90));
+    return Math.max(0.38, Math.min(0.68, (fitScale / view.camScale) * 1.12));
   }
 
   function clampCameraToMap(tx, ty) {
@@ -746,6 +876,7 @@
     p.dodgeBoost = 0;
     p.dodgeCooldown = 0;
     p.dodgeCount = 0;
+    p.dodgeCashCount = 0;
     p.dodgeBonusCash = 0;
     p.wobble = 0;
     p.squash = 0;
@@ -813,6 +944,12 @@
         stateTimer: 0,
         pauseTimer: 0,
         baitImmunity: 0,
+        dodgeRewardCd: 0,
+        stuckTimer: 0,
+        lastCheckX: wp0.x,
+        lastCheckY: wp0.y,
+        avoidTimer: 0,
+        avoidSign: (g % 2 === 0) ? 1 : -1,
         bob: Math.random() * 6.28
       });
     }
@@ -850,29 +987,66 @@
     updatePlayingHud();
   }
 
+  var hudCache = {
+    sec: -1,
+    urgent: null,
+    hp: -1,
+    bagTxt: '',
+    baitLeft: -1,
+    postureKey: '',
+    staminaPct: -1
+  };
+
   function updatePlayingHud() {
     var sec = Math.max(0, Math.ceil(state.timeLeft));
-    elTime.textContent = sec + 's';
-    elTime.className = 'hud-seg pill-time' + (sec <= 15 ? ' is-urgent' : '');
-    elHp.textContent = '♥' + state.player.hp;
+    if (sec !== hudCache.sec) {
+      hudCache.sec = sec;
+      elTime.textContent = sec + 's';
+    }
+    var urgent = sec <= 15;
+    if (urgent !== hudCache.urgent) {
+      hudCache.urgent = urgent;
+      elTime.className = 'hud-seg pill-time' + (urgent ? ' is-urgent' : '');
+    }
+    if (state.player.hp !== hudCache.hp) {
+      hudCache.hp = state.player.hp;
+      elHp.textContent = '♥' + state.player.hp;
+    }
     var val = state.bagEval ? state.bagEval.totalValue : 0;
     var used = state.bagEval ? state.bagEval.usedCells : 0;
     var tot = state.bagEval ? state.bagEval.totalCells : 12;
-    btnBag.textContent = '包 ' + used + '/' + tot + ' · ¥' + val;
-    btnBait.textContent = '打窝 ×' + state.player.baitsLeft;
-    btnBait.disabled = state.player.baitsLeft <= 0;
-
-    if (state.player.dashTimer > 0 || state.player.dodgeBoost > 0) {
-      elPosture.textContent = '身材很曼妙!';
-      elPosture.className = 'posture-badge is-dash';
-    } else if (state.player.frantic) {
-      elPosture.textContent = '连滚带爬!';
-      elPosture.className = 'posture-badge is-frantic';
-    } else {
-      elPosture.textContent = '从从容容';
-      elPosture.className = 'posture-badge';
+    var bagTxt = '包 ' + used + '/' + tot + ' · ¥' + val;
+    if (bagTxt !== hudCache.bagTxt) {
+      hudCache.bagTxt = bagTxt;
+      btnBag.textContent = bagTxt;
     }
-    elStamina.style.width = Math.round((state.player.stamina / state.player.staminaMax) * 100) + '%';
+    if (state.player.baitsLeft !== hudCache.baitLeft) {
+      hudCache.baitLeft = state.player.baitsLeft;
+      btnBait.textContent = '打窝 ×' + state.player.baitsLeft;
+      btnBait.disabled = state.player.baitsLeft <= 0;
+    }
+
+    var postureKey = (state.player.dashTimer > 0 || state.player.dodgeBoost > 0)
+      ? 'dash'
+      : (state.player.frantic ? 'frantic' : 'calm');
+    if (postureKey !== hudCache.postureKey) {
+      hudCache.postureKey = postureKey;
+      if (postureKey === 'dash') {
+        elPosture.textContent = '身材很曼妙!';
+        elPosture.className = 'posture-badge is-dash';
+      } else if (postureKey === 'frantic') {
+        elPosture.textContent = '连滚带爬!';
+        elPosture.className = 'posture-badge is-frantic';
+      } else {
+        elPosture.textContent = '从从容容';
+        elPosture.className = 'posture-badge';
+      }
+    }
+    var staminaPct = Math.round((state.player.stamina / state.player.staminaMax) * 100);
+    if (staminaPct !== hudCache.staminaPct) {
+      hudCache.staminaPct = staminaPct;
+      elStamina.style.width = staminaPct + '%';
+    }
   }
 
   // 全楼声波警报（监控扫中 / 大红金库撬响 / 加码撤离闸启动 / 同伴吹哨）
@@ -905,23 +1079,49 @@
     return called;
   }
 
-  // 巡逻员 3 射线智能绕障转向（遇桌椅/墙柱平滑切弯包抄，不再卡死桌边！）
-  function steerAroundWalls(g, wantAng) {
-    var probeDist = g.r + 28;
-    var fwd = castRayWalls(g.x, g.y, wantAng, probeDist, MAP.walls);
-    if (fwd >= probeDist - 2) return wantAng;
-    var leftAng = wantAng - 0.68;
-    var rightAng = wantAng + 0.68;
-    var leftD = castRayWalls(g.x, g.y, leftAng, probeDist + 14, MAP.walls);
-    var rightD = castRayWalls(g.x, g.y, rightAng, probeDist + 14, MAP.walls);
-    if (leftD > rightD + 2) return wantAng - 0.92;
-    if (rightD > leftD + 2) return wantAng + 0.92;
-    return wantAng + ((g.id.charCodeAt(1) % 2 === 0) ? 1.15 : -1.15);
+  // 巡逻员带体宽胡须的多射线智能绕障转向（巡逻/追击/调查全状态生效，彻底杜绝卡桌！）
+  function probeClearanceWithBody(gx, gy, gr, ang, probeDist) {
+    var px = -Math.sin(ang) * (gr * 0.72);
+    var py = Math.cos(ang) * (gr * 0.72);
+    var dC = castRayWalls(gx, gy, ang, probeDist, MAP.walls);
+    var dL = castRayWalls(gx + px, gy + py, ang, probeDist, MAP.walls);
+    var dR = castRayWalls(gx - px, gy - py, ang, probeDist, MAP.walls);
+    return Math.min(dC, dL, dR);
   }
 
-  // 主动滑步（曼妙一扭：0.22s 瞬间爆发，穿手电或擦巡逻必出曼妙补贴 + 顿帧！）
-  function triggerActiveDash() {
+  function steerAroundWalls(g, wantAng) {
+    if (g.avoidTimer > 0) {
+      var sidestep = wantAng + g.avoidSign * 1.12;
+      if (probeClearanceWithBody(g.x, g.y, g.r, sidestep, g.r + 24) > g.r + 10) {
+        return sidestep;
+      }
+    }
+    var probeDist = g.r + 28;
+    var fwd = probeClearanceWithBody(g.x, g.y, g.r, wantAng, probeDist);
+    if (fwd >= probeDist - 2) return wantAng;
+
+    var cand = [0.46, -0.46, 0.90, -0.90, 1.35, -1.35];
+    var bestAng = wantAng + g.avoidSign * 1.15;
+    var bestScore = -1;
+    for (var i = 0; i < cand.length; i++) {
+      var a = wantAng + cand[i];
+      var clr = probeClearanceWithBody(g.x, g.y, g.r, a, probeDist + 16);
+      var score = clr - Math.abs(cand[i]) * 8;
+      if (score > bestScore) {
+        bestScore = score;
+        bestAng = a;
+      }
+    }
+    return bestAng;
+  }
+
+  // 主动滑铲（轻点屏幕或空格触发：0.22s 瞬间爆发，支持朝向/移动方向或点按偏心方向滑铲！）
+  function triggerActiveDash(tapWorldX, tapWorldY) {
     if (state.mode !== 'playing') return;
+    if (state.intro.active) {
+      if (state.intro.timer < state.intro.duration * 0.8) return;
+      finishIntroCamera();
+    }
     var p = state.player;
     var shoeLv = Data.UPGRADES[2].levels[profile.upgrades.shoes];
     if (p.dashCooldown > 0 || p.stamina < 16) return;
@@ -943,6 +1143,16 @@
       p.dashDirX = dx / m;
       p.dashDirY = dy / m;
       p.angle = Math.atan2(p.dashDirY, p.dashDirX);
+    } else if (typeof tapWorldX === 'number' && typeof tapWorldY === 'number' && Math.hypot(tapWorldX - p.x, tapWorldY - p.y) > 36) {
+      var td = Math.hypot(tapWorldX - p.x, tapWorldY - p.y);
+      p.dashDirX = (tapWorldX - p.x) / td;
+      p.dashDirY = (tapWorldY - p.y) / td;
+      p.angle = Math.atan2(p.dashDirY, p.dashDirX);
+    } else if (Math.hypot(p.vx, p.vy) > 40) {
+      var vm = Math.hypot(p.vx, p.vy);
+      p.dashDirX = p.vx / vm;
+      p.dashDirY = p.vy / vm;
+      p.angle = Math.atan2(p.dashDirY, p.dashDirX);
     } else {
       p.dashDirX = Math.cos(p.angle);
       p.dashDirY = Math.sin(p.angle);
@@ -958,6 +1168,10 @@
 
   function throwBait() {
     if (state.mode !== 'playing') return;
+    if (state.intro.active) {
+      if (state.intro.timer < state.intro.duration * 0.8) return;
+      finishIntroCamera();
+    }
     var p = state.player;
     if (p.baitsLeft <= 0) {
       showToast('打窝外卖已扔完！去整备升级增加份数', 1.6);
@@ -1003,18 +1217,30 @@
 
   function triggerGracefulDodge(guard) {
     var p = state.player;
-    if (p.dodgeCooldown > 0) return;
-    p.dodgeCooldown = 2.6;
-    p.dodgeBoost = 1.4;
+    if (p.dodgeCooldown > 0) return false;
+    if (guard && guard.dodgeRewardCd > 0) return false;
+    p.dodgeCooldown = 4.0;
+    if (guard) {
+      guard.dodgeRewardCd = GUARD_DODGE_REWARD_CD;
+      guard.sawPlayerNearEdge = false;
+    }
+    p.dodgeBoost = 1.25;
     p.dodgeCount++;
-    p.dodgeBonusCash += 350;
-    p.stamina = Math.min(p.staminaMax, p.stamina + 30);
+    // 耐力返还严格低于滑铲消耗(16)，且单局现金补贴设递减与上限(最多3次/封顶¥750)，杜绝无限刷钱！
+    p.stamina = Math.min(p.staminaMax, p.stamina + 12);
+    var bonus = 0;
+    if (p.dodgeCashCount < DODGE_CASH_TIERS.length && p.dodgeBonusCash < MAX_DODGE_CASH_PER_RAID) {
+      bonus = Math.min(DODGE_CASH_TIERS[p.dodgeCashCount], MAX_DODGE_CASH_PER_RAID - p.dodgeBonusCash);
+      p.dodgeCashCount++;
+      p.dodgeBonusCash += bonus;
+    }
     state.hitstop = 0.045;
     state.shake = 5;
     Audio.playGracefulDodge();
     spawnGhost(p.x, p.y, p.angle);
     spawnRipple(p.x, p.y, 75, '#7c3aed', 0.45);
-    spawnCallout(p.x, p.y - 30, '我的身材很曼妙 +¥350', '#ffffff', '#7c3aed', 1.6);
+    var tagTxt = bonus > 0 ? ('我的身材很曼妙 +¥' + bonus) : '身法拉满！(本局补贴已封顶)';
+    spawnCallout(p.x, p.y - 30, tagTxt, '#ffffff', '#7c3aed', 1.6);
     if (guard) {
       spawnCallout(guard.x, guard.y - 28, '人呢?!', '#1b2432', '#fef08a', 1.0);
     }
@@ -1022,10 +1248,45 @@
       var a = (Math.PI * 2 * k) / 12;
       spawnParticle(p.x, p.y, Math.cos(a) * 110, Math.sin(a) * 110, 4.5, '#a855f7', 0.42);
     }
+    return true;
+  }
+
+  function finishIntroCamera() {
+    if (!state.intro.active) return;
+    state.intro.active = false;
+    state.intro.curZoomMult = 1.0;
+    var cc = clampCameraToMap(state.player.x, state.player.y);
+    state.camX = cc.x;
+    state.camY = cc.y;
+    showToast('拖动走位（推满狂奔）· 轻点滑铲 · 点打窝引怪', 1.9);
+  }
+
+  function stepPatrolAmbient(dt, speedRatio) {
+    for (var dcm = 0; dcm < state.cameras.length; dcm++) {
+      var cam0 = state.cameras[dcm];
+      cam0.angle = cam0.baseAngle + Math.sin((state.demoTime + state.intro.timer) * cam0.speed + cam0.phase) * cam0.sweep;
+    }
+    for (var dg = 0; dg < state.guards.length; dg++) {
+      var gg = state.guards[dg];
+      gg.bob += dt * 5.6;
+      if (gg.avoidTimer > 0) gg.avoidTimer = Math.max(0, gg.avoidTimer - dt);
+      var wp = gg.waypoints[gg.wpIdx];
+      if (Math.hypot(wp.x - gg.x, wp.y - gg.y) < 16) {
+        gg.wpIdx = (gg.wpIdx + 1) % gg.waypoints.length;
+      } else {
+        var want = Math.atan2(wp.y - gg.y, wp.x - gg.x);
+        var steered = steerAroundWalls(gg, want);
+        gg.angle += angleDiff(gg.angle, steered) * Math.min(1, dt * 5.5);
+        gg.x += Math.cos(gg.angle) * gg.speed * speedRatio * dt;
+        gg.y += Math.sin(gg.angle) * gg.speed * speedRatio * dt;
+        resolveCircleWalls(gg, MAP.walls);
+      }
+    }
   }
 
   function openBagOverlay(crate) {
     if (state.mode !== 'playing') return;
+    if (state.intro.active) finishIntroCamera();
     clearInputs();
     state.mode = 'looting';
     bagUI.open(state.bag, crate || null);
@@ -1110,27 +1371,39 @@
 
     if (state.mode === 'title') {
       state.demoTime += rawDt;
-      for (var dcm = 0; dcm < state.cameras.length; dcm++) {
-        var cam0 = state.cameras[dcm];
-        cam0.angle = cam0.baseAngle + Math.sin(state.demoTime * cam0.speed + cam0.phase) * cam0.sweep;
-      }
-      for (var dg = 0; dg < state.guards.length; dg++) {
-        var gg = state.guards[dg];
-        gg.bob += rawDt * 5.2;
-        var wp = gg.waypoints[gg.wpIdx];
-        if (Math.hypot(wp.x - gg.x, wp.y - gg.y) < 16) {
-          gg.wpIdx = (gg.wpIdx + 1) % gg.waypoints.length;
-        } else {
-          var want = Math.atan2(wp.y - gg.y, wp.x - gg.x);
-          gg.angle += angleDiff(gg.angle, want) * Math.min(1, rawDt * 4.5);
-          gg.x += Math.cos(gg.angle) * gg.speed * 0.72 * rawDt;
-          gg.y += Math.sin(gg.angle) * gg.speed * 0.72 * rawDt;
-        }
-      }
+      stepPatrolAmbient(rawDt, 0.72);
       return;
     }
 
     if (state.mode !== 'playing' && state.mode !== 'looting') return;
+
+    // 2.0s 电影感拉镜开场：先俯瞰整栋大楼与红毯金库，再平滑推入出生点（期间玩家无敌且倒计时暂停）
+    if (state.mode === 'playing' && state.intro.active) {
+      state.intro.timer += rawDt;
+      var it = Math.min(1, state.intro.timer / state.intro.duration);
+      var tZoom = Math.max(0, Math.min(1, (it - 0.10) / 0.90));
+      var easeZoom = 1 - Math.pow(1 - tZoom, 3);
+      var tPan = Math.max(0, Math.min(1, (it - 0.08) / 0.92));
+      var easePan = tPan < 0.5 ? (4 * tPan * tPan * tPan) : (1 - Math.pow(-2 * tPan + 2, 3) / 2);
+
+      var endCam = clampCameraToMap(state.player.x, state.player.y);
+      state.intro.curZoomMult = state.intro.startZoomMult + (1 - state.intro.startZoomMult) * easeZoom;
+      state.camX = state.intro.startX + (endCam.x - state.intro.startX) * easePan;
+      state.camY = state.intro.startY + (endCam.y - state.intro.startY) * easePan;
+
+      stepPatrolAmbient(rawDt, 0.85);
+
+      var earlyMove = it >= 0.80 && (
+        (joy.active && joy.maxTravel > 10) ||
+        keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD ||
+        keys.ArrowUp || keys.ArrowDown || keys.ArrowLeft || keys.ArrowRight
+      );
+      if (it >= 1 || earlyMove) {
+        finishIntroCamera();
+      }
+      updatePlayingHud();
+      return;
+    }
 
     // 爽感微顿帧（摸大红 / 曼妙闪避 / 受击）
     if (state.hitstop > 0) {
@@ -1188,7 +1461,7 @@
       p.vy = p.dashDirY * dashSpd;
       if (Math.random() < dt * 28) spawnGhost(p.x, p.y, p.angle);
     } else {
-      var wantSprint = state.mode === 'playing' && (sprintHold || keys.ShiftLeft || keys.ShiftRight) && mag > 0.1;
+      var wantSprint = state.mode === 'playing' && (joy.sprint || keys.ShiftLeft || keys.ShiftRight) && mag > 0.1;
       if (wantSprint && p.stamina > 2) {
         p.frantic = true;
         p.stamina = Math.max(0, p.stamina - dt * 34);
@@ -1202,8 +1475,17 @@
         : (148 + shoeLv.walkBonus - weightPenalty * 0.36);
       if (p.dodgeBoost > 0) baseSpd += 52;
 
-      var targetVx = ix * Math.max(88, baseSpd);
-      var targetVy = iy * Math.max(88, baseSpd);
+      // 摇杆静步区间提升手感响应度（轻推即顺畅移动，推满 >=78% 无缝进入狂奔）
+      var effIx = ix;
+      var effIy = iy;
+      if (joy.active && !p.frantic && mag > 0.12 && mag < 0.99) {
+        var walkNorm = Math.min(1, 0.58 + (mag / JOY_SPRINT_ON) * 0.42);
+        effIx = (ix / mag) * walkNorm;
+        effIy = (iy / mag) * walkNorm;
+      }
+
+      var targetVx = effIx * Math.max(88, baseSpd);
+      var targetVy = effIy * Math.max(88, baseSpd);
       // 干脆利落起停手感（零黏滞）
       var accel = mag > 0.08 ? (p.frantic ? 14 : 24) : 18;
       p.vx += (targetVx - p.vx) * Math.min(1, dt * accel);
@@ -1348,18 +1630,26 @@
     for (var gi2 = 0; gi2 < state.guards.length; gi2++) {
       var g = state.guards[gi2];
       if (g.baitImmunity > 0) g.baitImmunity = Math.max(0, g.baitImmunity - dt);
+      if (g.dodgeRewardCd > 0) g.dodgeRewardCd = Math.max(0, g.dodgeRewardCd - dt);
+      if (g.avoidTimer > 0) g.avoidTimer = Math.max(0, g.avoidTimer - dt);
       g.bob += dt * (g.aiState === 'chase' ? 16 : 7.0);
 
       var distToP = Math.hypot(p.x - g.x, p.y - g.y);
       var angToP = Math.atan2(p.y - g.y, p.x - g.x);
       var aDiff = Math.abs(angleDiff(g.angle, angToP));
 
-      var inVision = distToP <= g.visionRange && aDiff <= g.visionHalfAngle && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
-      var nearEdge = distToP <= g.visionRange + 24 && aDiff <= g.visionHalfAngle + 0.16 && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
+      var hasLos = distToP <= g.visionRange + 55 && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
+      var inVision = distToP <= g.visionRange && aDiff <= g.visionHalfAngle && hasLos;
+      var nearEdge = distToP <= g.visionRange + 24 && aDiff <= g.visionHalfAngle + 0.16 && hasLos;
       var heardNoise = p.frantic && distToP <= g.hearRadius && p.noiseR > 80;
 
-      // 主动曼妙滑步擦过巡逻或手电边缘必触发「我的身材很曼妙」!
-      if (p.dashTimer > 0 && (inVision || distToP < 88) && p.dodgeCooldown <= 0) {
+      // 主动滑铲仅在真正躲避巡逻视线/追击威胁时触发「我的身材很曼妙」（每怪独立12s冷却 + 单局封顶¥750，杜绝刷钱！）
+      var activeThreat = g.aiState !== 'bait' && (
+        inVision ||
+        (g.aiState === 'chase' && distToP < 112 && hasLos) ||
+        (g.alert >= 0.25 && distToP < 105 && hasLos)
+      );
+      if (p.dashTimer > 0 && activeThreat && p.dodgeCooldown <= 0 && g.dodgeRewardCd <= 0) {
         triggerGracefulDodge(g);
       }
 
@@ -1383,9 +1673,11 @@
           g.stateTimer = 2.8;
         }
       } else {
-        if (g.sawPlayerNearEdge && !nearEdge && g.alert >= 0.28 && g.alert < 0.96 && distToP < g.visionRange + 50) {
+        if (g.sawPlayerNearEdge && !nearEdge && g.aiState !== 'bait' && g.alert >= 0.35 && g.alert < 0.96 && distToP < g.visionRange + 48) {
           g.sawPlayerNearEdge = false;
-          triggerGracefulDodge(g);
+          if (p.dodgeCooldown <= 0 && g.dodgeRewardCd <= 0) {
+            triggerGracefulDodge(g);
+          }
         }
         g.alert = Math.max(0, g.alert - dt * 0.36);
         if (heardNoise && g.aiState !== 'chase') {
@@ -1450,13 +1742,35 @@
       var td = Math.hypot(g.targetX - g.x, g.targetY - g.y);
       if (td > 10 && moveSpeed > 0) {
         var rawWant = Math.atan2(g.targetY - g.y, g.targetX - g.x);
-        var steered = (g.aiState === 'chase' || g.aiState === 'investigate') ? steerAroundWalls(g, rawWant) : rawWant;
-        g.angle += angleDiff(g.angle, steered) * Math.min(1, dt * (g.aiState === 'chase' ? 11.0 : 6.0));
+        var steered = steerAroundWalls(g, rawWant);
+        g.angle += angleDiff(g.angle, steered) * Math.min(1, dt * (g.aiState === 'chase' ? 11.0 : 6.8));
         g.x += Math.cos(g.angle) * moveSpeed * dt;
         g.y += Math.sin(g.angle) * moveSpeed * dt;
         resolveCircleWalls(g, MAP.walls);
+
+        // 防卡桌自检：若 0.45s 内位移 < 10px，触发侧切绕行；巡逻若仍受阻则切下一个路点
+        if (Math.hypot(g.x - g.lastCheckX, g.y - g.lastCheckY) > 10) {
+          g.stuckTimer = 0;
+          g.lastCheckX = g.x;
+          g.lastCheckY = g.y;
+        } else {
+          g.stuckTimer += dt;
+          if (g.stuckTimer > 0.45) {
+            g.avoidSign = -g.avoidSign;
+            g.avoidTimer = 0.60;
+            if (g.stuckTimer > 1.35 && g.aiState === 'patrol') {
+              g.wpIdx = (g.wpIdx + 1) % g.waypoints.length;
+              g.stuckTimer = 0;
+              g.lastCheckX = g.x;
+              g.lastCheckY = g.y;
+            }
+          }
+        }
       } else if (g.aiState === 'bait' || g.aiState === 'investigate') {
         g.angle += dt * (g.aiState === 'investigate' ? 2.6 : 1.6);
+        g.stuckTimer = 0;
+      } else {
+        g.stuckTimer = 0;
       }
 
       var dScore = Math.max(0, (1 - distToP / 310) * 100);
@@ -1673,37 +1987,39 @@
     ctx.restore();
   }
 
-  function drawGuard(g) {
-    // 20 射线真实墙壁裁切手电光锥
-    var rays = 20;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(g.x, g.y);
-    for (var i = 0; i <= rays; i++) {
-      var a = g.angle - g.visionHalfAngle + (g.visionHalfAngle * 2 * i) / rays;
-      var d = castRayWalls(g.x, g.y, a, g.visionRange, MAP.walls);
-      ctx.lineTo(g.x + Math.cos(a) * d, g.y + Math.sin(a) * d);
+  // 地板层：精确遮挡手电光锥（物理止步于墙体/家具边缘，且严禁压过上层家具画布！）
+  function drawGuardCone(targetCtx, g) {
+    var ptCount = buildConePolygon(g.x, g.y, g.angle, g.visionHalfAngle, g.visionRange, 18);
+    if (ptCount < 2) return;
+    targetCtx.save();
+    targetCtx.beginPath();
+    targetCtx.moveTo(g.x, g.y);
+    for (var i = 0; i < ptCount; i++) {
+      targetCtx.lineTo(conePtsX[i], conePtsY[i]);
     }
-    ctx.closePath();
+    targetCtx.closePath();
 
     if (g.aiState === 'chase') {
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.28)';
-      ctx.strokeStyle = 'rgba(220, 38, 38, 0.65)';
+      targetCtx.fillStyle = 'rgba(220, 38, 38, 0.28)';
+      targetCtx.strokeStyle = 'rgba(220, 38, 38, 0.65)';
     } else if (g.alert > 0.15) {
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
-      ctx.strokeStyle = 'rgba(217, 119, 6, 0.65)';
+      targetCtx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+      targetCtx.strokeStyle = 'rgba(217, 119, 6, 0.65)';
     } else if (g.aiState === 'bait') {
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
-      ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+      targetCtx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+      targetCtx.strokeStyle = 'rgba(217, 119, 6, 0.44)';
     } else {
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
-      ctx.strokeStyle = 'rgba(202, 138, 4, 0.42)';
+      targetCtx.fillStyle = 'rgba(253, 224, 71, 0.23)';
+      targetCtx.strokeStyle = 'rgba(202, 138, 4, 0.48)';
     }
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.fill();
+    targetCtx.lineWidth = 1.5;
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
 
+  // 上层画布：巡逻员实体与名牌警觉徽章
+  function drawGuardBody(g) {
     ctx.save();
     ctx.translate(g.x, g.y);
     ctx.rotate(g.angle + Math.PI * 0.5 + Math.sin(g.bob) * 0.1);
@@ -1755,29 +2071,33 @@
     ctx.restore();
   }
 
-  function drawCamera(cam) {
-    var rays = 14;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(cam.x, cam.y);
-    for (var i = 0; i <= rays; i++) {
-      var a = cam.angle - cam.halfAngle + (cam.halfAngle * 2 * i) / rays;
-      var d = castRayWalls(cam.x, cam.y, a, cam.range, MAP.walls);
-      ctx.lineTo(cam.x + Math.cos(a) * d, cam.y + Math.sin(a) * d);
+  // 地板层：精确遮挡红外监控扇面
+  function drawCameraCone(targetCtx, cam) {
+    var ptCount = buildConePolygon(cam.x, cam.y, cam.angle, cam.halfAngle, cam.range, 16);
+    if (ptCount < 2) return;
+    targetCtx.save();
+    targetCtx.beginPath();
+    targetCtx.moveTo(cam.x, cam.y);
+    for (var i = 0; i < ptCount; i++) {
+      targetCtx.lineTo(conePtsX[i], conePtsY[i]);
     }
-    ctx.closePath();
+    targetCtx.closePath();
     if (cam.cooldown > 2.5 || cam.lock > 0.15) {
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
-      ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
+      targetCtx.fillStyle = 'rgba(220, 38, 38, 0.34)';
+      targetCtx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
     } else {
-      ctx.fillStyle = 'rgba(225, 29, 72, 0.15)';
-      ctx.strokeStyle = 'rgba(225, 29, 72, 0.45)';
+      targetCtx.fillStyle = 'rgba(225, 29, 72, 0.17)';
+      targetCtx.strokeStyle = 'rgba(225, 29, 72, 0.48)';
     }
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    targetCtx.fill();
+    targetCtx.lineWidth = 1.5;
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
 
-    // 探头机身与红灯
+  // 上层画布：红外监控探头机身（位于墙体上层）
+  function drawCameraBody(cam) {
+    ctx.save();
     ctx.translate(cam.x, cam.y);
     ctx.rotate(cam.angle);
     ctx.fillStyle = '#1e293b';
@@ -1786,7 +2106,7 @@
     Icons.roundRectPath(ctx, -8, -6, 17, 12, 3);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = (Math.floor(state.elapsed * 6) % 2 === 0 || cam.lock > 0.1) ? '#ef4444' : '#7f1d1d';
+    ctx.fillStyle = (Math.floor((state.elapsed + state.demoTime + state.intro.timer) * 6) % 2 === 0 || cam.lock > 0.1) ? '#ef4444' : '#7f1d1d';
     ctx.beginPath();
     ctx.arc(6, 0, 3.2, 0, Math.PI * 2);
     ctx.fill();
@@ -1867,38 +2187,38 @@
     ctx.restore();
   }
 
-  function drawExitZone(ex, unlocked, progress) {
-    ctx.save();
-    ctx.translate(ex.x, ex.y);
+  function drawExitZone(targetCtx, ex, unlocked, progress) {
+    targetCtx.save();
+    targetCtx.translate(ex.x, ex.y);
     var col = ex.highRisk ? '#d92626' : '#12836f';
-    ctx.fillStyle = unlocked ? (ex.highRisk ? 'rgba(217, 38, 38, 0.18)' : 'rgba(18, 131, 111, 0.18)') : 'rgba(100, 116, 139, 0.12)';
-    ctx.beginPath();
-    ctx.arc(0, 0, ex.r, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = unlocked ? (ex.highRisk ? 'rgba(217, 38, 38, 0.18)' : 'rgba(18, 131, 111, 0.18)') : 'rgba(100, 116, 139, 0.12)';
+    targetCtx.beginPath();
+    targetCtx.arc(0, 0, ex.r, 0, Math.PI * 2);
+    targetCtx.fill();
 
-    ctx.setLineDash([8, 6]);
-    ctx.strokeStyle = unlocked ? col : '#64748b';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.setLineDash([]);
+    targetCtx.setLineDash([8, 6]);
+    targetCtx.strokeStyle = unlocked ? col : '#64748b';
+    targetCtx.lineWidth = 3;
+    targetCtx.stroke();
+    targetCtx.setLineDash([]);
 
     if (progress > 0) {
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(0, 0, ex.r - 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, progress));
-      ctx.stroke();
+      targetCtx.strokeStyle = col;
+      targetCtx.lineWidth = 6;
+      targetCtx.beginPath();
+      targetCtx.arc(0, 0, ex.r - 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, progress));
+      targetCtx.stroke();
     }
 
-    ctx.fillStyle = unlocked ? col : '#475569';
-    ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(ex.name, 0, -8);
+    targetCtx.fillStyle = unlocked ? col : '#475569';
+    targetCtx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.fillText(ex.name, 0, -8);
 
-    ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(unlocked ? (progress > 0 ? ('拉闸 ' + Math.round(progress * 100) + '%') : ex.tag) : (Math.ceil(ex.unlockAt - state.elapsed) + 's 后解锁'), 0, 10);
-    ctx.restore();
+    targetCtx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+    targetCtx.fillText(unlocked ? (progress > 0 ? ('拉闸 ' + Math.round(progress * 100) + '%') : ex.tag) : (Math.ceil(ex.unlockAt - state.elapsed) + 's 后解锁'), 0, 10);
+    targetCtx.restore();
   }
 
   function drawEdgeIndicator(targetX, targetY, label, color) {
@@ -2033,13 +2353,53 @@
     ctx.restore();
   }
 
+  function drawIntroOverlay() {
+    var it = Math.min(1, state.intro.timer / state.intro.duration);
+    var fadeIn = Math.min(1, it / 0.14);
+    var fadeOut = it > 0.74 ? Math.max(0, 1 - (it - 0.74) / 0.26) : 1;
+    var alpha = fadeIn * fadeOut;
+    if (alpha <= 0.01) return;
+
+    // 电影感顶部/底部墨色暗边（轻盈透景，不遮挡 HUD，零渐变分配）
+    var barH = Math.round(22 * fadeOut);
+    ctx.save();
+    if (barH > 0) {
+      ctx.fillStyle = 'rgba(27, 36, 50, ' + (0.28 * fadeOut).toFixed(3) + ')';
+      ctx.fillRect(0, 0, view.cssW, barH);
+      ctx.fillRect(0, view.cssH - barH, view.cssW, barH);
+    }
+
+    // 蓝图行动印章标题卡
+    ctx.globalAlpha = alpha;
+    var cardW = Math.min(270, view.cssW - 36);
+    var cardH = 58;
+    var cardX = (view.cssW - cardW) * 0.5;
+    var cardY = Math.max(70, Math.min(view.cssH * 0.24, view.cssH - 230));
+    ctx.fillStyle = 'rgba(245, 239, 224, 0.94)';
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+    ctx.strokeStyle = '#1b2432';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+    // 左侧朱红印条
+    ctx.fillStyle = '#d92626';
+    ctx.fillRect(cardX, cardY, 7, cardH);
+
+    ctx.fillStyle = '#1b2432';
+    ctx.font = '900 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('深夜教务大楼 · ' + state.diff.name, cardX + cardW * 0.5 + 3, cardY + 21);
+
+    ctx.fillStyle = '#214b80';
+    ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('锁定右上红毯大红金库 · 拖动走位推满狂奔', cardX + cardW * 0.5 + 3, cardY + 42);
+    ctx.restore();
+  }
+
   function renderWorld() {
     var dpr = view.dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // 1. 无黑边外延蓝图草纸底
-    ctx.fillStyle = paperPattern || '#efe8d5';
-    ctx.fillRect(0, 0, view.cssW, view.cssH);
+    var activeScale = view.camScale * (state.intro.active ? state.intro.curZoomMult : 1.0);
 
     var cx = state.camX;
     var cy = state.camY;
@@ -2051,62 +2411,129 @@
     var shX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
     var shY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
 
-    // 2. 严格等比世界变换（形变比 1.000）
-    var s = view.camScale * dpr;
-    var ox = (view.cssW * 0.5 - cx * view.camScale + shX) * dpr;
-    var oy = (view.cssH * 0.5 - cy * view.camScale + shY) * dpr;
-    ctx.setTransform(s, 0, 0, s, ox, oy);
+    // 严格等比世界变换（双层画布完全一致，形变比 1.000）
+    var s = activeScale * dpr;
+    var ox = (view.cssW * 0.5 - cx * activeScale + shX) * dpr;
+    var oy = (view.cssH * 0.5 - cy * activeScale + shY) * dpr;
 
-    // 一次性离屏烘焙建筑场景图（6 房间纹理 + 装饰 + 家具阴影）
-    if (bakedSceneCanvas) {
-      ctx.drawImage(bakedSceneCanvas, 0, 0);
+    // 计算视口可见世界矩形，裁剪离屏烘焙绘制区域（大幅降低移动端每帧填充像素量）
+    var halfVisW = (view.cssW * 0.5) / activeScale + 24;
+    var halfVisH = (view.cssH * 0.5) / activeScale + 24;
+    var visX0 = cx - halfVisW;
+    var visY0 = cy - halfVisH;
+    var visX1 = cx + halfVisW;
+    var visY1 = cy + halfVisH;
+
+    // ==================== LAYER 1: #floor-canvas（地板 + 地面标线 + 物理裁切光锥） ====================
+    floorCtx.setTransform(s, 0, 0, s, ox, oy);
+    // 仅在建筑边界外的可见留白区域铺外延蓝图草纸底（零双倍重绘！）
+    if (visX0 < 0 || visY0 < 0 || visX1 > MAP.width || visY1 > MAP.height) {
+      floorCtx.fillStyle = paperPattern || '#efe8d5';
+      if (visY0 < 0) floorCtx.fillRect(visX0, visY0, visX1 - visX0, -visY0 + 2);
+      if (visY1 > MAP.height) floorCtx.fillRect(visX0, MAP.height - 2, visX1 - visX0, visY1 - MAP.height + 2);
+      if (visX0 < 0) floorCtx.fillRect(visX0, Math.max(0, visY0), -visX0 + 2, Math.min(MAP.height, visY1) - Math.max(0, visY0));
+      if (visX1 > MAP.width) floorCtx.fillRect(MAP.width - 2, Math.max(0, visY0), visX1 - MAP.width + 2, Math.min(MAP.height, visY1) - Math.max(0, visY0));
     }
 
-    // 撤离区
+    if (bakedFloorCanvas) {
+      var fsx = Math.max(0, Math.floor(visX0));
+      var fsy = Math.max(0, Math.floor(visY0));
+      var fsx1 = Math.min(MAP.width, Math.ceil(visX1));
+      var fsy1 = Math.min(MAP.height, Math.ceil(visY1));
+      if (fsx1 > fsx && fsy1 > fsy) {
+        floorCtx.drawImage(bakedFloorCanvas, fsx, fsy, fsx1 - fsx, fsy1 - fsy, fsx, fsy, fsx1 - fsx, fsy1 - fsy);
+      }
+    }
+
+    // 撤离区（地面涂装）
     for (var ei = 0; ei < MAP.exits.length; ei++) {
       var ex = MAP.exits[ei];
-      drawExitZone(ex, state.elapsed >= ex.unlockAt, state.activeExit === ex ? state.extractProgress : 0);
+      drawExitZone(floorCtx, ex, state.elapsed >= ex.unlockAt, state.activeExit === ex ? state.extractProgress : 0);
     }
 
     // 足迹小脚印
     for (var f2 = 0; f2 < footprints.length; f2++) {
       var fp = footprints[f2];
       if (!fp.active) continue;
-      ctx.save();
-      ctx.globalAlpha = (fp.life / fp.maxLife) * 0.32;
-      ctx.translate(fp.x, fp.y);
-      ctx.rotate(fp.angle);
-      ctx.fillStyle = '#475569';
-      ctx.beginPath();
-      ctx.ellipse(0, fp.side * 5, 4, 2.3, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      floorCtx.save();
+      floorCtx.globalAlpha = (fp.life / fp.maxLife) * 0.32;
+      floorCtx.translate(fp.x, fp.y);
+      floorCtx.rotate(fp.angle);
+      floorCtx.fillStyle = '#475569';
+      floorCtx.beginPath();
+      floorCtx.ellipse(0, fp.side * 5, 4, 2.3, 0, 0, Math.PI * 2);
+      floorCtx.fill();
+      floorCtx.restore();
     }
 
     // 玩家噪音圈
     if (state.mode !== 'title') {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(state.player.x, state.player.y, state.player.noiseR, 0, Math.PI * 2);
-      ctx.strokeStyle = state.player.frantic ? 'rgba(217, 38, 38, 0.45)' : 'rgba(18, 131, 111, 0.24)';
-      ctx.lineWidth = state.player.frantic ? 2.5 : 1.5;
-      ctx.setLineDash([6, 5]);
-      ctx.stroke();
-      ctx.restore();
+      floorCtx.save();
+      floorCtx.beginPath();
+      floorCtx.arc(state.player.x, state.player.y, state.player.noiseR, 0, Math.PI * 2);
+      floorCtx.strokeStyle = state.player.frantic ? 'rgba(217, 38, 38, 0.45)' : 'rgba(18, 131, 111, 0.24)';
+      floorCtx.lineWidth = state.player.frantic ? 2.5 : 1.5;
+      floorCtx.setLineDash([6, 5]);
+      floorCtx.stroke();
+      floorCtx.restore();
     }
 
-    // 波纹
+    // 声波/提示波纹
     for (var r2 = 0; r2 < ripples.length; r2++) {
       var rp = ripples[r2];
       if (!rp.active) continue;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, rp.life / rp.maxLife);
-      ctx.strokeStyle = rp.color;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      floorCtx.save();
+      floorCtx.globalAlpha = Math.max(0, rp.life / rp.maxLife);
+      floorCtx.strokeStyle = rp.color;
+      floorCtx.lineWidth = 3;
+      floorCtx.beginPath();
+      floorCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+      floorCtx.stroke();
+      floorCtx.restore();
+    }
+
+    // 红外监控光锥 + 巡逻手电光锥（全部画在地板层，严格处于墙体家具之下！）
+    for (var cm4 = 0; cm4 < state.cameras.length; cm4++) {
+      drawCameraCone(floorCtx, state.cameras[cm4]);
+    }
+    for (var gi3 = 0; gi3 < state.guards.length; gi3++) {
+      drawGuardCone(floorCtx, state.guards[gi3]);
+    }
+
+    // ==================== LAYER 2: #game-canvas（墙体家具上层 + 实体角色 + 屏幕空间 UI） ====================
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.setTransform(s, 0, 0, s, ox, oy);
+
+    // 独立上层墙体与实体家具画布（仅裁切绘制可见家具/墙体区域，零全屏空透明像素扫描，且完整压住地板光锥！）
+    if (bakedWallCanvas) {
+      for (var wv = 0; wv < MAP.walls.length; wv++) {
+        var ww = MAP.walls[wv];
+        if (ww.x + ww.w < visX0 || ww.x > visX1 || ww.y + ww.h < visY0 || ww.y > visY1) continue;
+        var wx0 = Math.max(0, Math.floor(ww.x - 2));
+        var wy0 = Math.max(0, Math.floor(ww.y - 2));
+        var wx1 = Math.min(MAP.width, Math.ceil(ww.x + ww.w + 2));
+        var wy1 = Math.min(MAP.height, Math.ceil(ww.y + ww.h + 2));
+        ctx.drawImage(bakedWallCanvas, wx0, wy0, wx1 - wx0, wy1 - wy0, wx0, wy0, wx1 - wx0, wy1 - wy0);
+      }
+    }
+
+    // 开场拉镜期间在红毯金库周围画脉冲战术瞄准框
+    if (state.intro.active) {
+      var pulse = 0.5 + 0.5 * Math.sin(state.intro.timer * 7);
+      for (var ic = 0; ic < state.crates.length; ic++) {
+        var icr = state.crates[ic];
+        if (icr.tier !== 'safe') continue;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(217, 38, 38, ' + (0.45 + pulse * 0.45).toFixed(3) + ')';
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(icr.x, icr.y, 40 + pulse * 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // 战利品箱子
@@ -2134,14 +2561,14 @@
       ctx.restore();
     }
 
-    // 红外监控扫射扇面
-    for (var cm4 = 0; cm4 < state.cameras.length; cm4++) {
-      drawCamera(state.cameras[cm4]);
+    // 红外监控探头机身（压在墙体边缘上方）
+    for (var cm5 = 0; cm5 < state.cameras.length; cm5++) {
+      drawCameraBody(state.cameras[cm5]);
     }
 
-    // 巡逻怪
-    for (var gi3 = 0; gi3 < state.guards.length; gi3++) {
-      drawGuard(state.guards[gi3]);
+    // 巡逻怪实体与警觉头标
+    for (var gi4 = 0; gi4 < state.guards.length; gi4++) {
+      drawGuardBody(state.guards[gi4]);
     }
 
     // 曼妙滑步残影
@@ -2214,10 +2641,10 @@
       ctx.restore();
     }
 
-    // 3. 屏幕空间指引、小地图与虚拟摇杆
+    // 3. 屏幕空间指引、小地图、2s 开场印章与浮动推满狂奔摇杆
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (state.mode === 'playing') {
+    if (state.mode === 'playing' && !state.intro.active) {
       drawMinimap();
       for (var ei2 = 0; ei2 < MAP.exits.length; ei2++) {
         var ex2 = MAP.exits[ei2];
@@ -2233,22 +2660,67 @@
       }
     }
 
-    if (joy.active && state.mode === 'playing') {
+    if (state.mode === 'playing' && state.intro.active) {
+      drawIntroOverlay();
+    }
+
+    if (joy.active && state.mode === 'playing' && !state.intro.active && (joy.maxTravel > 8 || (performance.now() - joy.downMs) > 130)) {
+      var isSprinting = joy.sprint && state.player.stamina > 2;
+      var outerR = isSprinting ? (JOY_MAX_R + 6) : JOY_MAX_R;
       ctx.save();
-      ctx.strokeStyle = 'rgba(27, 36, 50, 0.35)';
-      ctx.fillStyle = 'rgba(245, 239, 224, 0.45)';
-      ctx.lineWidth = 2.5;
+      // 外圈底盘
+      ctx.fillStyle = isSprinting ? 'rgba(254, 226, 226, 0.56)' : 'rgba(245, 239, 224, 0.48)';
+      ctx.strokeStyle = isSprinting ? '#d92626' : 'rgba(27, 36, 50, 0.40)';
+      ctx.lineWidth = isSprinting ? 3.5 : 2.2;
       ctx.beginPath();
-      ctx.arc(joy.ox, joy.oy, 44, 0, Math.PI * 2);
+      ctx.arc(joy.ox, joy.oy, outerR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = state.player.frantic ? '#d92626' : '#214b80';
+      // 狂奔阈值虚线内环（推过此圈即狂奔）
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = isSprinting ? 'rgba(217, 119, 6, 0.72)' : 'rgba(33, 75, 128, 0.34)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(joy.cx, joy.cy, 19, 0, Math.PI * 2);
+      ctx.arc(joy.ox, joy.oy, JOY_MAX_R * JOY_SPRINT_ON, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // 推满狂奔高亮外弧
+      if (isSprinting) {
+        var stickAng = Math.atan2(joy.cy - joy.oy, joy.cx - joy.ox);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(joy.ox, joy.oy, outerR + 3, stickAng - 0.85, stickAng + 0.85);
+        ctx.stroke();
+      }
+
+      // 摇杆圆钮
+      ctx.fillStyle = isSprinting ? '#d92626' : '#214b80';
+      ctx.beginPath();
+      ctx.arc(joy.cx, joy.cy, 20, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 2.4;
       ctx.stroke();
+
+      // 姿态指示标签
+      var tagLabel = isSprinting ? '狂奔!' : (joy.sprint ? '耐力不足' : '静步');
+      var tagBg = isSprinting ? '#d92626' : (joy.sprint ? '#d97706' : 'rgba(27, 36, 50, 0.78)');
+      ctx.font = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var tagW = ctx.measureText(tagLabel).width + 12;
+      Icons.roundRectPath(ctx, joy.ox - tagW * 0.5, joy.oy - outerR - 24, tagW, 18, 4);
+      ctx.fillStyle = tagBg;
+      ctx.fill();
+      ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tagLabel, joy.ox, joy.oy - outerR - 15);
       ctx.restore();
     }
 
@@ -2411,6 +2883,8 @@
     if (bagUI.isOpen()) bagUI.close();
     Audio.stopMusic();
     state.mode = 'title';
+    state.intro.active = false;
+    state.intro.curZoomMult = 1.0;
     initRaid(profile.diffIdx);
     hudTop.classList.add('is-hidden');
     hudBottom.classList.add('is-hidden');
@@ -2431,6 +2905,15 @@
     Audio.playUiClick();
     initRaid(profile.diffIdx);
     state.mode = 'playing';
+    state.intro.active = true;
+    state.intro.timer = 0;
+    state.intro.duration = 2.0;
+    state.intro.startX = 640;
+    state.intro.startY = 460;
+    state.intro.startZoomMult = computeIntroStartZoom();
+    state.intro.curZoomMult = state.intro.startZoomMult;
+    state.camX = state.intro.startX;
+    state.camY = state.intro.startY;
     overlayTitle.classList.add('is-hidden');
     overlayTitle.setAttribute('aria-hidden', 'true');
     overlayPause.classList.add('is-hidden');
@@ -2442,7 +2925,8 @@
     hudTop.classList.remove('is-hidden');
     hudBottom.classList.remove('is-hidden');
     Audio.startMusic(false);
-    showToast(state.diff.name + ' 开场：冲向右上红毯大红金库！', 2.2);
+    elToast.classList.add('is-hidden');
+    toastTimer = 0;
     startLoop();
   }
 
@@ -2474,6 +2958,10 @@
     var dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     var bufW = Math.round(cssW * dpr);
     var bufH = Math.round(cssH * dpr);
+    if (floorCanvas.width !== bufW || floorCanvas.height !== bufH) {
+      floorCanvas.width = bufW;
+      floorCanvas.height = bufH;
+    }
     if (canvas.width !== bufW || canvas.height !== bufH) {
       canvas.width = bufW;
       canvas.height = bufH;
@@ -2484,7 +2972,9 @@
     view.cssH = cssH;
     view.dpr = dpr;
     view.camScale = Math.max(0.74, Math.min(1.10, Math.min(cssW / 440, cssH / 640)));
-    if (state.mode !== 'title') {
+    if (state.intro.active) {
+      state.intro.startZoomMult = computeIntroStartZoom();
+    } else if (state.mode !== 'title') {
       var cc = clampCameraToMap(state.player.x, state.player.y);
       state.camX = cc.x;
       state.camY = cc.y;
@@ -2533,67 +3023,104 @@
     startLoop();
   }
 
-  // 输入：浮动摇杆 + 轻点滑步/长按狂奔 + 完整键鼠
+  // 输入：拖动移动（推满狂奔）+ 轻点屏幕直接滑铲 + 双指副手轻点滑铲 + 完整键鼠
   canvas.addEventListener('pointerdown', function (e) {
     if (state.mode !== 'playing') return;
-    if (joy.active) return;
     Audio.unlock();
-    joy.active = true;
-    joy.pointerId = e.pointerId;
-    joy.ox = e.clientX - view.left;
-    joy.oy = e.clientY - view.top;
-    joy.cx = joy.ox;
-    joy.cy = joy.oy;
-    joy.dx = 0;
-    joy.dy = 0;
-    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    var lx = e.clientX - view.left;
+    var ly = e.clientY - view.top;
+    if (!joy.active) {
+      joy.active = true;
+      joy.pointerId = e.pointerId;
+      joy.ox = lx;
+      joy.oy = ly;
+      joy.cx = lx;
+      joy.cy = ly;
+      joy.dx = 0;
+      joy.dy = 0;
+      joy.ratio = 0;
+      joy.sprint = false;
+      joy.downMs = performance.now();
+      joy.maxTravel = 0;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    } else if (!auxTap.active && e.pointerId !== joy.pointerId) {
+      auxTap.active = true;
+      auxTap.pointerId = e.pointerId;
+      auxTap.ox = lx;
+      auxTap.oy = ly;
+      auxTap.downMs = performance.now();
+      auxTap.maxTravel = 0;
+    }
   });
 
   canvas.addEventListener('pointermove', function (e) {
-    if (!joy.active || e.pointerId !== joy.pointerId) return;
-    var dx = (e.clientX - view.left) - joy.ox;
-    var dy = (e.clientY - view.top) - joy.oy;
-    var d = Math.hypot(dx, dy);
-    var maxR = 44;
-    if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
-    joy.cx = joy.ox + dx;
-    joy.cy = joy.oy + dy;
-    joy.dx = d > 5 ? dx / maxR : 0;
-    joy.dy = d > 5 ? dy / maxR : 0;
+    if (joy.active && e.pointerId === joy.pointerId) {
+      var rawDx = (e.clientX - view.left) - joy.ox;
+      var rawDy = (e.clientY - view.top) - joy.oy;
+      var d = Math.hypot(rawDx, rawDy);
+      if (d > joy.maxTravel) joy.maxTravel = d;
+      var clampedD = Math.min(d, JOY_MAX_R);
+      var cxOff = d > 0.001 ? (rawDx / d) * clampedD : 0;
+      var cyOff = d > 0.001 ? (rawDy / d) * clampedD : 0;
+      joy.cx = joy.ox + cxOff;
+      joy.cy = joy.oy + cyOff;
+      joy.ratio = Math.min(1, d / JOY_MAX_R);
+
+      if (!joy.sprint && joy.ratio >= JOY_SPRINT_ON) {
+        joy.sprint = true;
+      } else if (joy.sprint && joy.ratio < JOY_SPRINT_OFF) {
+        joy.sprint = false;
+      }
+
+      if (d > 6) {
+        joy.dx = (rawDx / d) * joy.ratio;
+        joy.dy = (rawDy / d) * joy.ratio;
+      } else {
+        joy.dx = 0;
+        joy.dy = 0;
+      }
+    } else if (auxTap.active && e.pointerId === auxTap.pointerId) {
+      var ad = Math.hypot((e.clientX - view.left) - auxTap.ox, (e.clientY - view.top) - auxTap.oy);
+      if (ad > auxTap.maxTravel) auxTap.maxTravel = ad;
+    }
   });
 
-  function endJoy(e) {
-    if (!joy.active || e.pointerId !== joy.pointerId) return;
-    joy.active = false;
-    joy.pointerId = -1;
-    joy.dx = 0;
-    joy.dy = 0;
-  }
-  canvas.addEventListener('pointerup', endJoy);
-  canvas.addEventListener('pointercancel', endJoy);
+  function endJoy(e, isCancel) {
+    if (joy.active && e.pointerId === joy.pointerId) {
+      var heldMs = performance.now() - joy.downMs;
+      var wasQuickTap = !isCancel && heldMs < TAP_MAX_MS && joy.maxTravel < TAP_MAX_DIST;
+      var tapLx = joy.ox;
+      var tapLy = joy.oy;
 
-  // 点一下触发「曼妙滑步」，按住则进入持续「连滚带爬」狂奔！
-  btnSprint.addEventListener('pointerdown', function (e) {
-    e.preventDefault();
-    Audio.unlock();
-    sprintHold = true;
-    sprintPointerId = e.pointerId;
-    sprintDownMs = performance.now();
-    btnSprint.classList.add('is-active');
-    try { btnSprint.setPointerCapture(e.pointerId); } catch (_) {}
-  });
-  function releaseSprint(e) {
-    if (sprintPointerId !== -1 && e.pointerId !== sprintPointerId) return;
-    var heldMs = performance.now() - sprintDownMs;
-    sprintHold = false;
-    sprintPointerId = -1;
-    btnSprint.classList.remove('is-active');
-    if (heldMs < 210 && state.mode === 'playing') {
-      triggerActiveDash();
+      joy.active = false;
+      joy.pointerId = -1;
+      joy.dx = 0;
+      joy.dy = 0;
+      joy.ratio = 0;
+      joy.sprint = false;
+      joy.maxTravel = 0;
+
+      if (wasQuickTap && state.mode === 'playing') {
+        var activeScale = view.camScale * (state.intro.active ? state.intro.curZoomMult : 1.0);
+        var tapWx = state.camX + (tapLx - view.cssW * 0.5) / activeScale;
+        var tapWy = state.camY + (tapLy - view.cssH * 0.5) / activeScale;
+        triggerActiveDash(tapWx, tapWy);
+      }
+      return;
+    }
+    if (auxTap.active && e.pointerId === auxTap.pointerId) {
+      var auxHeld = performance.now() - auxTap.downMs;
+      var wasAuxTap = !isCancel && auxHeld < TAP_MAX_MS && auxTap.maxTravel < TAP_MAX_DIST;
+      auxTap.active = false;
+      auxTap.pointerId = -1;
+      auxTap.maxTravel = 0;
+      if (wasAuxTap && state.mode === 'playing') {
+        triggerActiveDash();
+      }
     }
   }
-  btnSprint.addEventListener('pointerup', releaseSprint);
-  btnSprint.addEventListener('pointercancel', releaseSprint);
+  canvas.addEventListener('pointerup', function (e) { endJoy(e, false); });
+  canvas.addEventListener('pointercancel', function (e) { endJoy(e, true); });
 
   btnBait.addEventListener('click', throwBait);
   btnBag.addEventListener('click', function () {
