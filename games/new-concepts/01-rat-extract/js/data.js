@@ -1,9 +1,52 @@
 (function (global) {
   'use strict';
 
-  // 14 件原创热梗战利品（含异形占格、四阶稀有度、邻格羁绊标签与幽默短评）
+  // 单场景「深夜教务大楼」三档难度配置（专注打磨单一场景，难度梯度与暴富倍率清晰）
+  var DIFFICULTIES = [
+    {
+      id: 'chill',
+      name: '摸鱼局',
+      tag: '2巡逻 · ×1.0',
+      badge: '轻松摸金',
+      timeLimit: 105,
+      valueMult: 1.0,
+      redBoost: 0.06,
+      guardCount: 2,
+      guardSpeedMult: 0.92,
+      visionMult: 0.92,
+      activeSafes: 1
+    },
+    {
+      id: 'normal',
+      name: '常规局',
+      tag: '3巡逻 · ×1.35',
+      badge: '推荐手感',
+      timeLimit: 100,
+      valueMult: 1.35,
+      redBoost: 0.16,
+      guardCount: 3,
+      guardSpeedMult: 1.04,
+      visionMult: 1.0,
+      activeSafes: 2
+    },
+    {
+      id: 'hell',
+      name: '修罗局',
+      tag: '4巡逻 · ×1.85',
+      badge: '满仓大红',
+      timeLimit: 95,
+      valueMult: 1.85,
+      redBoost: 0.30,
+      guardCount: 4,
+      guardSpeedMult: 1.15,
+      visionMult: 1.08,
+      activeSafes: 3
+    }
+  ];
+
+  // 14 件原创热梗战利品（含异形占格、四阶稀有度、邻格羁绊标签）
   var LOOT_ITEMS = [
-    // === 大红 RED（爆率稀有，全屏金红特效） ===
+    // === 大红 RED ===
     {
       id: 'heart_gpa',
       name: '满绩免考之心',
@@ -24,7 +67,7 @@
       shortName: '哭哭马',
       rarity: 'red',
       value: 5800,
-      weight: 1.6,
+      weight: 1.5,
       shape: [
         [1, 1],
         [1, 1]
@@ -40,8 +83,8 @@
       name: '10L大水教父桶',
       shortName: '大水桶',
       rarity: 'red',
-      value: 7600,
-      weight: 3.2,
+      value: 7800,
+      weight: 2.8,
       shape: [
         [1, 1],
         [1, 1],
@@ -58,14 +101,14 @@
       name: '老艺术家手搓金键',
       shortName: '手搓金键',
       rarity: 'red',
-      value: 5200,
-      weight: 1.0,
+      value: 5400,
+      weight: 0.9,
       shape: [[1, 1]],
       tags: ['red', 'artisan'],
       color: '#cf2b2b',
       accent: '#ffe066',
       icon: 'keycap',
-      desc: '拒绝机械批量，纯手工抛光，摸起来格外有温度。'
+      desc: '纯手工抛光 2×1 大红，升满安全箱后也能锁进裤兜！'
     },
 
     // === 紫品 EPIC ===
@@ -75,7 +118,7 @@
       shortName: '绝版谷子',
       rarity: 'epic',
       value: 2900,
-      weight: 1.1,
+      weight: 1.0,
       shape: [
         [1, 0],
         [1, 1]
@@ -84,7 +127,7 @@
       color: '#7c3aed',
       accent: '#f5d0fe',
       icon: 'badge',
-      desc: 'L 形珍藏铁皮徽章，放在基础货旁边立马显得不基础。'
+      desc: 'L 形珍藏铁皮徽章，放基础货旁立刻显得不基础。'
     },
     {
       id: 'safe_bento',
@@ -92,27 +135,27 @@
       shortName: '不烧心饭',
       rarity: 'epic',
       value: 2500,
-      weight: 1.2,
+      weight: 1.1,
       shape: [[1, 1]],
       tags: ['basic', 'comfort'],
       color: '#6d28d9',
       accent: '#fde68a',
       icon: 'bento',
-      desc: '贵是贵点，但吃着不烧心，还能帮奇葩大红凑羁绊。'
+      desc: '贵是贵点，但吃着不烧心，还能帮奇葩大红凑 +35% 羁绊。'
     },
     {
       id: 'salary_watch',
       name: '问薪无愧机械表',
       shortName: '问薪表',
       rarity: 'epic',
-      value: 2300,
-      weight: 0.9,
+      value: 2350,
+      weight: 0.8,
       shape: [[1], [1]],
       tags: ['artisan'],
       color: '#7e22ce',
       accent: '#e9d5ff',
       icon: 'watch',
-      desc: '每一声滴答都在提醒：拿多少钱干多少活。'
+      desc: '贴着其他手搓藏品触发「手搓老艺术家 +30%」。'
     },
 
     // === 蓝品 RARE ===
@@ -121,36 +164,36 @@
       name: '精神负鼠挂件',
       shortName: '精神负鼠',
       rarity: 'rare',
-      value: 1250,
-      weight: 0.4,
+      value: 1300,
+      weight: 0.35,
       shape: [[1]],
       tags: ['comfort', 'weird'],
       color: '#1d6fa5',
       accent: '#bae6fd',
       icon: 'possum',
-      desc: '虽然没挣大钱，起码累着了。1×1 极易塞进边角。'
+      desc: '虽然没暴富，起码累着了。1×1 极易塞边角凑羁绊。'
     },
     {
       id: 'basic_tee',
       name: '基础款白T恤',
       shortName: '基础白T',
       rarity: 'rare',
-      value: 980,
-      weight: 0.7,
+      value: 1050,
+      weight: 0.6,
       shape: [[1, 1]],
       tags: ['basic'],
       color: '#2563eb',
       accent: '#dbeafe',
       icon: 'shirt',
-      desc: '单看很基础，但只要贴着大红或奇葩品就立刻不基础！'
+      desc: '本身基础，贴着大红或奇葩品立马「基础但不基础 +35%」！'
     },
     {
       id: 'ginger_shampoo',
       name: '防脱体面洗发水',
       shortName: '防脱洗发',
       rarity: 'rare',
-      value: 1180,
-      weight: 0.9,
+      value: 1200,
+      weight: 0.8,
       shape: [[1], [1]],
       tags: ['liquid', 'basic'],
       color: '#0284c7',
@@ -163,17 +206,17 @@
       name: '九块九拼好饭券',
       shortName: '拼好饭券',
       rarity: 'rare',
-      value: 860,
+      value: 920,
       weight: 0.2,
       shape: [[1]],
       tags: ['basic'],
       color: '#0369a1',
       accent: '#fef08a',
       icon: 'ticket',
-      desc: '1×1 轻量基础件，性价比之王，填缝攒羁绊神器。'
+      desc: '1×1 轻量基础件，贴在大红旁就是低成本倍增神器。'
     },
 
-    // === 白品 COMMON（含整活负羁绊陷阱！） ===
+    // === 白品 COMMON ===
     {
       id: 'loofah_soup',
       name: '下火丝瓜汤',
@@ -186,15 +229,15 @@
       color: '#4d7c4f',
       accent: '#dcfce7',
       icon: 'soup',
-      desc: '无效安慰警告！放谁旁边谁降价 15%，快扔掉腾格！'
+      desc: '无效安慰警告！贴谁谁降价 15%，快扔掉腾格！'
     },
     {
       id: 'meeting_notes',
       name: '废话复盘纪要',
       shortName: '废话纪要',
       rarity: 'common',
-      value: 320,
-      weight: 0.7,
+      value: 340,
+      weight: 0.6,
       shape: [[1, 1]],
       tags: ['basic'],
       color: '#64748b',
@@ -207,7 +250,7 @@
       name: '从容手提塑料袋',
       shortName: '塑料袋',
       rarity: 'common',
-      value: 240,
+      value: 260,
       weight: 0.2,
       shape: [[1]],
       tags: ['basic'],
@@ -230,7 +273,6 @@
     red: { label: '大红', bg: '#ffe3e3', border: '#c92a2a', text: '#991b1b', badge: '#d92626' }
   };
 
-  // 背包邻格羁绊规则
   var SYNERGY_RULES = [
     {
       id: 'basic_not_basic',
@@ -276,69 +318,79 @@
     }
   ];
 
-  // 藏身处局外升级（赚到的摸金资产直接升级）
+  // 5 项高爽感局外装备升级（第一把出来就能买起首升，体感肉眼可见变强）
   var UPGRADES = [
     {
       id: 'bag',
       name: '战术大背包',
-      desc: '扩容摸金格子，塞下大水桶与哭哭马',
+      desc: '扩容摸金格子，轻松装下大水桶与哭哭马',
       levels: [
         { label: '3×4 (12格)', cols: 4, rows: 3, cost: 0 },
-        { label: '4×4 (16格)', cols: 4, rows: 4, cost: 6500 },
-        { label: '4×5 (20格)', cols: 5, rows: 4, cost: 16000 }
+        { label: '4×4 (16格)', cols: 4, rows: 4, cost: 2600 },
+        { label: '4×5 (20格)', cols: 5, rows: 4, cost: 7200 },
+        { label: '5×5 (25格)', cols: 5, rows: 5, cost: 16500 }
       ]
     },
     {
-      id: 'bait',
-      name: '顶级打窝料',
-      desc: '增加每局打窝份数与诱饵吸引范围',
+      id: 'safe',
+      name: '钛合金裤兜安全箱',
+      desc: '暴毙必保！升至 2 格可直接锁住手搓金键或双 1×1',
       levels: [
-        { label: '2份 · 范围205', count: 2, radius: 205, cost: 0 },
-        { label: '3份 · 范围250', count: 3, radius: 250, cost: 5000 },
-        { label: '4份 · 范围295', count: 4, radius: 295, cost: 13000 }
-      ]
-    },
-    {
-      id: 'glove',
-      name: '手搓摸金手套',
-      desc: '大幅加快保险箱转圈显形速度',
-      levels: [
-        { label: '基础搜速', speedMult: 1.0, cost: 0 },
-        { label: '搜速 +30%', speedMult: 1.3, cost: 4800 },
-        { label: '搜速 +65%', speedMult: 1.65, cost: 12000 }
+        { label: '1×1 单格', capacity: 1, cost: 0 },
+        { label: '2×1 双格', capacity: 2, cost: 4200 },
+        { label: '2×2 四格神箱', capacity: 4, cost: 13800 }
       ]
     },
     {
       id: 'shoes',
       name: '曼妙疾跑鞋',
-      desc: '提升连滚带爬耐力与擦边闪避加速',
+      desc: '全面提升移速、耐力上限与滑步爆发冷却',
       levels: [
-        { label: '基础耐力', staminaMax: 100, speedBonus: 0, cost: 0 },
-        { label: '耐力 +35%', staminaMax: 135, speedBonus: 14, cost: 5500 },
-        { label: '耐力 +70%', staminaMax: 170, speedBonus: 28, cost: 14500 }
+        { label: '帆布鞋', walkBonus: 0, sprintBonus: 0, staminaMax: 100, dashCd: 2.2, cost: 0 },
+        { label: '气垫跑鞋', walkBonus: 16, sprintBonus: 26, staminaMax: 135, dashCd: 1.75, cost: 1800 },
+        { label: '碳板飞毛腿', walkBonus: 32, sprintBonus: 52, staminaMax: 175, dashCd: 1.35, cost: 5800 }
+      ]
+    },
+    {
+      id: 'glove',
+      name: '磁吸手搓手套',
+      desc: '大幅提速开箱转圈，且扩大自动摸箱范围',
+      levels: [
+        { label: '裸手摸箱', speedMult: 1.0, reachBonus: 0, cost: 0 },
+        { label: '防滑手套 +35%', speedMult: 1.35, reachBonus: 10, cost: 2000 },
+        { label: '神偷磁吸 +80%', speedMult: 1.80, reachBonus: 22, cost: 6200 }
+      ]
+    },
+    {
+      id: 'bait',
+      name: '顶级打窝外卖',
+      desc: '增加每局打窝份数、香味范围与巡逻贪吃时间',
+      levels: [
+        { label: '2份 · 范围220', count: 2, radius: 220, stunSec: 5.5, cost: 0 },
+        { label: '3份 · 范围275', count: 3, radius: 275, stunSec: 6.8, cost: 2200 },
+        { label: '4份 · 全场真香', count: 4, radius: 340, stunSec: 8.2, cost: 6800 }
       ]
     }
   ];
 
-  // 按箱子等级抽取战利品
   var TIER_WEIGHTS = {
-    desk: { common: 44, rare: 38, epic: 14, red: 4 },
-    locker: { common: 24, rare: 40, epic: 26, red: 10 },
-    safe: { common: 6, rare: 22, epic: 36, red: 36 }
+    desk: { common: 40, rare: 40, epic: 15, red: 5 },
+    locker: { common: 20, rare: 40, epic: 28, red: 12 },
+    safe: { common: 4, rare: 18, epic: 36, red: 42 }
   };
 
-  function rollLootForCrate(tier, mapRedBoost) {
+  function rollLootForCrate(tier, redBoost) {
     var w = TIER_WEIGHTS[tier] || TIER_WEIGHTS.desk;
     var count = tier === 'safe' ? 3 : (tier === 'locker' ? 3 : 2);
     var res = [];
-    var hasGuaranteedRed = tier === 'safe' && Math.random() < (0.58 + (mapRedBoost || 0));
+    var hasGuaranteedRed = tier === 'safe' && Math.random() < (0.64 + (redBoost || 0));
 
     for (var k = 0; k < count; k++) {
       var rarity = 'common';
       if (k === count - 1 && hasGuaranteedRed) {
         rarity = 'red';
       } else {
-        var rBoost = Math.round((mapRedBoost || 0) * 100);
+        var rBoost = Math.round((redBoost || 0) * 100);
         var redW = w.red + rBoost;
         var total = w.common + w.rare + w.epic + redW;
         var roll = Math.random() * total;
@@ -361,7 +413,6 @@
     return res;
   }
 
-  // 结算搞笑称号
   function getRunVerdict(success, totalValue, hadRed, dodges, usedHighGate) {
     if (!success) {
       if (totalValue > 0) {
@@ -372,13 +423,13 @@
       }
       return {
         title: '俺不中嘞 · 痛失满包',
-        sub: '连滚带爬还是慢了半拍，领了 15% 摸金险，下把打窝再战！'
+        sub: '连滚带爬还是慢了半拍，领了 20% 摸金险，去升双鞋再冲！'
       };
     }
     if (hadRed && usedHighGate) {
       return {
         title: '鼠鼠之神 · 从容带大红！',
-        sub: '顶着六套压力强闯加码闸，这一把纯属降维打击！'
+        sub: '顶着六套压力强闯教务加码闸，这把属于降维打击！'
       };
     }
     if (hadRed) {
@@ -396,16 +447,17 @@
     if (totalValue >= 5500) {
       return {
         title: '理包老艺术家 · 盈利颇丰',
-        sub: '靠邻格羁绊硬生生把杂货摆出大红身价，稳！'
+        sub: '靠邻格羁绊把货值翻出花，快去升级装备冲高难！'
       };
     }
     return {
       title: '见好就收 · 不烧心撤离',
-      sub: '保住小命带回货款，下次再去深处保险柜搏一把！'
+      sub: '保住小命带回货款，升级装备再去深处金库搏一把！'
     };
   }
 
   global.RatData = {
+    DIFFICULTIES: DIFFICULTIES,
     LOOT_ITEMS: LOOT_ITEMS,
     LOOT_BY_ID: LOOT_BY_ID,
     RARITY_META: RARITY_META,

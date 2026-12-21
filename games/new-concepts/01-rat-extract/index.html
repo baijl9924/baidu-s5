@@ -11,16 +11,16 @@
   <div id="stage">
     <canvas id="game-canvas" aria-label="鼠鼠大摸金主战场"></canvas>
 
-    <!-- 顶栏严格避让右上 116x56 胶囊，单行紧凑零折行 -->
+    <!-- 顶栏：单行紧凑避让右上 116x56 胶囊 -->
     <header class="hud-top is-hidden" id="hud-top">
-      <div class="hud-stat pill-time" id="hud-time">95s</div>
+      <div class="hud-stat pill-time" id="hud-time">105s</div>
       <div class="hud-stat pill-hp" id="hud-hp">♥3</div>
       <div class="hud-stat pill-val" id="hud-val">¥0</div>
       <button type="button" class="icon-btn" id="btn-mute" aria-label="切换声音">声</button>
       <button type="button" class="icon-btn" id="btn-pause" aria-label="暂停游戏">停</button>
     </header>
 
-    <!-- 局内动态提示条（Toast） -->
+    <!-- 局内动态提示条 -->
     <div class="toast-banner is-hidden" id="toast-banner" aria-live="polite"></div>
 
     <!-- 底部操作区：严格位于底部 >=88px 安全区之上 -->
@@ -35,41 +35,41 @@
 
       <div class="hud-right-actions">
         <button type="button" class="act-btn act-bait" id="btn-bait">打窝 ×2</button>
-        <button type="button" class="act-btn act-sprint" id="btn-sprint">连滚带爬</button>
+        <button type="button" class="act-btn act-sprint" id="btn-sprint">滑步 / 狂奔</button>
         <button type="button" class="act-btn act-bag" id="btn-bag">背包 0/12</button>
       </div>
     </footer>
 
-    <!-- 标题与选图大厅 -->
+    <!-- 极简聚焦大厅：单一旗舰场景 + 3 档难度 + 装备升级 -->
     <section class="overlay" id="overlay-title" aria-hidden="false">
       <div class="panel panel-title">
         <div class="panel-header-row">
-          <span class="stamp-tag">搜打撤 × 格子理包</span>
+          <span class="stamp-tag">深夜教务大楼</span>
           <span class="wallet-chip" id="title-wallet">资产 ¥0</span>
         </div>
         <h1 class="game-title">鼠鼠大摸金</h1>
-        <p class="game-sub">从从容容摸大红，连滚带爬赶撤离！</p>
+        <p class="game-sub">从容摸大红，打窝遛卷王，连滚带爬赶撤离！</p>
 
-        <div class="map-picker" id="map-picker" role="group" aria-label="选择摸金地图"></div>
+        <div class="diff-label">选择本局难度</div>
+        <div class="diff-picker" id="diff-picker" role="group" aria-label="选择行动难度"></div>
 
-        <ul class="mini-tips">
-          <li><strong>摸箱塞大红</strong>：贴近箱子自动扫货，旋转摆格触发「基础但不基础」+35%！</li>
-          <li><strong>打窝溜巡逻</strong>：扔出特价外卖吸引手电巡逻团建，擦边躲视野触发「曼妙闪避」！</li>
-          <li><strong>稳撤或贪闸</strong>：近门「不烧心 ×1.0」保底，深处「加码闸」最高 ×2.2，暴毙只保裤兜安全箱！</li>
-        </ul>
+        <div class="equip-summary" id="title-equip-summary">当前装备：3×4背包 · 1格安全箱 · 帆布鞋</div>
 
         <div class="btn-row">
-          <button type="button" class="primary-btn" id="btn-start">开始摸金</button>
+          <button type="button" class="primary-btn btn-hero" id="btn-start">开始摸金</button>
         </div>
         <div class="btn-row btn-row-sub">
-          <button type="button" class="ghost-btn" id="btn-open-hideout">藏身处升级</button>
-          <button type="button" class="ghost-btn" id="btn-open-codex">大红图鉴</button>
+          <button type="button" class="ghost-btn btn-upgrade-entry" id="btn-open-hideout">
+            整备升级 <span class="dot-badge is-hidden" id="badge-can-upgrade">可升</span>
+          </button>
+          <button type="button" class="ghost-btn" id="btn-open-codex">图鉴 <span id="title-codex-cnt">0/14</span></button>
           <button type="button" class="ghost-btn btn-narrow" id="btn-title-mute">声:开</button>
         </div>
+        <div class="ctrl-hint">点冲刺/空格=曼妙滑步 · 长按/Shift=连滚带爬 · Q=打窝</div>
       </div>
     </section>
 
-    <!-- 慢镜开箱 & 战术格子背包面板 -->
+    <!-- 慢镜开箱 & 真拖拽战术格子背包面板 -->
     <section class="overlay is-hidden" id="overlay-bag" aria-hidden="true">
       <div class="panel panel-bag">
         <div class="bag-danger-row">
@@ -88,17 +88,17 @@
             <canvas id="bag-grid-canvas" aria-label="战术背包格子"></canvas>
           </div>
           <div class="bag-side-col">
-            <div class="section-mini-title">裤兜安全箱</div>
-            <button type="button" class="safe-slot" id="bag-safe-slot">空 (可锁1×1)</button>
-            <div class="safe-note">暴毙不掉</div>
+            <div class="section-mini-title" id="bag-safe-title">安全箱 0/1格</div>
+            <button type="button" class="safe-slot" id="bag-safe-slot">空 (暴毙不掉)</button>
+            <div class="safe-note">暴毙必保</div>
           </div>
         </div>
 
         <div class="synergy-bar" id="bag-synergy-bar"></div>
 
         <div class="sel-box">
-          <div class="sel-title" id="bag-sel-title">点选物品可移动 / 旋转 / 丢弃</div>
-          <div class="sel-desc" id="bag-sel-desc">丝瓜汤会令邻格降价 15%，记得扔掉！</div>
+          <div class="sel-title" id="bag-sel-title">拖动换位 / 点击旋转或塞进安全箱</div>
+          <div class="sel-desc" id="bag-sel-desc">升级钛合金安全箱可锁 2×1 或 2×2 大红，彻底不烧心！</div>
         </div>
 
         <div class="bag-btn-grid">
@@ -111,20 +111,20 @@
       </div>
     </section>
 
-    <!-- 藏身处升级 & 图鉴面板 -->
+    <!-- 整备升级 & 大红图鉴 -->
     <section class="overlay is-hidden" id="overlay-hideout" aria-hidden="true">
       <div class="panel panel-hideout">
         <div class="panel-header-row">
-          <h2 class="title-sm" id="hideout-title">藏身处基建</h2>
+          <h2 class="title-sm" id="hideout-title">整备升级</h2>
           <span class="wallet-chip" id="hideout-wallet">资产 ¥0</span>
         </div>
         <div class="tab-row">
-          <button type="button" class="tab-btn is-active" id="tab-upgrades">升级装备</button>
+          <button type="button" class="tab-btn is-active" id="tab-upgrades">装备升级</button>
           <button type="button" class="tab-btn" id="tab-codex">藏品图鉴</button>
         </div>
         <div class="hideout-body" id="hideout-body"></div>
         <div class="btn-row">
-          <button type="button" class="primary-btn" id="btn-close-hideout">返回大厅</button>
+          <button type="button" class="primary-btn" id="btn-close-hideout">返回整备</button>
         </div>
       </div>
     </section>
@@ -134,11 +134,11 @@
       <div class="panel panel-compact">
         <span class="stamp-tag">行动暂停</span>
         <h2 class="title-sm">先喘口气，从容一下</h2>
-        <p class="desc">切到后台会自动停帧并静音，回来继续摸大红。</p>
+        <p class="desc">切后台会自动停帧并静音，回来继续摸大红。</p>
         <div class="btn-col">
           <button type="button" class="primary-btn" id="btn-resume">继续摸金</button>
           <button type="button" class="ghost-btn" id="btn-restart">重开本局</button>
-          <button type="button" class="ghost-btn" id="btn-back-title">撤回大厅</button>
+          <button type="button" class="ghost-btn" id="btn-back-title">返回大厅</button>
         </div>
       </div>
     </section>
@@ -152,10 +152,10 @@
         <div class="receipt-box" id="result-receipt"></div>
         <div class="btn-row">
           <button type="button" class="primary-btn" id="btn-again">再摸一把</button>
-          <button type="button" class="ghost-btn" id="btn-result-hideout">去升级</button>
+          <button type="button" class="ghost-btn btn-accent" id="btn-result-hideout">升级装备</button>
         </div>
         <div class="btn-row btn-row-sub">
-          <button type="button" class="ghost-btn" id="btn-result-title">回大厅换图</button>
+          <button type="button" class="ghost-btn" id="btn-result-title">切换难度 / 大厅</button>
         </div>
       </div>
     </section>
