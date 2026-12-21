@@ -98,17 +98,24 @@
       { id: 'c9', x: 540, y: 805, tier: 'desk', label: '中庭失物箱' }
     ],
 
-    // 4 名性格鲜明的巡逻员（摸鱼局出前2，常规局出前3，修罗局全4出动！）
+    // 3 台动态红外监控探头（摸鱼局1台、常规局2台、修罗局3台全开；照到会触发警报召来最近巡逻包抄！）
+    cameras: [
+      { id: 'cam1', x: 595, y: 472, baseAngle: 0.42, sweep: 0.72, range: 220, halfAngle: 0.22, speed: 0.92, label: '金库监控' },
+      { id: 'cam2', x: 475, y: 675, baseAngle: 2.82, sweep: 0.78, range: 210, halfAngle: 0.22, speed: 1.08, label: '中庭监控' },
+      { id: 'cam3', x: 382, y: 418, baseAngle: -1.95, sweep: 0.68, range: 215, halfAngle: 0.22, speed: 1.24, label: '楼梯监控' }
+    ],
+
+    // 5 名压迫感十足的特色巡逻员（摸鱼局前3、常规局前4、修罗局全5出动；追击速度明确快过普通走路！）
     guards: [
       {
         id: 'g1',
         name: '手电宿管',
         role: 'patrol',
-        speed: 82,
-        chaseSpeed: 148,
-        visionRange: 215,
-        visionHalfAngle: 0.48,
-        hearRadius: 155,
+        speed: 96,
+        chaseSpeed: 184,
+        visionRange: 225,
+        visionHalfAngle: 0.50,
+        hearRadius: 185,
         waypoints: [
           { x: 255, y: 845 },
           { x: 680, y: 845 },
@@ -120,11 +127,11 @@
         id: 'g2',
         name: '六套卷王',
         role: 'heavy',
-        speed: 78,
-        chaseSpeed: 156,
-        visionRange: 240,
-        visionHalfAngle: 0.50,
-        hearRadius: 170,
+        speed: 92,
+        chaseSpeed: 192,
+        visionRange: 250,
+        visionHalfAngle: 0.52,
+        hearRadius: 200,
         waypoints: [
           { x: 655, y: 255 },
           { x: 955, y: 255 },
@@ -136,32 +143,49 @@
         id: 'g3',
         name: '咖啡巡查员',
         role: 'fast',
-        speed: 96,
-        chaseSpeed: 166,
-        visionRange: 205,
-        visionHalfAngle: 0.44,
-        hearRadius: 185,
+        speed: 108,
+        chaseSpeed: 200,
+        visionRange: 215,
+        visionHalfAngle: 0.46,
+        hearRadius: 210,
         waypoints: [
-          { x: 120, y: 525 },
-          { x: 420, y: 525 },
-          { x: 420, y: 310 },
-          { x: 120, y: 310 }
+          { x: 118, y: 525 },
+          { x: 425, y: 525 },
+          { x: 425, y: 280 },
+          { x: 118, y: 280 }
         ]
       },
       {
         id: 'g4',
         name: '满配红温大佬',
         role: 'boss',
-        speed: 88,
-        chaseSpeed: 174,
+        speed: 102,
+        chaseSpeed: 204,
         visionRange: 255,
         visionHalfAngle: 0.52,
-        hearRadius: 195,
+        hearRadius: 215,
         waypoints: [
-          { x: 430, y: 1065 },
+          { x: 720, y: 1065 },
           { x: 955, y: 1065 },
           { x: 955, y: 745 },
-          { x: 660, y: 745 }
+          { x: 445, y: 745 },
+          { x: 445, y: 1065 }
+        ]
+      },
+      {
+        id: 'g5',
+        name: '早八查寝主任',
+        role: 'boss',
+        speed: 114,
+        chaseSpeed: 208,
+        visionRange: 265,
+        visionHalfAngle: 0.54,
+        hearRadius: 230,
+        waypoints: [
+          { x: 650, y: 565 },
+          { x: 650, y: 210 },
+          { x: 330, y: 210 },
+          { x: 385, y: 565 }
         ]
       }
     ]

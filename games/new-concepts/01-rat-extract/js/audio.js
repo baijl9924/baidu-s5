@@ -525,6 +525,16 @@
       playVoice(sfxBus, { type: 'triangle', f0: 740, f1: 784, pitchDur: 0.12, t: t + 0.05, dur: 0.18, vol: 0.16, wet: 0.45 });
     }
 
+    function playAlarmSiren() {
+      if (!allowThrottled('siren', 380)) return;
+      var c = readySfx();
+      if (!c) return;
+      var t = c.currentTime;
+      // 双频安防蜂鸣警报（监控扫中 / 金库撬响 / 加码闸启动）
+      playVoice(sfxBus, { type: 'sawtooth', f0: 660, f1: 990, pitchDur: 0.14, t: t, dur: 0.16, vol: 0.19, fltFreq: 2200, wet: 0.5 });
+      playVoice(sfxBus, { type: 'sawtooth', f0: 660, f1: 990, pitchDur: 0.14, t: t + 0.18, dur: 0.18, vol: 0.19, fltFreq: 2200, wet: 0.55 });
+    }
+
     function playGracefulDodge() {
       if (!allowThrottled('dodge', 220)) return;
       var c = readySfx();
@@ -619,6 +629,7 @@
       playPackDrop: playPackDrop,
       playBaitThrow: playBaitThrow,
       playGuardAlert: playGuardAlert,
+      playAlarmSiren: playAlarmSiren,
       playGracefulDodge: playGracefulDodge,
       playHit: playHit,
       playExtractTick: playExtractTick,

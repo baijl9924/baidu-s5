@@ -1,45 +1,57 @@
 (function (global) {
   'use strict';
 
-  // 单场景「深夜教务大楼」三档难度配置（专注打磨单一场景，难度梯度与暴富倍率清晰）
+  // 单场景「深夜教务大楼」三档真难度配置（移速/视野/监控/慢镜压缩逐级加压，装备升级体感拉满）
   var DIFFICULTIES = [
     {
       id: 'chill',
       name: '摸鱼局',
-      tag: '2巡逻 · ×1.0',
-      badge: '轻松摸金',
-      timeLimit: 105,
+      tag: '3巡逻·1监控 · ×1.0',
+      badge: '有心跳入门',
+      timeLimit: 85,
+      hp: 2,
       valueMult: 1.0,
       redBoost: 0.06,
-      guardCount: 2,
-      guardSpeedMult: 0.92,
-      visionMult: 0.92,
+      guardCount: 3,
+      cameraCount: 1,
+      guardSpeedMult: 1.0,
+      visionMult: 1.0,
+      alertRateMult: 1.15,
+      bagTimeScale: 0.32,
       activeSafes: 1
     },
     {
       id: 'normal',
       name: '常规局',
-      tag: '3巡逻 · ×1.35',
-      badge: '推荐手感',
-      timeLimit: 100,
-      valueMult: 1.35,
+      tag: '4巡逻·2监控 · ×1.5',
+      badge: '高张力推荐',
+      timeLimit: 75,
+      hp: 2,
+      valueMult: 1.5,
       redBoost: 0.16,
-      guardCount: 3,
-      guardSpeedMult: 1.04,
-      visionMult: 1.0,
+      guardCount: 4,
+      cameraCount: 2,
+      guardSpeedMult: 1.12,
+      visionMult: 1.08,
+      alertRateMult: 1.45,
+      bagTimeScale: 0.44,
       activeSafes: 2
     },
     {
       id: 'hell',
       name: '修罗局',
-      tag: '4巡逻 · ×1.85',
-      badge: '满仓大红',
-      timeLimit: 95,
-      valueMult: 1.85,
+      tag: '5巡逻·3监控 · ×2.2',
+      badge: '生死爆大红',
+      timeLimit: 68,
+      hp: 2,
+      valueMult: 2.2,
       redBoost: 0.30,
-      guardCount: 4,
-      guardSpeedMult: 1.15,
-      visionMult: 1.08,
+      guardCount: 5,
+      cameraCount: 3,
+      guardSpeedMult: 1.24,
+      visionMult: 1.16,
+      alertRateMult: 1.85,
+      bagTimeScale: 0.58,
       activeSafes: 3
     }
   ];

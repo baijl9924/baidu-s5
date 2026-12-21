@@ -54,7 +54,7 @@ html, body {
   display: none !important;
 }
 
-/* 顶栏：严格避开右上 116x56 百度胶囊，375px 单行零折行 */
+/* 极简顶栏：1 条组合数据胶囊 + 1 个暂停键，严格避开右上 116x56 百度胶囊 */
 .hud-top {
   position: fixed;
   top: 10px;
@@ -65,25 +65,51 @@ html, body {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 5px;
+  gap: 6px;
   z-index: 20;
   pointer-events: none;
 }
 
-.hud-stat {
+.hud-strip {
   pointer-events: auto;
   height: 36px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  padding: 0 7px;
-  background: rgba(245, 239, 224, 0.95);
+  background: rgba(245, 239, 224, 0.96);
   border: 2px solid var(--ink);
   box-shadow: 2px 2px 0 var(--ink);
+  overflow: hidden;
+}
+
+.hud-seg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 7px;
   font-size: 12px;
   font-weight: 900;
   line-height: 1;
   white-space: nowrap;
+}
+
+.hud-sep {
+  width: 1.5px;
+  height: 16px;
+  background: rgba(27, 36, 50, 0.25);
+  flex: 0 0 1.5px;
+}
+
+.hud-bag-chip {
+  border: 0;
+  background: transparent;
+  color: var(--blueprint);
+  cursor: pointer;
+  padding: 0 8px;
+}
+
+.hud-bag-chip:active {
+  background: rgba(33, 75, 128, 0.14);
 }
 
 .pill-time.is-urgent {
@@ -93,10 +119,6 @@ html, body {
 
 .pill-hp {
   color: #b91c1c;
-}
-
-.pill-val {
-  color: #991b1b;
 }
 
 .icon-btn {
@@ -125,7 +147,7 @@ html, body {
   top: calc(var(--safe-top) + 56px);
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(260px, calc(100vw - 116px));
+  max-width: min(290px, calc(100vw - 124px));
   padding: 5px 11px;
   background: var(--ink);
   color: #fff8e7;
@@ -136,6 +158,15 @@ html, body {
   text-align: center;
   z-index: 55;
   pointer-events: none;
+}
+
+@media (max-width: 520px) {
+  .toast-banner {
+    left: 10px;
+    right: 106px;
+    transform: none;
+    max-width: none;
+  }
 }
 
 /* 底部交互区：无条件保留 >=88px 安全区 */
@@ -198,22 +229,9 @@ html, body {
   transition: width 0.06s linear;
 }
 
-.interact-pill {
-  pointer-events: auto;
-  min-height: 44px;
-  padding: 8px 14px;
-  background: #ffd43b;
-  color: var(--ink);
-  border: 2px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  font-size: 13px;
-  font-weight: 900;
-  cursor: pointer;
-}
-
 .hud-right-actions {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: flex-end;
   gap: 8px;
   pointer-events: none;
@@ -221,8 +239,8 @@ html, body {
 
 .act-btn {
   pointer-events: auto;
-  min-width: 102px;
-  min-height: 44px;
+  min-width: 82px;
+  min-height: 48px;
   padding: 8px 12px;
   border: 2px solid var(--ink);
   box-shadow: 3px 3px 0 var(--ink);
@@ -249,6 +267,7 @@ html, body {
 }
 
 .act-sprint {
+  min-width: 102px;
   background: var(--red);
   color: #ffffff;
 }
@@ -256,11 +275,6 @@ html, body {
 .act-sprint.is-active {
   background: #7f1d1d;
   outline: 2px solid #ffd43b;
-}
-
-.act-bag {
-  background: var(--blueprint);
-  color: #ffffff;
 }
 
 /* 全屏弹层 */
@@ -321,12 +335,44 @@ html, body {
 }
 
 .wallet-chip {
-  padding: 3px 9px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
   background: #fef08a;
   color: var(--ink);
   border: 1.5px solid var(--ink);
   font-size: 12px;
   font-weight: 900;
+}
+
+.header-right-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-toggle {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  background: var(--paper-deep);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.text-link-btn {
+  background: transparent;
+  border: 0;
+  padding: 4px 6px;
+  color: var(--blueprint);
+  font-size: 12px;
+  font-weight: 900;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .game-title {
@@ -359,18 +405,15 @@ html, body {
   color: var(--ink-muted);
 }
 
-.diff-label {
-  font-size: 11px;
-  font-weight: 900;
-  color: var(--ink-muted);
-  margin-bottom: 6px;
-}
-
+/* 一体化三段式难度开关条（干净无按钮堆砌感） */
 .diff-picker {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
   margin-bottom: 10px;
+  border: 2px solid var(--ink);
+  background: #faf5e8;
+  box-shadow: 2px 2px 0 var(--ink);
+  overflow: hidden;
 }
 
 .diff-card {
@@ -378,32 +421,40 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 58px;
-  padding: 7px 4px;
-  background: #faf5e8;
+  min-height: 52px;
+  padding: 6px 3px;
+  background: transparent;
   color: var(--ink);
-  border: 2px solid var(--ink);
+  border: 0;
+  border-right: 1.5px solid rgba(27, 36, 50, 0.25);
   cursor: pointer;
   text-align: center;
 }
 
+.diff-card:last-child {
+  border-right: 0;
+}
+
 .diff-card.is-active {
-  background: #fee2e2;
-  border-color: var(--red);
-  box-shadow: 2px 2px 0 var(--red);
+  background: var(--ink);
+  color: #fffbeb;
 }
 
 .diff-card strong {
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.2;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 
 .diff-card span {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--ink-muted);
-  line-height: 1.2;
+  line-height: 1.15;
+}
+
+.diff-card.is-active span {
+  color: #fde047;
 }
 
 .equip-summary {
@@ -717,10 +768,28 @@ html, body {
   margin-bottom: 8px;
 }
 
+.sel-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
 .sel-title {
   font-size: 12px;
   font-weight: 900;
-  margin-bottom: 2px;
+}
+
+.mini-drop-btn {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1.5px solid #991b1b;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
 }
 
 .sel-desc {
@@ -729,21 +798,15 @@ html, body {
   line-height: 1.35;
 }
 
-.bag-btn-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+.bag-btn-row {
+  display: flex;
+  gap: 8px;
 }
 
-.bag-btn-grid .ghost-btn,
-.bag-btn-grid .primary-btn {
-  min-height: 40px;
-  padding: 6px 6px;
-  font-size: 12px;
-}
-
-.btn-close-bag {
-  grid-column: span 2;
+.bag-btn-row .ghost-btn,
+.bag-btn-row .primary-btn {
+  min-height: 42px;
+  font-size: 13px;
 }
 
 /* 整备升级与图鉴 */

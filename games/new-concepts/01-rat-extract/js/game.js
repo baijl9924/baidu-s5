@@ -94,18 +94,16 @@
   var hudBottom = document.getElementById('hud-bottom');
   var elTime = document.getElementById('hud-time');
   var elHp = document.getElementById('hud-hp');
-  var elVal = document.getElementById('hud-val');
   var elPosture = document.getElementById('hud-posture');
   var elStamina = document.getElementById('hud-stamina');
   var elToast = document.getElementById('toast-banner');
 
-  var btnMute = document.getElementById('btn-mute');
   var btnTitleMute = document.getElementById('btn-title-mute');
+  var btnPauseMute = document.getElementById('btn-pause-mute');
   var btnPause = document.getElementById('btn-pause');
   var btnBait = document.getElementById('btn-bait');
   var btnSprint = document.getElementById('btn-sprint');
   var btnBag = document.getElementById('btn-bag');
-  var btnInteract = document.getElementById('btn-interact');
 
   var overlayTitle = document.getElementById('overlay-title');
   var overlayHideout = document.getElementById('overlay-hideout');
@@ -319,10 +317,12 @@
     bagEval: null,
     crates: [],
     guards: [],
+    cameras: [],
     baits: [],
     activeExit: null,
     extractProgress: 0,
-    nearCrate: null
+    nearCrate: null,
+    crateReopenCooldown: 0
   };
 
   var keys = Object.create(null);
@@ -352,6 +352,7 @@
     onClose: function () {
       if (state.mode === 'looting') {
         state.mode = 'playing';
+        state.crateReopenCooldown = 1.6;
       }
     }
   });
@@ -718,6 +719,7 @@
     state.activeExit = null;
     state.extractProgress = 0;
     state.nearCrate = null;
+    state.crateReopenCooldown = 0;
     state.baits = [];
 
     var bagLv = Data.UPGRADES[0].levels[profile.upgrades.bag];
@@ -734,7 +736,7 @@
     p.angle = -Math.PI * 0.5;
     p.vx = 0;
     p.vy = 0;
-    p.hp = 3;
+    p.hp = d.hp || 2;
     p.invuln = 0;
     p.staminaMax = shoeLv.staminaMax;
     p.stamina = shoeLv.staminaMax;
@@ -810,7 +812,30 @@
         targetY: wp1.y,
         stateTimer: 0,
         pauseTimer: 0,
+        baitImmunity: 0,
         bob: Math.random() * 6.28
+      });
+    }
+
+    // 按难度激活红外监控探头（1 / 2 / 3 台）
+    state.cameras = [];
+    var camSrc = MAP.cameras || [];
+    for (var cm = 0; cm < Math.min(d.cameraCount || 1, camSrc.length); cm++) {
+      var mc2 = camSrc[cm];
+      state.cameras.push({
+        id: mc2.id,
+        x: mc2.x,
+        y: mc2.y,
+        baseAngle: mc2.baseAngle,
+        angle: mc2.baseAngle,
+        sweep: mc2.sweep,
+        range: mc2.range * d.visionMult,
+        halfAngle: mc2.halfAngle,
+        speed: mc2.speed * d.guardSpeedMult,
+        phase: cm * 1.9,
+        lock: 0,
+        cooldown: 0,
+        label: mc2.label
       });
     }
 
@@ -828,13 +853,12 @@
   function updatePlayingHud() {
     var sec = Math.max(0, Math.ceil(state.timeLeft));
     elTime.textContent = sec + 's';
-    elTime.className = 'hud-stat pill-time' + (sec <= 15 ? ' is-urgent' : '');
+    elTime.className = 'hud-seg pill-time' + (sec <= 15 ? ' is-urgent' : '');
     elHp.textContent = '♥' + state.player.hp;
     var val = state.bagEval ? state.bagEval.totalValue : 0;
     var used = state.bagEval ? state.bagEval.usedCells : 0;
     var tot = state.bagEval ? state.bagEval.totalCells : 12;
-    elVal.textContent = '¥' + val;
-    btnBag.textContent = '背包 ' + used + '/' + tot;
+    btnBag.textContent = '包 ' + used + '/' + tot + ' · ¥' + val;
     btnBait.textContent = '打窝 ×' + state.player.baitsLeft;
     btnBait.disabled = state.player.baitsLeft <= 0;
 
@@ -849,13 +873,50 @@
       elPosture.className = 'posture-badge';
     }
     elStamina.style.width = Math.round((state.player.stamina / state.player.staminaMax) * 100) + '%';
+  }
 
-    if (state.nearCrate && state.nearCrate.loot.length > 0 && state.nearCrate.revealedCount > 0) {
-      btnInteract.classList.remove('is-hidden');
-      btnInteract.textContent = '拿走 ' + state.nearCrate.label + ' (' + state.nearCrate.loot.length + ')';
-    } else {
-      btnInteract.classList.add('is-hidden');
+  // 全楼声波警报（监控扫中 / 大红金库撬响 / 加码撤离闸启动 / 同伴吹哨）
+  function triggerGlobalAlert(ax, ay, radius, msg, maxCall) {
+    spawnRipple(ax, ay, radius, '#dc2626', 0.75);
+    var called = 0;
+    var list = [];
+    for (var i = 0; i < state.guards.length; i++) {
+      var g = state.guards[i];
+      var d = Math.hypot(g.x - ax, g.y - ay);
+      if (d <= radius && g.aiState !== 'chase') {
+        list.push({ g: g, d: d });
+      }
     }
+    list.sort(function (a, b) { return a.d - b.d; });
+    var limit = maxCall || 2;
+    for (var k = 0; k < Math.min(limit, list.length); k++) {
+      var gg = list[k].g;
+      gg.aiState = 'investigate';
+      gg.targetX = ax;
+      gg.targetY = ay;
+      gg.stateTimer = 4.2;
+      gg.alert = Math.max(gg.alert, 0.72);
+      spawnCallout(gg.x, gg.y - 26, '有动静!', '#ffffff', '#dc2626', 1.1);
+      called++;
+    }
+    if (msg && called > 0) {
+      showToast(msg, 2.0);
+    }
+    return called;
+  }
+
+  // 巡逻员 3 射线智能绕障转向（遇桌椅/墙柱平滑切弯包抄，不再卡死桌边！）
+  function steerAroundWalls(g, wantAng) {
+    var probeDist = g.r + 28;
+    var fwd = castRayWalls(g.x, g.y, wantAng, probeDist, MAP.walls);
+    if (fwd >= probeDist - 2) return wantAng;
+    var leftAng = wantAng - 0.68;
+    var rightAng = wantAng + 0.68;
+    var leftD = castRayWalls(g.x, g.y, leftAng, probeDist + 14, MAP.walls);
+    var rightD = castRayWalls(g.x, g.y, rightAng, probeDist + 14, MAP.walls);
+    if (leftD > rightD + 2) return wantAng - 0.92;
+    if (rightD > leftD + 2) return wantAng + 0.92;
+    return wantAng + ((g.id.charCodeAt(1) % 2 === 0) ? 1.15 : -1.15);
   }
 
   // 主动滑步（曼妙一扭：0.22s 瞬间爆发，穿手电或擦巡逻必出曼妙补贴 + 顿帧！）
@@ -923,14 +984,17 @@
     var lured = 0;
     for (var i = 0; i < state.guards.length; i++) {
       var g = state.guards[i];
-      if (Math.hypot(g.x - tx, g.y - ty) <= p.baitRadius && g.aiState !== 'chase') {
+      var distG = Math.hypot(g.x - tx, g.y - ty);
+      if (g.baitImmunity <= 0 && ((g.aiState !== 'chase' && distG <= p.baitRadius) || (g.aiState === 'chase' && distG <= 115))) {
+        var isChaseBreak = g.aiState === 'chase';
         g.aiState = 'bait';
-        g.targetX = tx + (Math.random() - 0.5) * 24;
-        g.targetY = ty + (Math.random() - 0.5) * 24;
-        g.stateTimer = p.baitStunSec;
-        g.alert = Math.max(0, g.alert - 0.55);
+        g.targetX = tx + (Math.random() - 0.5) * 20;
+        g.targetY = ty + (Math.random() - 0.5) * 20;
+        g.stateTimer = isChaseBreak ? Math.max(2.1, p.baitStunSec * 0.42) : p.baitStunSec;
+        g.baitImmunity = isChaseBreak ? 6.0 : 0;
+        g.alert = Math.max(0, g.alert - 0.6);
         lured++;
-        spawnCallout(g.x, g.y - 26, '真香团建!', '#ffffff', '#d97706', 1.2);
+        spawnCallout(g.x, g.y - 26, isChaseBreak ? '先炫口外卖!' : '真香团建!', '#ffffff', '#d97706', 1.25);
       }
     }
     showToast(lured > 0 ? ('打窝成功！钓走了 ' + lured + ' 名巡逻！') : '已打窝！巡逻靠近香味就会上钩', 1.7);
@@ -1046,6 +1110,10 @@
 
     if (state.mode === 'title') {
       state.demoTime += rawDt;
+      for (var dcm = 0; dcm < state.cameras.length; dcm++) {
+        var cam0 = state.cameras[dcm];
+        cam0.angle = cam0.baseAngle + Math.sin(state.demoTime * cam0.speed + cam0.phase) * cam0.sweep;
+      }
       for (var dg = 0; dg < state.guards.length; dg++) {
         var gg = state.guards[dg];
         gg.bob += rawDt * 5.2;
@@ -1071,11 +1139,12 @@
       return;
     }
 
-    var timeScale = state.mode === 'looting' ? 0.20 : 1.0;
+    var timeScale = state.mode === 'looting' ? (state.diff.bagTimeScale || 0.35) : 1.0;
     var dt = rawDt * timeScale;
 
     state.elapsed += dt;
     state.timeLeft -= dt;
+    if (state.crateReopenCooldown > 0) state.crateReopenCooldown = Math.max(0, state.crateReopenCooldown - rawDt);
     if (state.shake > 0) state.shake = Math.max(0, state.shake - rawDt * 26);
     if (state.redFlash > 0) state.redFlash = Math.max(0, state.redFlash - rawDt * 1.6);
     if (state.hurtFlash > 0) state.hurtFlash = Math.max(0, state.hurtFlash - rawDt * 2.4);
@@ -1096,7 +1165,7 @@
     if (p.dodgeCooldown > 0) p.dodgeCooldown = Math.max(0, p.dodgeCooldown - dt);
     if (p.squash > 0) p.squash = Math.max(0, p.squash - rawDt * 5.2);
 
-    // 1. 高响应双态移动 + 曼妙主动滑步
+    // 1. 高张力双态移动 + 曼妙主动滑步（负重惩罚真实影响逃生！）
     var ix = 0;
     var iy = 0;
     if (state.mode === 'playing') {
@@ -1109,12 +1178,12 @@
     var mag = Math.hypot(ix, iy);
     if (mag > 1) { ix /= mag; iy /= mag; mag = 1; }
 
-    var weightPenalty = state.bagEval ? Math.min(34, state.bagEval.totalWeight * 4.5) : 0;
+    var weightPenalty = state.bagEval ? Math.min(48, state.bagEval.totalWeight * 6.5) : 0;
 
     if (p.dashTimer > 0) {
       p.dashTimer = Math.max(0, p.dashTimer - dt);
       p.frantic = false;
-      var dashSpd = 415 + shoeLv.sprintBonus;
+      var dashSpd = 395 + shoeLv.sprintBonus;
       p.vx = p.dashDirX * dashSpd;
       p.vy = p.dashDirY * dashSpd;
       if (Math.random() < dt * 28) spawnGhost(p.x, p.y, p.angle);
@@ -1122,19 +1191,19 @@
       var wantSprint = state.mode === 'playing' && (sprintHold || keys.ShiftLeft || keys.ShiftRight) && mag > 0.1;
       if (wantSprint && p.stamina > 2) {
         p.frantic = true;
-        p.stamina = Math.max(0, p.stamina - dt * 25);
+        p.stamina = Math.max(0, p.stamina - dt * 34);
       } else {
         p.frantic = false;
-        p.stamina = Math.min(p.staminaMax, p.stamina + dt * (mag > 0.1 ? 18 : 30));
+        p.stamina = Math.min(p.staminaMax, p.stamina + dt * (mag > 0.1 ? 15 : 26));
       }
 
       var baseSpd = p.frantic
-        ? (264 + shoeLv.sprintBonus - weightPenalty * 0.55)
-        : (158 + shoeLv.walkBonus - weightPenalty * 0.28);
-      if (p.dodgeBoost > 0) baseSpd += 65;
+        ? (238 + shoeLv.sprintBonus - weightPenalty * 0.65)
+        : (148 + shoeLv.walkBonus - weightPenalty * 0.36);
+      if (p.dodgeBoost > 0) baseSpd += 52;
 
-      var targetVx = ix * Math.max(96, baseSpd);
-      var targetVy = iy * Math.max(96, baseSpd);
+      var targetVx = ix * Math.max(88, baseSpd);
+      var targetVy = iy * Math.max(88, baseSpd);
       // 干脆利落起停手感（零黏滞）
       var accel = mag > 0.08 ? (p.frantic ? 14 : 24) : 18;
       p.vx += (targetVx - p.vx) * Math.min(1, dt * accel);
@@ -1200,7 +1269,7 @@
       var nextEntry = closestCrate.loot[closestCrate.revealedCount];
       var nextDef = Data.LOOT_BY_ID[nextEntry.itemId];
       var isNextRed = nextDef && nextDef.rarity === 'red';
-      var perItem = (isNextRed ? 0.54 : 0.30) / gloveLv.speedMult;
+      var perItem = (isNextRed ? 0.66 : 0.36) / gloveLv.speedMult;
 
       closestCrate.rattle = 1;
       if (isNextRed && !closestCrate.suspenseBeeped && closestCrate.scanTimer > perItem * 0.18) {
@@ -1226,6 +1295,10 @@
           spawnRipple(closestCrate.x, closestCrate.y, 130, '#ffd43b', 0.6);
           spawnCallout(closestCrate.x, closestCrate.y - 36, '出大红啦!! ' + nextDef.shortName, '#ffffff', '#d92626', 2.0);
           showToast('出大红了！' + nextDef.name + ' (¥' + nextDef.value + ')', 2.2);
+          if (closestCrate.tier === 'safe') {
+            Audio.playAlarmSiren();
+            triggerGlobalAlert(closestCrate.x, closestCrate.y, 380, '大红金库警报响起！快锁安全箱跑路！', 2);
+          }
           for (var rp = 0; rp < 22; rp++) {
             var ra = (Math.PI * 2 * rp) / 22;
             spawnParticle(closestCrate.x, closestCrate.y, Math.cos(ra) * (95 + Math.random() * 90), Math.sin(ra) * (95 + Math.random() * 90), 5.5, rp % 2 === 0 ? '#ffd43b' : '#d92626', 0.65);
@@ -1239,30 +1312,59 @@
           openBagOverlay(closestCrate);
         }
       }
+    } else if (closestCrate && closestCrate.loot.length > 0 && closestCrate.revealedCount > 0 && state.mode === 'playing' && state.crateReopenCooldown <= 0 && mag < 0.25) {
+      // 走回来停在未拿空的箱子旁自动重新打开，省掉多余的“拿走”按钮
+      openBagOverlay(closestCrate);
     }
 
-    // 4. 巡逻 AI 与视野/曼妙擦边检测
-    var anyChasing = false;
+    // 3.5 动态红外监控探头（扫中瞬间报警并召来最近巡逻包抄！）
+    var camTriggered = false;
+    for (var cm2 = 0; cm2 < state.cameras.length; cm2++) {
+      var cam = state.cameras[cm2];
+      if (cam.cooldown > 0) cam.cooldown = Math.max(0, cam.cooldown - dt);
+      cam.angle = cam.baseAngle + Math.sin(state.elapsed * cam.speed + cam.phase) * cam.sweep;
+      var cDist = Math.hypot(p.x - cam.x, p.y - cam.y);
+      var cAng = Math.atan2(p.y - cam.y, p.x - cam.x);
+      var cInCone = cDist <= cam.range && Math.abs(angleDiff(cam.angle, cAng)) <= cam.halfAngle && hasLineOfSight(cam.x, cam.y, p.x, p.y, MAP.walls);
+      if (cInCone && p.dashTimer <= 0) {
+        cam.lock = Math.min(1, cam.lock + dt * 3.6);
+        if (cam.lock >= 1 && cam.cooldown <= 0) {
+          cam.cooldown = 4.6;
+          cam.lock = 0;
+          camTriggered = true;
+          state.shake = Math.max(state.shake, 7);
+          Audio.playAlarmSiren();
+          spawnCallout(cam.x, cam.y - 22, '监控锁定!!', '#ffffff', '#dc2626', 1.4);
+          triggerGlobalAlert(p.x, p.y, 460, '被红外监控拍到！巡逻正在包抄！', 2);
+        }
+      } else {
+        cam.lock = Math.max(0, cam.lock - dt * 1.8);
+      }
+    }
+
+    // 4. 高压巡逻 AI：快速警觉 + 吹哨协防 + 3射线智能绕障 + 追击打窝硬控
+    var anyChasing = camTriggered;
     var maxDanger = 0;
     for (var gi2 = 0; gi2 < state.guards.length; gi2++) {
       var g = state.guards[gi2];
-      g.bob += dt * (g.aiState === 'chase' ? 15 : 6.5);
+      if (g.baitImmunity > 0) g.baitImmunity = Math.max(0, g.baitImmunity - dt);
+      g.bob += dt * (g.aiState === 'chase' ? 16 : 7.0);
 
       var distToP = Math.hypot(p.x - g.x, p.y - g.y);
       var angToP = Math.atan2(p.y - g.y, p.x - g.x);
       var aDiff = Math.abs(angleDiff(g.angle, angToP));
 
       var inVision = distToP <= g.visionRange && aDiff <= g.visionHalfAngle && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
-      var nearEdge = distToP <= g.visionRange + 26 && aDiff <= g.visionHalfAngle + 0.18 && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
+      var nearEdge = distToP <= g.visionRange + 24 && aDiff <= g.visionHalfAngle + 0.16 && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
       var heardNoise = p.frantic && distToP <= g.hearRadius && p.noiseR > 80;
 
       // 主动曼妙滑步擦过巡逻或手电边缘必触发「我的身材很曼妙」!
-      if (p.dashTimer > 0 && (inVision || distToP < 92) && p.dodgeCooldown <= 0) {
+      if (p.dashTimer > 0 && (inVision || distToP < 88) && p.dodgeCooldown <= 0) {
         triggerGracefulDodge(g);
       }
 
       if (inVision && p.dashTimer <= 0) {
-        var fillRate = distToP < 95 ? 2.5 : 1.38;
+        var fillRate = (distToP < 110 ? 3.2 : 1.78) * (state.diff.alertRateMult || 1.2);
         g.alert = Math.min(1, g.alert + dt * fillRate);
         g.targetX = p.x;
         g.targetY = p.y;
@@ -1270,38 +1372,44 @@
         if (g.alert >= 1) {
           if (g.aiState !== 'chase') {
             Audio.playGuardAlert();
-            spawnCallout(g.x, g.y - 30, '抓到鼠鼠了!', '#ffffff', '#d92626', 1.2);
+            spawnCallout(g.x, g.y - 30, '别跑！站住!', '#ffffff', '#d92626', 1.2);
+            // 发现鼠鼠立即吹哨呼叫 290px 内同伴包抄！
+            triggerGlobalAlert(p.x, p.y, 290, '', 1);
           }
           g.aiState = 'chase';
-          g.stateTimer = 3.1;
+          g.stateTimer = 4.2;
         } else if (g.aiState === 'patrol' || g.aiState === 'bait') {
           g.aiState = 'investigate';
-          g.stateTimer = 2.5;
+          g.stateTimer = 2.8;
         }
       } else {
-        if (g.sawPlayerNearEdge && !nearEdge && g.alert >= 0.22 && g.alert < 0.96 && distToP < g.visionRange + 55) {
+        if (g.sawPlayerNearEdge && !nearEdge && g.alert >= 0.28 && g.alert < 0.96 && distToP < g.visionRange + 50) {
           g.sawPlayerNearEdge = false;
           triggerGracefulDodge(g);
         }
-        g.alert = Math.max(0, g.alert - dt * 0.45);
+        g.alert = Math.max(0, g.alert - dt * 0.36);
         if (heardNoise && g.aiState !== 'chase') {
           g.aiState = 'investigate';
           g.targetX = p.x;
           g.targetY = p.y;
-          g.stateTimer = 2.6;
-          g.alert = Math.min(0.85, g.alert + dt * 0.85);
+          g.stateTimer = 3.2;
+          g.alert = Math.min(0.92, g.alert + dt * 1.15);
         }
       }
 
-      if (g.aiState !== 'chase' && g.aiState !== 'bait') {
+      if (g.aiState !== 'bait' && g.baitImmunity <= 0) {
         for (var b2 = 0; b2 < state.baits.length; b2++) {
           var bt2 = state.baits[b2];
-          if (Math.hypot(g.x - bt2.x, g.y - bt2.y) <= bt2.radius) {
+          var bd = Math.hypot(g.x - bt2.x, g.y - bt2.y);
+          var lureRange = g.aiState === 'chase' ? 92 : bt2.radius;
+          if (bd <= lureRange) {
+            var brokeChase = g.aiState === 'chase';
             g.aiState = 'bait';
             g.targetX = bt2.x;
             g.targetY = bt2.y;
-            g.stateTimer = Math.min(p.baitStunSec, bt2.life);
-            spawnCallout(g.x, g.y - 26, '真香团建!', '#ffffff', '#d97706', 1.1);
+            g.stateTimer = brokeChase ? Math.max(2.0, p.baitStunSec * 0.40) : Math.min(p.baitStunSec, bt2.life);
+            g.baitImmunity = brokeChase ? 6.0 : 0;
+            spawnCallout(g.x, g.y - 26, brokeChase ? '先炫口外卖!' : '真香团建!', '#ffffff', '#d97706', 1.15);
             break;
           }
         }
@@ -1312,17 +1420,17 @@
         anyChasing = true;
         moveSpeed = g.chaseSpeed;
         g.stateTimer -= dt;
-        if (inVision) g.stateTimer = 3.1;
+        if (inVision) g.stateTimer = 4.2;
         if (g.stateTimer <= 0) {
           g.aiState = 'investigate';
-          g.stateTimer = 1.6;
+          g.stateTimer = 2.4;
         }
       } else if (g.aiState === 'bait') {
-        moveSpeed = g.speed * 1.16;
+        moveSpeed = g.speed * 1.18;
         g.stateTimer -= dt;
         if (g.stateTimer <= 0) g.aiState = 'patrol';
       } else if (g.aiState === 'investigate') {
-        moveSpeed = g.speed * 1.08;
+        moveSpeed = g.speed * 1.22;
         g.stateTimer -= dt;
         if (g.stateTimer <= 0) g.aiState = 'patrol';
       } else {
@@ -1331,7 +1439,7 @@
         g.targetY = wp2.y;
         if (Math.hypot(wp2.x - g.x, wp2.y - g.y) < 16) {
           g.pauseTimer += dt;
-          if (g.pauseTimer >= 0.55) {
+          if (g.pauseTimer >= 0.42) {
             g.pauseTimer = 0;
             g.wpIdx = (g.wpIdx + 1) % g.waypoints.length;
           }
@@ -1341,39 +1449,40 @@
 
       var td = Math.hypot(g.targetX - g.x, g.targetY - g.y);
       if (td > 10 && moveSpeed > 0) {
-        var wantAng = Math.atan2(g.targetY - g.y, g.targetX - g.x);
-        g.angle += angleDiff(g.angle, wantAng) * Math.min(1, dt * (g.aiState === 'chase' ? 9.0 : 5.0));
+        var rawWant = Math.atan2(g.targetY - g.y, g.targetX - g.x);
+        var steered = (g.aiState === 'chase' || g.aiState === 'investigate') ? steerAroundWalls(g, rawWant) : rawWant;
+        g.angle += angleDiff(g.angle, steered) * Math.min(1, dt * (g.aiState === 'chase' ? 11.0 : 6.0));
         g.x += Math.cos(g.angle) * moveSpeed * dt;
         g.y += Math.sin(g.angle) * moveSpeed * dt;
         resolveCircleWalls(g, MAP.walls);
-      } else if (g.aiState === 'bait') {
-        g.angle += dt * 1.6;
+      } else if (g.aiState === 'bait' || g.aiState === 'investigate') {
+        g.angle += dt * (g.aiState === 'investigate' ? 2.6 : 1.6);
       }
 
-      var dScore = Math.max(0, (1 - distToP / 300) * 100);
-      if (g.aiState === 'chase') dScore = Math.max(dScore, 88);
-      else if (g.alert > 0.2) dScore = Math.max(dScore, g.alert * 85);
+      var dScore = Math.max(0, (1 - distToP / 310) * 100);
+      if (g.aiState === 'chase') dScore = Math.max(dScore, 92);
+      else if (g.alert > 0.2) dScore = Math.max(dScore, g.alert * 88);
       if (dScore > maxDanger) maxDanger = dScore;
 
-      if (distToP < p.r + g.r + 2 && p.invuln <= 0 && p.dashTimer <= 0) {
+      if (distToP < p.r + g.r + 3 && p.invuln <= 0 && p.dashTimer <= 0) {
         p.hp--;
-        p.invuln = 1.65;
-        p.dodgeBoost = 0.9;
+        p.invuln = 1.15;
+        p.dodgeBoost = 0.65;
         state.hitstop = 0.065;
         state.shake = 14;
         state.hurtFlash = 1.0;
         Audio.playHit();
         var pushAng = Math.atan2(p.y - g.y, p.x - g.x);
-        p.vx = Math.cos(pushAng) * 290;
-        p.vy = Math.sin(pushAng) * 290;
+        p.vx = Math.cos(pushAng) * 270;
+        p.vy = Math.sin(pushAng) * 270;
         if (bagUI.isOpen()) bagUI.close();
 
         if (p.hp <= 0) {
           finishRaid(false, null);
           return;
         } else {
-          spawnCallout(p.x, p.y - 28, '体面 -1! 快润!', '#ffffff', '#d92626', 1.4);
-          showToast('被拽了一下！剩余体面 ' + p.hp + '/3', 1.8);
+          spawnCallout(p.x, p.y - 28, '体面 -1! 剩1血!', '#ffffff', '#d92626', 1.5);
+          showToast('被抓伤了！只剩最后 1 点体面，快撤！', 2.0);
         }
       }
     }
@@ -1399,7 +1508,13 @@
       if (state.activeExit !== inExit) {
         state.activeExit = inExit;
         state.extractProgress = 0;
-        spawnCallout(inExit.x, inExit.y - 38, '正在拉闸撤离...', '#ffffff', '#12836f', 1.2);
+        spawnCallout(inExit.x, inExit.y - 38, inExit.highRisk ? '加码闸拉响警报!' : '正在拉闸撤离...', '#ffffff', inExit.highRisk ? '#d92626' : '#12836f', 1.3);
+        if (inExit.highRisk) {
+          Audio.playAlarmSiren();
+          triggerGlobalAlert(inExit.x, inExit.y, 440, '加码闸响铃！顶住 2.6 秒别被抓！', 2);
+        } else {
+          triggerGlobalAlert(inExit.x, inExit.y, 260, '', 1);
+        }
       }
       state.extractProgress += dt / inExit.holdSec;
       Audio.playExtractTick(state.extractProgress);
@@ -1640,6 +1755,44 @@
     ctx.restore();
   }
 
+  function drawCamera(cam) {
+    var rays = 14;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cam.x, cam.y);
+    for (var i = 0; i <= rays; i++) {
+      var a = cam.angle - cam.halfAngle + (cam.halfAngle * 2 * i) / rays;
+      var d = castRayWalls(cam.x, cam.y, a, cam.range, MAP.walls);
+      ctx.lineTo(cam.x + Math.cos(a) * d, cam.y + Math.sin(a) * d);
+    }
+    ctx.closePath();
+    if (cam.cooldown > 2.5 || cam.lock > 0.15) {
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
+    } else {
+      ctx.fillStyle = 'rgba(225, 29, 72, 0.15)';
+      ctx.strokeStyle = 'rgba(225, 29, 72, 0.45)';
+    }
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 探头机身与红灯
+    ctx.translate(cam.x, cam.y);
+    ctx.rotate(cam.angle);
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    Icons.roundRectPath(ctx, -8, -6, 17, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = (Math.floor(state.elapsed * 6) % 2 === 0 || cam.lock > 0.1) ? '#ef4444' : '#7f1d1d';
+    ctx.beginPath();
+    ctx.arc(6, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawCrate(cr, isNear) {
     var empty = cr.loot.length === 0;
     var isSafe = cr.tier === 'safe';
@@ -1693,7 +1846,7 @@
       var gloveLv = Data.UPGRADES[3].levels[profile.upgrades.glove];
       var nextEntry = cr.loot[cr.revealedCount];
       var isRed = nextEntry && Data.LOOT_BY_ID[nextEntry.itemId].rarity === 'red';
-      var frac = Math.min(1, cr.scanTimer / ((isRed ? 0.54 : 0.30) / gloveLv.speedMult));
+      var frac = Math.min(1, cr.scanTimer / ((isRed ? 0.66 : 0.36) / gloveLv.speedMult));
       ctx.strokeStyle = '#1b2432';
       ctx.lineWidth = 5.5;
       ctx.beginPath();
@@ -1852,6 +2005,13 @@
       ctx.fillRect(cr.x * sx - 1.8, cr.y * sy - 1.8, cr.tier === 'safe' ? 4.2 : 3, cr.tier === 'safe' ? 4.2 : 3);
     }
 
+    // 红外监控点（紫红小菱形）
+    ctx.fillStyle = '#e11d48';
+    for (var mc = 0; mc < state.cameras.length; mc++) {
+      var cm3 = state.cameras[mc];
+      ctx.fillRect(cm3.x * sx - 2, cm3.y * sy - 2, 4, 4);
+    }
+
     // 巡逻点
     ctx.fillStyle = '#dc2626';
     for (var g = 0; g < state.guards.length; g++) {
@@ -1972,6 +2132,11 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('窝', 0, 0.5);
       ctx.restore();
+    }
+
+    // 红外监控扫射扇面
+    for (var cm4 = 0; cm4 < state.cameras.length; cm4++) {
+      drawCamera(state.cameras[cm4]);
     }
 
     // 巡逻怪
@@ -2436,21 +2601,14 @@
     Audio.playUiClick();
     openBagOverlay(state.nearCrate && state.nearCrate.revealedCount > 0 ? state.nearCrate : null);
   });
-  btnInteract.addEventListener('click', function () {
-    if (state.nearCrate && state.nearCrate.revealedCount > 0) {
-      Audio.unlock();
-      Audio.playUiClick();
-      openBagOverlay(state.nearCrate);
-    }
-  });
 
   function toggleMute() {
     var m = Audio.setMuted(!Audio.isMuted());
-    btnMute.textContent = m ? '静' : '声';
-    btnTitleMute.textContent = m ? '声:关' : '声:开';
+    btnTitleMute.textContent = m ? '静' : '声';
+    btnPauseMute.textContent = m ? '音效：关' : '音效：开';
   }
-  btnMute.addEventListener('click', toggleMute);
   btnTitleMute.addEventListener('click', toggleMute);
+  btnPauseMute.addEventListener('click', toggleMute);
 
   btnPause.addEventListener('click', function () {
     if (state.mode === 'playing' || state.mode === 'looting') pauseGame();
@@ -2471,11 +2629,6 @@
     Audio.unlock();
     Audio.playUiClick();
     openHideout('upgrades');
-  });
-  document.getElementById('btn-open-codex').addEventListener('click', function () {
-    Audio.unlock();
-    Audio.playUiClick();
-    openHideout('codex');
   });
   document.getElementById('btn-close-hideout').addEventListener('click', function () {
     Audio.playUiClick();

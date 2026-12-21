@@ -260,8 +260,6 @@
     var elDangerBar = document.getElementById('bag-danger-fill');
     var elDangerText = document.getElementById('bag-danger-text');
     var elTotalVal = document.getElementById('bag-total-val');
-    var elBtnRotate = document.getElementById('btn-bag-rotate');
-    var elBtnSafe = document.getElementById('btn-bag-safe');
     var elBtnDrop = document.getElementById('btn-bag-drop');
     var elBtnAuto = document.getElementById('btn-bag-auto');
     var elBtnClose = document.getElementById('btn-bag-close');
@@ -681,8 +679,10 @@
         return;
       }
       elCrateWrap.classList.remove('is-hidden');
-      elBtnAuto.classList.remove('is-hidden');
-      elCrateTitle.textContent = activeCrate.label + '（点击快速塞包）';
+      var hasUnpacked = activeCrate.loot.length > 0;
+      if (hasUnpacked) elBtnAuto.classList.remove('is-hidden');
+      else elBtnAuto.classList.add('is-hidden');
+      elCrateTitle.textContent = activeCrate.label + '（点击直接拿取）';
       elCrateList.innerHTML = '';
 
       if (activeCrate.loot.length === 0) {
@@ -788,11 +788,9 @@
       }
 
       if (!sel) {
-        elInfoTitle.textContent = '拖动换位 / 点击旋转或塞进安全箱';
-        elInfoDesc.textContent = '升级钛合金安全箱可锁 2×1 或 2×2 大红，彻底不烧心！';
-        elBtnRotate.disabled = true;
-        elBtnSafe.disabled = true;
-        elBtnDrop.disabled = true;
+        elInfoTitle.textContent = '拖动换位 · 再点旋转 · 拖出丢弃';
+        elInfoDesc.textContent = '选中物品后点右侧安全箱可锁死（暴毙必保）！';
+        elBtnDrop.classList.add('is-hidden');
         return;
       }
 
@@ -801,9 +799,8 @@
       var valShow = info ? info.effectiveValue : def.value;
       elInfoTitle.textContent = def.name + ' · ¥' + valShow;
       elInfoDesc.textContent = def.desc;
-      elBtnRotate.disabled = false;
-      elBtnSafe.disabled = sel.source === 'safe' || !canFitInSafe(bagRef, sel.itemId);
-      elBtnDrop.disabled = sel.source === 'crate';
+      if (sel.source === 'crate') elBtnDrop.classList.add('is-hidden');
+      else elBtnDrop.classList.remove('is-hidden');
     }
 
     function renderAll() {
@@ -853,9 +850,11 @@
       }
 
       if (hit) {
+        var wasSameSel = !!(sel && sel.source === 'bag' && sel.uid === hit.uid);
         sel = { source: 'bag', uid: hit.uid, itemId: hit.itemId, rot: hit.rot };
         drag.active = true;
         drag.moved = false;
+        drag.wasSameSel = wasSameSel;
         drag.pointerId = e.pointerId;
         drag.startX = e.clientX;
         drag.startY = e.clientY;
@@ -864,11 +863,11 @@
         drag.grabCellY = cell.y - hit.y;
         hoverCell = cell;
         try { elGridCanvas.setPointerCapture(e.pointerId); } catch (_) {}
-        if (opts.audio) opts.audio.playPackPick();
+        if (!wasSameSel && opts.audio) opts.audio.playPackPick();
         renderAll();
       } else if (sel) {
         if (!placeSelectedAt(cell.x, cell.y) && opts.onToast) {
-          opts.onToast('这里放不下，点「旋转」或拖开杂物试试');
+          opts.onToast('这里放不下，轻点物品旋转或拖出杂物腾格');
         }
       }
     });
@@ -890,14 +889,21 @@
     function finishDrag(e) {
       if (!drag.active || e.pointerId !== drag.pointerId) return;
       var wasMoved = drag.moved;
+      var wasSameSel = drag.wasSameSel;
       var dropCell = hitCellFromEvent(e);
+      var rect = elGridCanvas.getBoundingClientRect();
+      var outside = e.clientX < rect.left - 16 || e.clientX > rect.right + 16 || e.clientY < rect.top - 16 || e.clientY > rect.bottom + 16;
       var gxOffset = drag.grabCellX;
       var gyOffset = drag.grabCellY;
       drag.active = false;
       drag.moved = false;
+      drag.wasSameSel = false;
       drag.pointerId = -1;
 
-      if (wasMoved && dropCell && sel) {
+      if (wasMoved && outside && sel && sel.source === 'bag') {
+        dropSelected();
+        if (opts.onToast) opts.onToast('已丢出背包腾空位！');
+      } else if (wasMoved && dropCell && sel) {
         var tx = dropCell.x - gxOffset;
         var ty = dropCell.y - gyOffset;
         if (!placeSelectedAt(tx, ty)) {
@@ -905,6 +911,9 @@
           hoverCell = null;
           renderAll();
         }
+      } else if (!wasMoved && wasSameSel && sel) {
+        // 再次轻点已选中物品 = 原地旋转 90°！
+        rotateSelected();
       } else {
         hoverCell = null;
         renderAll();
@@ -919,12 +928,10 @@
       if (sel && sel.source !== 'safe') {
         moveSelectedToSafe();
       } else if (bagRef.safeItems.length === 0 && opts.onToast) {
-        opts.onToast('先选中物品再点这里，或点「塞安全箱」锁死贵重品');
+        opts.onToast('先点选任意物品，再点这里锁进安全箱');
       }
     });
 
-    elBtnRotate.addEventListener('click', rotateSelected);
-    elBtnSafe.addEventListener('click', moveSelectedToSafe);
     elBtnDrop.addEventListener('click', dropSelected);
     elBtnAuto.addEventListener('click', autoPackAll);
     elBtnClose.addEventListener('click', function () {
