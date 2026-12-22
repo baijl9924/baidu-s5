@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>从容叠草台</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage" class="is-title">
+    <canvas id="game-canvas" aria-label="从容叠草台主舞台"></canvas>
+
+    <!-- 顶部 / 左翼紧凑信息条（严守右上 116x56 胶囊留空；标题态隐藏计分与标尺） -->
+    <header class="hud-top" id="hud-top">
+      <div class="asset-card" id="asset-card">
+        <div class="asset-row">
+          <span class="asset-val" id="hud-score">¥0</span>
+          <span class="asset-sep">·</span>
+          <span class="asset-alt" id="hud-height">0.0m</span>
+        </div>
+        <div class="tea-row">
+          <span class="tea-tag is-warm" id="hud-tea-label">热茶</span>
+          <div class="tea-bar-wrap" aria-label="茶温余量">
+            <div class="tea-bar-fill" id="hud-tea-fill"></div>
+          </div>
+        </div>
+        <div class="desktop-meta" id="desktop-meta">
+          <span class="meta-chip" id="hud-wind-text">微风 0级</span>
+          <span class="meta-chip meta-mult" id="hud-mult-chip">
+            <svg class="lock-svg is-hidden" id="hud-mult-lock" viewBox="0 0 12 14" width="10" height="11" aria-hidden="true">
+              <path d="M3.2 6V4.3C3.2 2.7 4.4 1.5 6 1.5s2.8 1.2 2.8 2.8V6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              <rect x="1.8" y="6" width="8.4" height="6.6" rx="1.2" fill="currentColor"/>
+              <circle cx="6" cy="9.2" r="1.1" fill="#f5df9f"/>
+            </svg>
+            <span id="hud-mult-text">倍率 ×1</span>
+          </span>
+          <span class="meta-chip" id="hud-best-text">最高 ¥0</span>
+        </div>
+      </div>
+
+      <div class="hud-tools">
+        <button type="button" class="tool-btn" id="btn-mute" aria-label="切换声音">声开</button>
+        <button type="button" class="tool-btn is-title-hide" id="btn-pause" aria-label="暂停游戏">暂停</button>
+      </div>
+    </header>
+
+    <!-- 轻量黑金高度里程碑喜报（非阻塞，自动淡出，严守顶部安全区下方） -->
+    <div class="milestone-toast is-hidden" id="milestone-toast" aria-live="polite"></div>
+
+    <!-- 开放式实景海报标题层（顶窄印刷标题牌 + 中央 100% 无遮挡工坊实景 + 底朱红大印开工键） -->
+    <section class="title-stage-layer" id="overlay-title" aria-label="从容叠草台开屏">
+      <div class="title-plaque">
+        <div class="plaque-kicker">
+          <span class="plaque-seal">草台高奢工坊</span>
+          <span class="plaque-edition">实景匠造</span>
+        </div>
+        <h1 class="game-title">从容叠草台</h1>
+        <p class="game-tagline">红塑料凳配黄胶带，贴牌顶奢楼撕角露馅！</p>
+      </div>
+
+      <div class="title-cta-wrap">
+        <button type="button" class="seal-cta title-start-btn" id="btn-start">
+          <span class="start-main">开工叠草台</span>
+          <span class="start-sub">轻点即落首张红塑料凳</span>
+        </button>
+        <div class="title-craft-notes">
+          <span class="craft-pill">轻点瞬落</span>
+          <span class="craft-pill">邪修重拍焊稳</span>
+          <span class="craft-pill">满三层贴牌变现</span>
+        </div>
+        <p class="best-line" id="title-best">历史最高：¥0 · 0.0m</p>
+      </div>
+    </section>
+
+    <!-- 双实体操作坞（手机底坞严守底沿 <= H-94px；桌面右翼避让顶右胶囊，塌方期柔和禁用不留白） -->
+    <footer class="action-dock is-hidden" id="action-dock">
+      <button type="button" class="dock-btn seal-btn" id="btn-seal" aria-label="贴牌封顶">
+        <span class="dock-btn-head">
+          <span class="dock-btn-title" id="seal-title">贴牌封顶</span>
+          <span class="seal-lock-badge is-hidden" id="seal-lock-badge" aria-label="倍率已锁定">
+            <svg class="lock-svg" viewBox="0 0 12 14" width="10" height="11" aria-hidden="true">
+              <path d="M3.2 6V4.3C3.2 2.7 4.4 1.5 6 1.5s2.8 1.2 2.8 2.8V6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              <rect x="1.8" y="6" width="8.4" height="6.6" rx="1.2" fill="currentColor"/>
+              <circle cx="6" cy="9.2" r="1.1" fill="#f7df94"/>
+            </svg>
+            <span>锁倍</span>
+          </span>
+        </span>
+        <span class="dock-btn-sub" id="seal-sub">草台 0/3</span>
+      </button>
+
+      <button type="button" class="dock-btn slam-btn" id="btn-slam" aria-label="邪修重拍">
+        <span class="dock-btn-head">
+          <span class="dock-btn-title" id="slam-title">邪修重拍</span>
+          <span class="steam-pips" id="steam-pips" aria-label="蒸汽格">
+            <i class="pip is-full"></i>
+            <i class="pip is-full"></i>
+            <i class="pip"></i>
+          </span>
+        </span>
+        <span class="dock-btn-sub" id="slam-sub">压实减振 · 稳塔易洒茶</span>
+      </button>
+
+      <p class="desktop-keys" aria-hidden="true">左键 / 空格 轻放 · 右键 / 下方向 重拍 · 回车 封顶</p>
+    </footer>
+
+    <!-- 暂停弹窗 -->
+    <section class="overlay is-hidden" id="overlay-pause" role="dialog" aria-modal="true" aria-label="临时停工">
+      <div class="draft-card pause-card">
+        <div class="hazard-stripe"></div>
+        <div class="draft-body">
+          <div class="draft-head">
+            <span class="draft-stamp">临时停工</span>
+            <span class="draft-code">茶盖已扣</span>
+          </div>
+          <h2 class="panel-heading">茶盏先温着</h2>
+          <p class="panel-desc">茶盖已扣紧保温，切回来接着贴大理石。</p>
+          <div class="pause-stats">
+            <div class="pstat">
+              <span class="pstat-k">当前估价</span>
+              <strong class="pstat-v" id="pause-score">¥0</strong>
+            </div>
+            <div class="pstat">
+              <span class="pstat-k">施工高度</span>
+              <strong class="pstat-v" id="pause-height">0.0m</strong>
+            </div>
+            <div class="pstat">
+              <span class="pstat-k">已封顶奢</span>
+              <strong class="pstat-v" id="pause-tiers">0层</strong>
+            </div>
+          </div>
+          <div class="pause-actions">
+            <button type="button" class="seal-cta" id="btn-resume">继续施工</button>
+            <button type="button" class="brass-ghost" id="btn-pause-restart">重开一局</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 牛皮纸《草台竣工验收单 2.0》结算弹窗 -->
+    <section class="overlay is-hidden" id="overlay-gameover" role="dialog" aria-modal="true" aria-label="草台竣工验收单">
+      <div class="cert-card" id="cert-card">
+        <div class="hazard-stripe"></div>
+        <div class="cert-inner">
+          <div class="cert-header">
+            <div class="cert-title-group">
+              <span class="cert-serial" id="cert-serial">验收编号 №2601</span>
+              <h2 class="cert-title">草台竣工验收单</h2>
+            </div>
+            <div class="vermilion-stamp" id="cert-stamp">特级草台</div>
+          </div>
+
+          <div class="cert-body">
+            <div class="cert-cutaway-pane">
+              <canvas id="certificate-canvas" aria-label="整栋大楼真实撕角剖面图"></canvas>
+              <span class="cutaway-caption">整栋实况撕角剖面</span>
+            </div>
+
+            <div class="cert-report-pane">
+              <div class="cert-price-row">
+                <span class="cert-price-label">总估价</span>
+                <strong class="cert-price-val" id="cert-score">¥0</strong>
+                <span class="cert-new-best is-hidden" id="cert-new-best">新纪录</span>
+              </div>
+
+              <dl class="cert-grid">
+                <div class="cert-cell">
+                  <dt>竣工高度</dt>
+                  <dd id="cert-height">0.0m</dd>
+                </div>
+                <div class="cert-cell">
+                  <dt>含凳量</dt>
+                  <dd id="cert-stool-pct">0%</dd>
+                </div>
+                <div class="cert-cell">
+                  <dt>最高倍率</dt>
+                  <dd id="cert-max-mult">×1</dd>
+                </div>
+                <div class="cert-cell">
+                  <dt>极限接杯</dt>
+                  <dd id="cert-rescues">0次</dd>
+                </div>
+              </dl>
+
+              <div class="cert-verdict">
+                <span class="verdict-label">竣工批注</span>
+                <p class="verdict-main" id="cert-verdict-main">一楼红塑料凳尚未就位。</p>
+                <p class="verdict-sub" id="cert-verdict-sub">表面顶奢大理石，撕角全是红塑料凳。</p>
+              </div>
+
+              <button type="button" class="seal-cta cert-restart-btn" id="btn-restart">再来一单</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 仅真机粗指针横屏矮窗显示，绝不误杀桌面 1280x720 / 1280x500 -->
+  <div class="rotate-guard" aria-live="polite">
+    <div class="draft-card pause-card">
+      <div class="hazard-stripe"></div>
+      <div class="draft-body">
+        <h2 class="panel-heading">请竖屏叠草台</h2>
+        <p class="panel-desc">请将手机竖握，获得完整高程视野与单手操作体验。</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/state.js"></script>
+  <script src="./js/physics.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/renderer.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>
