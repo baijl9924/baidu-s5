@@ -242,7 +242,7 @@
   var btnClosePoster = document.getElementById('btn-close-poster');
   var posterPreviewImg = document.getElementById('poster-preview-img');
   var posterSaveTip = document.getElementById('poster-save-tip');
-  var btnPosterDownload = document.getElementById('btn-poster-download');
+  var btnPosterDone = document.getElementById('btn-poster-done');
 
   var skinButtons = document.querySelectorAll('.skin-btn, .skin-pick');
 
@@ -339,8 +339,6 @@
     dailyRecord: loadDailyRecord(),
     achData: loadAchievements(),
     lastResultMeta: null,
-    lastPosterDataUrl: '',
-    lastPosterFilename: 'trap-penguin-cert.png',
     lastFocusBeforeModal: null,
 
     blitzSeed: makeFreshBlitzSeed(0),
@@ -3167,25 +3165,8 @@
   }
 
   // =========================================================================
-  // Pure-Offline High-Res Pop-Comic Poster PNG & Wordle Battle Report Export
+  // Pure-Offline High-Res Pop-Comic Poster PNG Preview Export
   // =========================================================================
-  function triggerOfflineDownload(dataUrl, filename) {
-    try {
-      var a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = filename || 'trap-penguin-cert.png';
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () {
-        try { document.body.removeChild(a); } catch (e) {}
-      }, 150);
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
   function renderPosterCanvas() {
     var meta = state.lastResultMeta;
     if (!meta) return null;
@@ -3426,13 +3407,9 @@
     var pCanvas = renderPosterCanvas();
     if (!pCanvas) return;
     var dataUrl = pCanvas.toDataURL('image/png');
-    var fname = 'trap-penguin-' + (state.lastResultMeta ? state.lastResultMeta.caseTag : 'cert') + '.png';
-    state.lastPosterDataUrl = dataUrl;
-    state.lastPosterFilename = fname;
-    triggerOfflineDownload(dataUrl, fname);
 
     if (posterPreviewImg) posterPreviewImg.src = dataUrl;
-    if (posterSaveTip) posterSaveTip.textContent = '已触发离线下载 · 手机可长按图片存相册';
+    if (posterSaveTip) posterSaveTip.textContent = '长按上方图片保存至相册（电脑端右键另存为）';
     if (modalPoster) {
       state.lastFocusBeforeModal = document.activeElement;
       modalPoster.classList.remove('hidden');
@@ -5985,15 +5962,12 @@
     });
   }
 
-  if (btnPosterDownload) {
-    btnPosterDownload.addEventListener('click', function () {
+  if (btnPosterDone) {
+    btnPosterDone.addEventListener('click', function () {
       hasUserGesture = true;
       Audio.init();
       Audio.playUI();
-      if (state.lastPosterDataUrl) {
-        triggerOfflineDownload(state.lastPosterDataUrl, state.lastPosterFilename);
-        if (posterSaveTip) posterSaveTip.textContent = '已再次触发下载 · 若未弹出可长按图片存相册';
-      }
+      closePosterModal();
     });
   }
 

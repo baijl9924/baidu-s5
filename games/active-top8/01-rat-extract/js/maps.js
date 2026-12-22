@@ -7,13 +7,13 @@
     id: 'campus_flagship',
     name: '深夜教务大楼',
     width: 1080,
-    height: 1260,
-    spawn: { x: 165, y: 1130 },
+    height: 1360,
+    spawn: { x: 215, y: 1130 },
 
     // 分区地面材质（一次性离屏烘焙，零每帧开销）
     zones: [
-      { x: 36, y: 880, w: 390, h: 344, style: 'tile', title: '一楼值班大厅' },
-      { x: 426, y: 860, w: 618, h: 364, style: 'wood', title: '通宵自习阶梯教室' },
+      { x: 36, y: 880, w: 390, h: 480, style: 'tile', title: '一楼值班大厅', titleY: 1052 },
+      { x: 426, y: 860, w: 618, h: 500, style: 'wood', title: '通宵自习阶梯教室', titleY: 1042 },
       { x: 36, y: 470, w: 350, h: 410, style: 'carpet_blue', title: '社团物资与值班室' },
       { x: 386, y: 470, w: 658, h: 390, style: 'marble', title: '中庭天井回廊' },
       { x: 36, y: 36, w: 460, h: 434, style: 'stair', title: '安全楼梯与试卷库' },
@@ -22,7 +22,7 @@
 
     // 纯装饰环境道具（不阻挡碰撞，增强空间烟火气与方向锚点）
     props: [
-      { type: 'mat', x: 115, y: 1150, w: 100, h: 46, label: '欢迎摸鱼' },
+      { type: 'mat', x: 165, y: 1150, w: 100, h: 46, label: '欢迎摸鱼' },
       { type: 'chalkboard', x: 560, y: 1202, w: 240, h: 16, label: '距早八还剩 6 小时' },
       { type: 'plant', x: 75, y: 920, r: 16 },
       { type: 'plant', x: 995, y: 905, r: 16 },
@@ -66,9 +66,9 @@
     walls: [
       // 外墙
       { x: 0, y: 0, w: 1080, h: 36, kind: 'wall', label: '' },
-      { x: 0, y: 1224, w: 1080, h: 36, kind: 'wall', label: '' },
-      { x: 0, y: 0, w: 36, h: 1260, kind: 'wall', label: '' },
-      { x: 1044, y: 0, w: 36, h: 1260, kind: 'wall', label: '' },
+      { x: 0, y: 1324, w: 1080, h: 36, kind: 'wall', label: '' },
+      { x: 0, y: 0, w: 36, h: 1360, kind: 'wall', label: '' },
+      { x: 1044, y: 0, w: 36, h: 1360, kind: 'wall', label: '' },
 
       // 一楼大厅 & 通宵自习教室
       { x: 300, y: 940, w: 220, h: 46, kind: 'desk', label: '阶梯课桌 A' },

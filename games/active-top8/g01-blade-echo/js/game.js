@@ -709,6 +709,9 @@
       reaction = (state.waveIndex === 0 ? (0.85 + Math.random() * 0.30) : (0.62 + Math.random() * 0.26)) / Math.min(diff.pace, 1.05);
     } else if (state.runType === 'story' && state.chapterIndex === 1 && state.waveIndex === 0) {
       reaction = (def.x < 225 ? 0.20 : 0.46) / diff.pace;
+    } else if (state.runType === 'endless' && state.endlessWave === 1) {
+      // 无尽首波开局容错：预留约 1.5s 出手缓冲等待首波题签落定，杜绝 0.9s 抢手冷箭
+      reaction = (1.50 + Math.random() * 0.28) * diff.pace;
     }
     var spawnX = def.x;
     var spawnY = def.y;
@@ -1309,6 +1312,7 @@
     }
     for (var i = state.enemies.length - 1; i >= 0; i--) {
       var en = state.enemies[i];
+      if (!en || en.hp <= 0) continue;
       // 红光突刺态不做锁敌吸附，避免玩家斜滑闪避时被磁吸撞上红光！
       if (isRedLethalAttack(en)) continue;
       candidates.push({ x: en.x, y: en.y, priority: 1.0, ref: en, dist: Math.hypot(en.x - p.x, en.y - p.y) });
@@ -2152,6 +2156,7 @@
     var bestD = Infinity;
     for (var i = state.enemies.length - 1; i >= 0; i--) {
       var en = state.enemies[i];
+      if (!en || en.hp <= 0) continue;
       var d = Math.hypot(en.x - pr.x, en.y - pr.y);
       if (d < bestD) { bestD = d; nearest = en; }
     }
@@ -2227,7 +2232,8 @@
           hitAngle: hitAngle, age: 0, cutSparked: false
         };
       }
-      state.enemies.splice(idx, 1);
+      var actualIdx = state.enemies[idx] === en ? idx : state.enemies.indexOf(en);
+      if (actualIdx !== -1) state.enemies.splice(actualIdx, 1);
       state.kills += 1;
       if (fromEcho) state.echoKills += 1;
       state.finalStrike = { x: en.x, y: en.y, angle: hitAngle, boss: en.type === 'boss' };
@@ -2451,11 +2457,13 @@
     }
     for (var ei = state.enemies.length - 1; ei >= 0; ei--) {
       var en = state.enemies[ei];
+      if (!en || en.hp <= 0) continue;
       if (Math.hypot(en.x - p.x, en.y - p.y) <= 220) {
         var hitA = Math.atan2(en.y - p.y, en.x - p.x);
         if (en.type === 'umbrella' && en.shieldIntact) en.shieldIntact = false;
         if (en.type === 'boss' && en.shieldIntact) crackBossArmor(en, ei, hitA);
         else damageEnemy(en, ei, 1, hitA, true);
+        ei = Math.min(ei, state.enemies.length);
       }
     }
     syncHud();
@@ -3302,7 +3310,9 @@
     }
 
     for (var i = state.enemies.length - 1; i >= 0; i--) {
+      if (state.mode !== 'playing') break;
       var en = state.enemies[i];
+      if (!en || en.hp <= 0) continue;
       if (en.hurtFlash > 0) en.hurtFlash = Math.max(0, en.hurtFlash - dt);
       if (en.flawTimer > 0) en.flawTimer = Math.max(0, en.flawTimer - dt);
       en.scaleX += (1 - en.scaleX) * (1 - Math.exp(-14 * dt));
@@ -3403,6 +3413,13 @@
           en.aiTimer -= dt;
           if (Math.hypot(p.x - en.x, p.y - en.y) < en.r + p.r + 6) {
             hurtPlayer(en.x, en);
+            if (state.mode !== 'playing') break;
+            var lungeIdx = state.enemies.indexOf(en);
+            if (en.hp <= 0 || lungeIdx === -1) {
+              i = Math.min(i, state.enemies.length);
+              continue;
+            }
+            i = Math.min(i, lungeIdx);
           }
           if (en.aiTimer <= 0) {
             en.aiState = 'idle';
@@ -3466,10 +3483,19 @@
               var aIdx = state.enemies.indexOf(en);
               if (aIdx !== -1) counterAttackEnemy(en, aIdx, p);
               grantParryReward(p, true, 1, true);
+              i = Math.min(i, state.enemies.length);
+              if (state.mode !== 'playing') break;
               continue;
             }
             if (blinkHitDist < en.r + p.r + 28) {
               hurtPlayer(en.x, en);
+              if (state.mode !== 'playing') break;
+              var blinkIdx = state.enemies.indexOf(en);
+              if (en.hp <= 0 || blinkIdx === -1) {
+                i = Math.min(i, state.enemies.length);
+                continue;
+              }
+              i = Math.min(i, blinkIdx);
             }
             en.aiState = 'idle';
             en.aiTimer = Math.max(0.42, 0.66 - state.pressure * 0.35);
@@ -3477,6 +3503,9 @@
         }
       } else if (en.type === 'boss') {
         updateBoss(en, p, dt);
+        if (state.mode !== 'playing') break;
+        var bossIdx = state.enemies.indexOf(en);
+        i = bossIdx === -1 ? Math.min(i, state.enemies.length) : Math.min(i, bossIdx);
       }
     }
   }
@@ -3542,6 +3571,7 @@
       en.y += (en.dashTargetY - en.y) * (1 - Math.exp(-18 * dt));
       if (Math.hypot(p.x - en.x, p.y - en.y) < en.r + p.r + 12) {
         hurtPlayer(en.x, en);
+        if (state.mode !== 'playing' || en.hp <= 0 || state.enemies.indexOf(en) === -1) return;
       }
       if (en.aiTimer <= 0) {
         en.aiState = 'idle';
@@ -3600,7 +3630,9 @@
   function updateProjectiles(dt) {
     var p = state.player;
     for (var i = state.projectiles.length - 1; i >= 0; i--) {
+      if (state.mode !== 'playing') break;
       var pr = state.projectiles[i];
+      if (!pr) continue;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
       pr.life -= dt;
@@ -3612,16 +3644,21 @@
       if (!pr.deflected) {
         if (p.parryTimer > 0 && Math.hypot(pr.x - p.x, pr.y - p.y) <= 80) {
           deflectProjectile(pr, true, true);
+          i = Math.min(i, state.projectiles.length);
+          if (state.mode !== 'playing') break;
           continue;
         }
         if (Math.hypot(pr.x - p.x, pr.y - p.y) <= pr.r + p.r - 3) {
           state.projectiles.splice(i, 1);
           hurtPlayer(pr.x, null);
+          i = Math.min(i, state.projectiles.length);
+          if (state.mode !== 'playing') break;
           continue;
         }
       } else {
         for (var j = state.enemies.length - 1; j >= 0; j--) {
           var en = state.enemies[j];
+          if (!en || en.hp <= 0) continue;
           if (Math.hypot(pr.x - en.x, pr.y - en.y) <= pr.r + en.r + 8) {
             state.projectiles.splice(i, 1);
             if (en.type === 'umbrella' && en.shieldIntact) {
@@ -5674,6 +5711,7 @@
   function drawEnemies(isInvert) {
     for (var i = state.enemies.length - 1; i >= 0; i--) {
       var en = state.enemies[i];
+      if (!en) continue;
       ctx.save();
       ctx.translate(en.x, en.y);
       ctx.scale(en.facing * en.scaleX, en.scaleY);

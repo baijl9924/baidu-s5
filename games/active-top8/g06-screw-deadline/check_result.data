@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-21T15:49:13+0800",
+ "checked_at": "2026-12-23T01:00:17+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 7,
-  "bytes": 420862,
+  "bytes": 427388,
   "digest": "2de203ddbaf675d539c060afeac5c629"
  },
  "orientation": {
@@ -48,14 +48,14 @@
    {
     "api": "caches",
     "file": "js/game.js",
-    "line": 249,
+    "line": 254,
     "kind": "review_storage",
     "rights": []
    },
    {
     "api": "caches",
     "file": "js/game.js",
-    "line": 565,
+    "line": 571,
     "kind": "review_storage",
     "rights": []
    }
@@ -82,8 +82,8 @@
    "mime": "image/png",
    "width": 1024,
    "height": 1024,
-   "bytes": 1077848,
-   "md5": "32574cb52108367ec96b2ddf6fff949f",
+   "bytes": 395557,
+   "md5": "c96d391da1fe5885ca9592ece3ceaa23",
    "source": "generated",
    "status": "ok"
   },
@@ -117,8 +117,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 873326,
-   "md5": "f5baf214cd9a739df702b3d5ac19f551",
+   "bytes": 710906,
+   "md5": "657261a91917e6cb28781465f760bbff",
    "source": "screenshot",
    "status": "ok"
   },
@@ -128,8 +128,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 351985,
-   "md5": "59e6e4b43a320c6d3df2087f7b80f84f",
+   "bytes": 248477,
+   "md5": "f172c0b9482bee8ccc698f5586d040a0",
    "source": "screenshot",
    "status": "ok"
   }

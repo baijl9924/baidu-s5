@@ -8,6 +8,9 @@
   var MAX_SCOOPS = 3;
   var SCOOP_REFILL_SEC = 1.75;
   var MAX_STAMPS = 2;
+  var MAX_DOMINO_DEPTH = 2;
+  var MAX_AUTO_VORTICES_PER_ACTION = 3;
+  var PLAYER_IDLE_SEC = 6.0;
 
   var WAVE_DEFS = [
     { wave: 1, name: '晨露碧瓷', shortName: '晨露', duration: 16, minTime: 8, koiQuota: 1, pickAfter: true, spawnRate: 2.55, cap: 48, fatChance: 0, pufferChance: 0, fakeChance: 0 },
@@ -143,6 +146,16 @@
     this.waveKoiSpawned = 0;
     this.waveFakeGuaranteedDone = false;
     this.endlessMode = false;
+    this.lastPlayerInputTime = 0;
+    this.actionSeq = 0;
+    this.activeActionId = 0;
+    this.actionVortexCounts = {};
+    this.fakeToastShownW5 = false;
+    this.fakeToast = {
+      timer: 0,
+      maxTimer: 5.5,
+      targetId: 0
+    };
     this.titleDemoTimer = 0;
     this.titleDemoCycle = 0;
     this.guide = {
@@ -292,6 +305,7 @@
     this.waveKoiSpawned = 0;
     this.waveFakeGuaranteedDone = false;
     this.bossSonicRings = [];
+    this.lastPlayerInputTime = this.time;
     var def = this.getWaveDef(waveNum);
     this.safeLoad = waveNum <= 6 ? (12 + waveNum * 1.5) : Math.min(39, 21 + (waveNum - 6) * 0.75);
 
@@ -459,6 +473,33 @@
     }
   };
 
+  CyberPondSim.prototype._markPlayerInput = function (newAction) {
+    this.lastPlayerInputTime = this.time;
+    if (newAction) {
+      this.actionSeq++;
+      this.activeActionId = this.actionSeq;
+      this.actionVortexCounts[this.activeActionId] = 0;
+      var minKeep = this.actionSeq - 8;
+      for (var k in this.actionVortexCounts) {
+        if (Object.prototype.hasOwnProperty.call(this.actionVortexCounts, k) && Number(k) < minKeep) {
+          delete this.actionVortexCounts[k];
+        }
+      }
+    }
+  };
+
+  CyberPondSim.prototype._isPlayerIdle = function () {
+    return this.mode === 'playing' && (this.time - this.lastPlayerInputTime) > PLAYER_IDLE_SEC;
+  };
+
+  CyberPondSim.prototype._consumeAutoVortexBudget = function (actionId) {
+    if (!actionId || this._isPlayerIdle()) return false;
+    var count = this.actionVortexCounts[actionId] || 0;
+    if (count >= MAX_AUTO_VORTICES_PER_ACTION) return false;
+    this.actionVortexCounts[actionId] = count + 1;
+    return true;
+  };
+
   CyberPondSim.prototype.spawnEntity = function (type, x, y, extra) {
     var ang = Math.random() * Math.PI * 2;
     var speed = 48;
@@ -515,6 +556,12 @@
       sourMode: false,
       pinballHits: 0,
       bounceCount: 0,
+      maxBounces: 3,
+      fromPlayer: false,
+      fromAutoResidual: false,
+      actionId: 0,
+      echoDrops: 0,
+      detonationsLeft: 0,
 
       // Fake koi specific
       fakeState: 'disguised',
@@ -545,6 +592,17 @@
     }
 
     this.entities.push(e);
+
+    // One-time W5 Fake Koi (纸夹伪人) onboarding toast on first W5 spawn
+    if (type === 'fake' && this.mode === 'playing' && this.wave === 5 && !this.fakeToastShownW5) {
+      this.fakeToastShownW5 = true;
+      this.fakeToast.timer = 5.5;
+      this.fakeToast.maxTimer = 5.5;
+      this.fakeToast.targetId = e.id;
+      if (this.guide) {
+        this.guide.fakeHintTimer = Math.max(this.guide.fakeHintTimer, 5.5);
+      }
+    }
     return e;
   };
 
@@ -657,6 +715,7 @@
 
   CyberPondSim.prototype.inputDown = function (x, y, nowMs, isTouch, forceSwipe) {
     if (this.mode !== 'playing') return;
+    this._markPlayerInput(true);
     var st = this.inputState;
     st.active = true;
     st.mode = forceSwipe ? 'swiping' : 'pending';
@@ -741,6 +800,7 @@
     }
 
     if (st.mode === 'swiping') {
+      this._markPlayerInput(false);
       var maxLen = this.hasSlip('S6') ? 395 : 290;
       if (st.strokeLen >= maxLen) return;
       var last = st.strokePoints[st.strokePoints.length - 1];
@@ -796,6 +856,8 @@
       return;
     }
 
+    this._markPlayerInput(false);
+
     if (st.mode === 'pending') {
       var dur = nowMs - st.downTimeMs;
       if (dur >= 320) {
@@ -822,12 +884,14 @@
 
   CyberPondSim.prototype.triggerKeyboardTap = function () {
     if (this.mode !== 'playing') return;
+    this._markPlayerInput(true);
     this.cursor.visible = true;
     this._executeTapAt(this.cursor.x, this.cursor.y);
   };
 
   CyberPondSim.prototype.triggerKeyboardSwipe = function () {
     if (this.mode !== 'playing') return;
+    this._markPlayerInput(true);
     this.cursor.visible = true;
     if (this.swipeCooldown > 0) return;
 
@@ -966,7 +1030,11 @@
     // Priority 1: Tap on boiling bait => directly detonate vortex (never waste 2nd scoop!)
     var boiling = this._findBoilingBaitNear(rawX, rawY, 50);
     if (boiling) {
-      this._detonateBait(boiling, 1, 0, -1, false);
+      this._detonateBait(boiling, 1, 0, -1, false, {
+        fromPlayer: true,
+        dominoDepth: 0,
+        actionId: this.activeActionId
+      });
       return;
     }
 
@@ -1015,12 +1083,12 @@
 
     this.scoops--;
     var isGold = this.feverTimer > 0;
-    this._createBait(x, y, isGold ? 2 : 1, 0, isGold, 0);
+    this._createBait(x, y, isGold ? 2 : 1, 0, isGold, 0, false, this.activeActionId);
     if (this.guide && this.guide.enabled) this.guide.baited = true;
     this.emit('baitDrop', { level: isGold ? 2 : 1, gold: isGold });
   };
 
-  CyberPondSim.prototype._createBait = function (x, y, level, echoGen, isGold, pufferImmune) {
+  CyberPondSim.prototype._createBait = function (x, y, level, echoGen, isGold, pufferImmune, isAutoResidual, actionId) {
     var baseR = level >= 2 ? 190 : 135;
     if (this.hasSlip('S1')) baseR *= 1.4;
     var bait = {
@@ -1035,6 +1103,8 @@
       orbitCount: 0,
       boiling: false,
       echoGen: echoGen || 0,
+      isAutoResidual: !!(isAutoResidual || (echoGen > 0)),
+      actionId: actionId || 0,
       isGold: !!isGold,
       pufferImmuneTimer: pufferImmune || 0,
       bubbleTimer: 0.4,
@@ -1071,7 +1141,11 @@
       if (b.echoGen > 0 && b.age < 0.12) continue;
       if (segPointDistSq(ax, ay, bx, by, b.x, b.y) <= 42 * 42) {
         var initTier = (b.echoGen > 0 && this.hasResonance('R_S2_S5')) ? 2 : 1;
-        this._detonateBait(b, initTier, dirX, dirY, true);
+        this._detonateBait(b, initTier, dirX, dirY, true, {
+          fromPlayer: true,
+          dominoDepth: 0,
+          actionId: this.activeActionId
+        });
         st.strokeVortexed = true;
         this._checkDualClear(b.x, b.y);
       }
@@ -1119,7 +1193,11 @@
       } else if (e.type === 'puffer' && e.pinballTimer <= 0) {
         if (segPointDistSq(ax, ay, bx, by, e.x, e.y) <= 26 * 26) {
           st.strokeHitIds[e.id] = true;
-          this._launchPufferPinball(e, dirX, dirY, this.hasSlip('S4'));
+          this._launchPufferPinball(e, dirX, dirY, this.hasSlip('S4'), {
+            fromPlayer: true,
+            fromAutoResidual: false,
+            actionId: this.activeActionId
+          });
         }
       } else if (e.type === 'boss') {
         if (segPointDistSq(ax, ay, bx, by, e.x, e.y) <= (e.radius + 10) * (e.radius + 10)) {
@@ -1149,7 +1227,12 @@
         }
       }
       if (nearBots >= 5) {
-        this._spawnVortex(mx, my, 82, 1, dirX, dirY, 0, false);
+        this._spawnVortex(mx, my, 82, 1, dirX, dirY, 0, false, {
+          fromPlayer: true,
+          dominoDepth: 0,
+          isAutoResidual: false,
+          actionId: this.activeActionId
+        });
         st.strokeVortexed = true;
         if (this.guide && this.guide.enabled) {
           this.guide.baited = true;
@@ -1198,9 +1281,10 @@
     }
   };
 
-  CyberPondSim.prototype._detonateBait = function (bait, chainTier, dirX, dirY, fromSwipe) {
+  CyberPondSim.prototype._detonateBait = function (bait, chainTier, dirX, dirY, fromSwipe, opts) {
     if (!bait.alive) return;
     bait.alive = false;
+    opts = opts || {};
 
     var lv = bait.level;
     var effectiveTier = chainTier;
@@ -1215,22 +1299,37 @@
       blastR *= (1 + 0.25 * (effectiveTier - 1));
     }
 
-    this._spawnVortex(bait.x, bait.y, blastR, effectiveTier, dirX, dirY, bait.echoGen, bait.isGold || this.feverTimer > 0);
+    var fromPlayer = !!opts.fromPlayer;
+    var dominoDepth = typeof opts.dominoDepth === 'number' ? opts.dominoDepth : 0;
+    var isAutoResidual = !!(bait.isAutoResidual || opts.isAutoResidual);
+    var actionId = opts.actionId || bait.actionId || (fromPlayer ? this.activeActionId : 0);
+
+    this._spawnVortex(bait.x, bait.y, blastR, effectiveTier, dirX, dirY, bait.echoGen, bait.isGold || this.feverTimer > 0, {
+      fromPlayer: fromPlayer,
+      dominoDepth: dominoDepth,
+      isAutoResidual: isAutoResidual,
+      actionId: actionId
+    });
     if (this.guide && this.guide.enabled) {
       this.guide.baited = true;
       this.guide.vortexed = true;
       this._checkGuideComplete();
     }
-    if (effectiveTier >= 2) {
+    if (effectiveTier >= 2 && fromPlayer) {
       this.inputState.strokeClearCd = true;
       this.swipeCooldown = 0;
     }
   };
 
-  CyberPondSim.prototype._spawnVortex = function (x, y, radius, chainTier, dirX, dirY, echoGen, isGold) {
+  CyberPondSim.prototype._spawnVortex = function (x, y, radius, chainTier, dirX, dirY, echoGen, isGold, opts) {
+    opts = opts || {};
     var slideMode = this.hasSlip('S3');
     var dur = slideMode ? 1.2 : 0.58;
     var slideSpeed = slideMode ? (this.hasResonance('R_S3_S6') ? 136 : 94) : 0;
+    var dominoDepth = typeof opts.dominoDepth === 'number' ? opts.dominoDepth : 0;
+    var isAutoResidual = !!(opts.isAutoResidual || (echoGen > 0));
+    var fromPlayer = !!opts.fromPlayer;
+    var actionId = opts.actionId || 0;
 
     var v = {
       id: this.uid++,
@@ -1240,6 +1339,10 @@
       vy: dirY * slideSpeed,
       radius: radius,
       chainTier: chainTier,
+      dominoDepth: dominoDepth,
+      isAutoResidual: isAutoResidual,
+      fromPlayer: fromPlayer,
+      actionId: actionId,
       life: dur,
       maxLife: dur,
       rot: 0,
@@ -1297,6 +1400,10 @@
       maxR: swMaxR,
       speed: 370,
       chainTier: chainTier,
+      dominoDepth: dominoDepth,
+      isAutoResidual: isAutoResidual,
+      fromPlayer: fromPlayer,
+      actionId: actionId,
       isGold: !!isGold,
       isLimeWave: false,
       bounced: false,
@@ -1307,11 +1414,17 @@
 
     // S2 Domino Water Blades (3 wall-bouncing blades!)
     if (this.hasSlip('S2')) {
-      this._spawnDominoBlades(x, y, chainTier, isGold, 3);
+      this._spawnDominoBlades(x, y, chainTier, isGold, 3, {
+        dominoDepth: dominoDepth,
+        isAutoResidual: isAutoResidual,
+        fromPlayer: fromPlayer,
+        actionId: actionId
+      });
     }
   };
 
-  CyberPondSim.prototype._spawnDominoBlades = function (x, y, chainTier, isGold, count) {
+  CyberPondSim.prototype._spawnDominoBlades = function (x, y, chainTier, isGold, count, opts) {
+    opts = opts || {};
     var baseAng = Math.random() * Math.PI * 2;
     for (var i = 0; i < count; i++) {
       var a = baseAng + (i / count) * Math.PI * 2;
@@ -1325,6 +1438,10 @@
         hitIds: {},
         life: 0.96,
         chainTier: chainTier,
+        dominoDepth: typeof opts.dominoDepth === 'number' ? opts.dominoDepth : 0,
+        isAutoResidual: !!opts.isAutoResidual,
+        fromPlayer: !!opts.fromPlayer,
+        actionId: opts.actionId || 0,
         isGold: !!isGold,
         isTsunami: this.hasResonance('R_S2_S3'),
         alive: true
@@ -1376,18 +1493,27 @@
     }
   };
 
-  CyberPondSim.prototype._launchPufferPinball = function (puffer, dirX, dirY, sourMode) {
+  CyberPondSim.prototype._launchPufferPinball = function (puffer, dirX, dirY, sourMode, opts) {
+    opts = opts || {};
     var len = Math.hypot(dirX, dirY) || 1;
+    var idle = this._isPlayerIdle();
     var isCannon = sourMode && this.hasResonance('R_S1_S4');
     var isPerpetual = sourMode && this.hasResonance('R_S4_S5');
     var speed = isCannon ? 520 : (isPerpetual ? 460 : (sourMode ? 420 : 390));
     puffer.vx = (dirX / len) * speed;
     puffer.vy = (dirY / len) * speed;
     puffer.armTimer = 0;
-    puffer.pinballTimer = isPerpetual ? 6.2 : (sourMode ? 3.2 : 2.5);
+    // Bounded lifetime & bounce count (base S4: 3 bounces/2.8s, R_S4_S5 2x: 6 bounces/4.2s)
+    puffer.pinballTimer = idle ? 1.4 : (isPerpetual ? 4.2 : (sourMode ? 2.8 : 2.2));
+    puffer.maxBounces = idle ? 2 : (isPerpetual ? 6 : 3);
     puffer.sourMode = !!sourMode;
     puffer.pinballHits = 0;
     puffer.bounceCount = 0;
+    puffer.fromPlayer = !!opts.fromPlayer && !idle;
+    puffer.fromAutoResidual = !!opts.fromAutoResidual;
+    puffer.actionId = opts.actionId || 0;
+    puffer.echoDrops = 0;
+    puffer.detonationsLeft = (!idle && !puffer.fromAutoResidual) ? 1 : 0;
     this.spawnFloatingText(
       puffer.x,
       puffer.y - 16,
@@ -1426,6 +1552,10 @@
 
     this.requestSnapshot(100, fake.x, fake.y, '破防实拍 · 「假的！」现原形', 'fake');
     this.emit('fakeExpose', {});
+
+    if (this.fakeToast && this.fakeToast.timer > 0.7) {
+      this.fakeToast.timer = 0.7;
+    }
 
     if (bait && bait.alive) {
       bait.orbitCount++;
@@ -1723,6 +1853,7 @@
     if (this.basketSplashTimer > 0) this.basketSplashTimer = Math.max(0, this.basketSplashTimer - dt);
     if (this.ladleShake > 0) this.ladleShake = Math.max(0, this.ladleShake - dt);
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+    if (this.fakeToast && this.fakeToast.timer > 0) this.fakeToast.timer = Math.max(0, this.fakeToast.timer - dt);
     if (this.guide && this.guide.fakeHintTimer > 0) this.guide.fakeHintTimer = Math.max(0, this.guide.fakeHintTimer - dt);
     if (this.swipeCooldown > 0) this.swipeCooldown = Math.max(0, this.swipeCooldown - dt);
     if (this.strokeFadeTimer > 0) {
@@ -1785,7 +1916,7 @@
     this.safeLoad = this.wave <= 6 ? (12 + this.wave * 1.5) : Math.min(39, 21 + (this.wave - 6) * 0.75);
     if (load > this.safeLoad) {
       this.flood += (load - this.safeLoad) * 0.34 * dt;
-    } else {
+    } else if (!this._isPlayerIdle()) {
       this.flood = Math.max(0, this.flood - 1.2 * dt);
     }
 
@@ -1939,6 +2070,7 @@
     var mx = (k.right ? 1 : 0) - (k.left ? 1 : 0);
     var my = (k.down ? 1 : 0) - (k.up ? 1 : 0);
     if (mx !== 0 || my !== 0) {
+      this._markPlayerInput(false);
       this.cursor.visible = true;
       var len = Math.hypot(mx, my);
       mx /= len;
@@ -1959,6 +2091,11 @@
       this.spawnEntity('fake', POND_W - 62, 128);
       if (this.guide) this.guide.fakeHintTimer = 4.2;
       this.spawnFloatingText(POND_W - 88, 108, '有假锦鲤混入！丢米验真', '#ffd147', 0.95);
+    } else if (this.wave === 5 && !this.waveFakeGuaranteedDone && this.waveTime >= 2.2) {
+      this.waveFakeGuaranteedDone = true;
+      if (!this.fakeToastShownW5 && this._countType('fake') === 0) {
+        this.spawnEntity('fake', POND_W - 62, 128);
+      }
     }
 
     this.spawnTimer -= dt;
@@ -2068,7 +2205,12 @@
       // R_S2_S3 mid-slide extra blades!
       if (v.hasTsunami && !v.midBladesSpawned && v.life <= v.maxLife * 0.52) {
         v.midBladesSpawned = true;
-        this._spawnDominoBlades(v.x, v.y, Math.min(3, v.chainTier + 1), v.isGold, 2);
+        this._spawnDominoBlades(v.x, v.y, Math.min(3, v.chainTier + 1), v.isGold, 2, {
+          dominoDepth: v.dominoDepth,
+          isAutoResidual: v.isAutoResidual,
+          fromPlayer: v.fromPlayer,
+          actionId: v.actionId
+        });
       }
 
       // Check active Boss Sonic Spam Rings against sliding/active vortex!
@@ -2105,19 +2247,27 @@
 
       if (v.life <= 0) {
         if (this.hasResonance('R_S2_S3')) {
-          this._spawnDominoBlades(v.x, v.y, Math.min(3, v.chainTier + 1), v.isGold, 6);
+          this._spawnDominoBlades(v.x, v.y, Math.min(3, v.chainTier + 1), v.isGold, 6, {
+            dominoDepth: v.dominoDepth,
+            isAutoResidual: v.isAutoResidual,
+            fromPlayer: v.fromPlayer,
+            actionId: v.actionId
+          });
         }
 
+        // S5 Residual bait: ONLY primary non-auto-residual vortices may spawn a secondary residual bait!
         if (
           this.hasSlip('S5') &&
           !v.echoSpawned &&
+          !v.isAutoResidual &&
+          v.echoGen === 0 &&
           v.swallowCount >= 14 &&
-          v.echoGen < 2 &&
+          !this._isPlayerIdle() &&
           this._countEchoBaits() < 2
         ) {
           v.echoSpawned = true;
           var echoLv = this.hasResonance('R_S2_S5') ? 2 : 1;
-          this._createBait(v.x, v.y, echoLv, v.echoGen + 1, false, 0.25);
+          this._createBait(v.x, v.y, echoLv, 1, false, 0.35, true, v.actionId);
           this.spawnFloatingText(v.x, v.y - 16, this.hasResonance('R_S2_S5') ? '满汉永动副窝！' : '残香永动窝！', '#9df5ec', 0.98);
         }
 
@@ -2137,17 +2287,21 @@
     v.swallowCount++;
     this.stats.blueCleared++;
     this.stats.maxSwallow = Math.max(this.stats.maxSwallow, v.swallowCount);
-    this.combo++;
-    this.comboTimer = 2.6;
 
-    var basePts = 30;
-    if (e.type === 'fat') basePts = 95;
-    else if (e.type === 'puffer') basePts = 75;
-    else if (e.type === 'boss') basePts = 2200;
+    var passiveIdle = !v.fromPlayer && this._isPlayerIdle();
+    if (!passiveIdle) {
+      this.combo++;
+      this.comboTimer = 2.6;
 
-    var chainMult = 1 + (v.chainTier - 1) * 0.5;
-    this.score += Math.round(basePts * this.multiplier * chainMult);
-    this._addFever(e.type === 'fat' ? 2.4 : 0.95);
+      var basePts = 30;
+      if (e.type === 'fat') basePts = 95;
+      else if (e.type === 'puffer') basePts = 75;
+      else if (e.type === 'boss') basePts = 2200;
+
+      var chainMult = 1 + (v.chainTier - 1) * 0.5;
+      this.score += Math.round(basePts * this.multiplier * chainMult);
+      this._addFever(e.type === 'fat' ? 2.4 : 0.95);
+    }
 
     this.emit('fishSwallow', { chainTier: v.chainTier, type: e.type, count: v.swallowCount });
 
@@ -2157,7 +2311,7 @@
       this.spawnParticle(v.x, v.y, Math.cos(a) * randRange(40, 105), Math.sin(a) * randRange(40, 105), randRange(2, 3.8), col, 0.35, 'dot');
     }
 
-    if (v.swallowCount >= 20 && !v.refundedScoop) {
+    if (v.swallowCount >= 20 && !v.refundedScoop && !passiveIdle) {
       v.refundedScoop = true;
       this.scoops = Math.min(MAX_SCOOPS, this.scoops + 1);
       this.spawnFloatingText(v.x, v.y - 24, '20连吞！返还1勺', '#ffd147', 1.12);
@@ -2209,7 +2363,7 @@
         if (bounceX !== null) {
           sw.bounced = true;
           this.spawnRipple(bounceX, bounceY, 72, 'rgba(170, 240, 242, 0.65)', 2.0);
-          if (sw.chainTier < 3) {
+          if (sw.chainTier < 3 && (sw.dominoDepth || 0) < MAX_DOMINO_DEPTH) {
             this.shockwaves.push({
               x: bounceX,
               y: bounceY,
@@ -2217,6 +2371,10 @@
               maxR: 118,
               speed: 330,
               chainTier: sw.chainTier,
+              dominoDepth: sw.dominoDepth || 0,
+              isAutoResidual: !!sw.isAutoResidual,
+              fromPlayer: !!sw.fromPlayer,
+              actionId: sw.actionId || 0,
               isGold: sw.isGold,
               isLimeWave: sw.isLimeWave,
               bounced: true,
@@ -2240,16 +2398,22 @@
         }
       }
 
-      // Trigger Domino chain on other baits (unconditionally respect pufferImmuneTimer > 0!)
-      if (sw.chainTier < 3) {
+      // Trigger Domino chain on other baits (strict depth + per-action budget + non-idle + non-lime-wave!)
+      if (!sw.isLimeWave && sw.chainTier < 3 && (sw.dominoDepth || 0) < MAX_DOMINO_DEPTH && !this._isPlayerIdle()) {
         for (var b = 0; b < this.baits.length; b++) {
           var bait = this.baits[b];
           if (!bait.alive || bait.pufferImmuneTimer > 0) continue;
           var bd = Math.hypot(bait.x - sw.x, bait.y - sw.y);
           if (bd <= sw.r + 14 && bd >= prevR - 22) {
+            if (!this._consumeAutoVortexBudget(sw.actionId || bait.actionId)) break;
             var dx = (bait.x - sw.x) / (bd || 1);
             var dy = (bait.y - sw.y) / (bd || 1);
-            this._detonateBait(bait, sw.chainTier + 1, dx, dy, false);
+            this._detonateBait(bait, Math.min(3, sw.chainTier + 1), dx, dy, false, {
+              fromPlayer: false,
+              dominoDepth: (sw.dominoDepth || 0) + 1,
+              isAutoResidual: !!(sw.isAutoResidual || bait.isAutoResidual),
+              actionId: sw.actionId || bait.actionId
+            });
           }
         }
       }
@@ -2268,9 +2432,13 @@
             en.vy = ny * 95;
             en.shieldTimer = Math.max(en.shieldTimer, 1.2);
             en.diveTimer = 0;
-          } else if (en.type === 'puffer' && !sw.hitPufferIds[en.id] && en.pinballTimer <= 0) {
+          } else if (en.type === 'puffer' && !sw.hitPufferIds[en.id] && en.pinballTimer <= 0 && !sw.isLimeWave && !this._isPlayerIdle()) {
             sw.hitPufferIds[en.id] = true;
-            this._launchPufferPinball(en, nx, ny, this.hasSlip('S4'));
+            this._launchPufferPinball(en, nx, ny, this.hasSlip('S4'), {
+              fromPlayer: sw.fromPlayer,
+              fromAutoResidual: !!sw.isAutoResidual,
+              actionId: sw.actionId
+            });
           } else if (en.type === 'boss' && !sw.hitBossIds[en.id] && en.armor > 0) {
             sw.hitBossIds[en.id] = true;
             var dmg = (sw.isGold || sw.chainTier >= 2) ? 2 : 1;
@@ -2279,8 +2447,10 @@
             // R_S4_S5 wall-bounce shockwave splashes bots caught in the mini-wave!
             en.alive = false;
             this.stats.blueCleared++;
-            this.score += 45 * this.multiplier;
-            this._addFever(1.1);
+            if (sw.fromPlayer || !this._isPlayerIdle()) {
+              this.score += 45 * this.multiplier;
+              this._addFever(1.1);
+            }
             this.emit('fishSwallow', { chainTier: 2, type: en.type, count: 1 });
             this.spawnParticle(en.x, en.y, nx * 80, ny * 80, 3.2, '#d9f04d', 0.35, 'dot');
           }
@@ -2339,8 +2509,10 @@
               this.stats.blueCleared++;
               this.stats.bladesCleared++;
               var bPts = en.type === 'fat' ? 105 : 45;
-              this.score += Math.round(bPts * this.multiplier * (1 + (wb.chainTier - 1) * 0.35));
-              this._addFever(en.type === 'fat' ? 2.0 : 1.1);
+              if (wb.fromPlayer || !this._isPlayerIdle()) {
+                this.score += Math.round(bPts * this.multiplier * (1 + (wb.chainTier - 1) * 0.35));
+                this._addFever(en.type === 'fat' ? 2.0 : 1.1);
+              }
               this.emit('fishSwallow', { chainTier: wb.chainTier, type: en.type, count: 1 });
               for (var p = 0; p < 3; p++) {
                 var ang = Math.random() * Math.PI * 2;
@@ -2371,13 +2543,20 @@
         this._checkSonicRingsAgainstCircle(wb.x, wb.y, 18, 'blade');
       }
 
-      // 3. Detonate neighboring baits (strictly respecting pufferImmuneTimer > 0!)
-      if (wb.alive && wb.chainTier < 3) {
+      // 3. Detonate neighboring baits (strict depth + per-action budget + non-idle + pufferImmuneTimer!)
+      if (wb.alive && wb.chainTier < 3 && (wb.dominoDepth || 0) < MAX_DOMINO_DEPTH && !this._isPlayerIdle()) {
         for (var b = 0; b < this.baits.length; b++) {
           var bait = this.baits[b];
           if (bait.alive && bait.pufferImmuneTimer <= 0 && distSq(wb.x, wb.y, bait.x, bait.y) <= 30 * 30) {
-            var sp = Math.hypot(wb.vx, wb.vy) || 1;
-            this._detonateBait(bait, wb.chainTier + 1, wb.vx / sp, wb.vy / sp, false);
+            if (this._consumeAutoVortexBudget(wb.actionId || bait.actionId)) {
+              var sp = Math.hypot(wb.vx, wb.vy) || 1;
+              this._detonateBait(bait, Math.min(3, wb.chainTier + 1), wb.vx / sp, wb.vy / sp, false, {
+                fromPlayer: false,
+                dominoDepth: (wb.dominoDepth || 0) + 1,
+                isAutoResidual: !!(wb.isAutoResidual || bait.isAutoResidual),
+                actionId: wb.actionId || bait.actionId
+              });
+            }
             wb.alive = false;
             break;
           }
@@ -2646,8 +2825,8 @@
         this.spawnRipple(e.x, e.y, 48, e.sourMode ? 'rgba(217, 240, 77, 0.85)' : 'rgba(255, 174, 82, 0.75)', 2.4);
         this.emit('pufferBounce', { bounceIdx: e.bounceCount, sour: e.sourMode });
 
-        // R_S4_S5 true doubled wave resonance: EVERY wall bounce unleashes a mini shockwave!
-        if (e.sourMode && this.hasResonance('R_S4_S5')) {
+        // R_S4_S5 wall-bounce mini shockwave (non-recursive splash only, disabled when idle!)
+        if (e.sourMode && this.hasResonance('R_S4_S5') && !this._isPlayerIdle()) {
           this.shockwaves.push({
             x: e.x,
             y: e.y,
@@ -2655,6 +2834,10 @@
             maxR: 115,
             speed: 390,
             chainTier: 2,
+            dominoDepth: MAX_DOMINO_DEPTH,
+            isAutoResidual: true,
+            fromPlayer: !!e.fromPlayer,
+            actionId: e.actionId || 0,
             isGold: false,
             isLimeWave: true,
             bounced: true,
@@ -2662,6 +2845,10 @@
             hitPufferIds: {},
             alive: true
           });
+        }
+
+        if (e.bounceCount >= (e.maxBounces || 3)) {
+          e.pinballTimer = 0;
         }
       }
 
@@ -2689,29 +2876,51 @@
             o.alive = false;
             e.pinballHits++;
             this.stats.blueCleared++;
-            this.score += 55 * this.multiplier;
-            this._addFever(1.5);
+            if (e.fromPlayer || !this._isPlayerIdle()) {
+              this.score += 55 * this.multiplier;
+              this._addFever(1.5);
+            }
             this.emit('fishSwallow', { chainTier: 2, type: o.type, count: e.pinballHits });
             for (var p = 0; p < 4; p++) {
               var a = Math.random() * Math.PI * 2;
               this.spawnParticle(o.x, o.y, Math.cos(a) * 90, Math.sin(a) * 90, 3, isCannon ? '#ff8b4d' : '#3d86ff', 0.35, 'dot');
             }
-            // R_S4_S5 Resonance: every 4 hits drops free echo bait WITH 0.25s puffer-detonation immunity!
-            if (e.sourMode && this.hasResonance('R_S4_S5') && e.pinballHits % 4 === 0 && this._countEchoBaits() < 2) {
+            // R_S4_S5 Resonance: max 1 auto-residual bait per player-triggered sour puffer (never recursive / never idle!)
+            if (
+              e.sourMode &&
+              this.hasResonance('R_S4_S5') &&
+              !e.fromAutoResidual &&
+              !this._isPlayerIdle() &&
+              e.echoDrops < 1 &&
+              e.pinballHits % 4 === 0 &&
+              this._countEchoBaits() < 2
+            ) {
+              e.echoDrops++;
               var echoLv = this.hasResonance('R_S2_S5') ? 2 : 1;
-              this._createBait(e.x, e.y, echoLv, 1, false, 0.25);
+              this._createBait(e.x, e.y, echoLv, 1, false, 0.35, true, e.actionId);
               this.spawnFloatingText(e.x, e.y - 16, '酸辣副窝！', '#d9f04d', 0.96);
             }
           }
         }
       }
 
-      // Detonate baits (strictly respecting pufferImmuneTimer > 0 so R_S4_S5 NEVER self-detonates!)
-      for (var b = 0; b < this.baits.length; b++) {
-        var bt = this.baits[b];
-        if (bt.alive && bt.pufferImmuneTimer <= 0 && distSq(e.x, e.y, bt.x, bt.y) <= 28 * 28) {
-          var sp = Math.hypot(e.vx, e.vy) || 1;
-          this._detonateBait(bt, 2, e.vx / sp, e.vy / sp, false);
+      // Detonate baits (strictly bounded per launch & non-idle so R_S4_S5 NEVER self-chains infinitely!)
+      if (e.detonationsLeft > 0 && !this._isPlayerIdle()) {
+        for (var b = 0; b < this.baits.length; b++) {
+          var bt = this.baits[b];
+          if (bt.alive && bt.pufferImmuneTimer <= 0 && distSq(e.x, e.y, bt.x, bt.y) <= 28 * 28) {
+            if (this._consumeAutoVortexBudget(e.actionId || bt.actionId)) {
+              e.detonationsLeft--;
+              var sp = Math.hypot(e.vx, e.vy) || 1;
+              this._detonateBait(bt, 2, e.vx / sp, e.vy / sp, false, {
+                fromPlayer: false,
+                dominoDepth: 1,
+                isAutoResidual: !!(e.fromAutoResidual || bt.isAutoResidual),
+                actionId: e.actionId || bt.actionId
+              });
+              break;
+            }
+          }
         }
       }
 
@@ -2765,9 +2974,13 @@
       e.vx += ((dx / dist) * 76 - e.vx) * dt * 4.5;
       e.vy += ((dy / dist) * 76 - e.vy) * dt * 4.5;
       if (dist <= 26) {
-        if (this.hasSlip('S4')) {
+        if (this.hasSlip('S4') && !this._isPlayerIdle()) {
           var ang = Math.atan2(dy, dx) + Math.PI * 0.72;
-          this._launchPufferPinball(e, Math.cos(ang), Math.sin(ang), true);
+          this._launchPufferPinball(e, Math.cos(ang), Math.sin(ang), true, {
+            fromPlayer: !bait.isAutoResidual,
+            fromAutoResidual: !!bait.isAutoResidual,
+            actionId: bait.actionId
+          });
         } else {
           e.armTimer = 0.65;
           e.armBaitId = bait.id;

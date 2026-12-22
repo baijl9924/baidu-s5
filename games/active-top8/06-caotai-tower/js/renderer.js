@@ -72,7 +72,10 @@
       groundScreenY: 670,
       playH: 626,
       isDesktop: false,
+      isLandscapePhone: false,
+      isWide: false,
       worldSpanY: 580,
+      craneAnchorWorldY: 360,
     };
 
     // ======================== 1. Seamless Cold-Press Watercolor Paper & Cached Sky ========================
@@ -948,8 +951,8 @@
       const camPx = world.cameraY * view.scale;
 
       // --- Editorial Warm Sun Halo (morning/sunset) / Pale Moon Halo (twilight/stratosphere) ---
-      const sunX = view.isDesktop ? w * 0.72 : w * 0.78;
-      const sunY = (view.isDesktop ? h * 0.24 : h * 0.26) + Math.min(90, altMeters * 0.8);
+      const sunX = view.isWide ? w * 0.72 : w * 0.78;
+      const sunY = (view.isWide ? h * 0.24 : h * 0.26) + Math.min(90, altMeters * 0.8);
       const isNight = altMeters > 58;
       ctx.save();
       ctx.fillStyle = isNight ? 'rgba(244, 246, 255, 0.10)' : 'rgba(255, 245, 214, 0.34)';
@@ -1064,7 +1067,9 @@
         ctx.save();
         ctx.globalAlpha = roofAlpha * 0.72;
         const rtY = view.groundScreenY + camPx * 0.28 - 170 * view.scale;
-        const wtX = view.isDesktop ? view.originX + 245 : w - 58;
+        const wtX = view.isDesktop
+          ? view.originX + 245
+          : (view.isLandscapePhone ? view.originX + Math.round(190 * view.scale) : w - 58);
         ctx.strokeStyle = '#6E4C3E';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
@@ -1102,7 +1107,9 @@
 
         // Twin symmetrical atmospheric distant construction tower cranes at 0m horizon
         const dcBaseY = wallY;
-        const dcRightX = view.isDesktop ? view.originX + 270 : w - 42;
+        const dcRightX = view.isDesktop
+          ? view.originX + 270
+          : (view.isLandscapePhone ? view.originX + Math.round(215 * view.scale) : w - 42);
         const dcRightH = 128 * view.scale;
         ctx.strokeStyle = 'rgba(138, 114, 88, 0.30)';
         ctx.lineWidth = 1.6;
@@ -1121,7 +1128,9 @@
         ctx.stroke();
 
         // Companion left tower crane silhouette (balanced skyline depth)
-        const dcLeftX = view.isDesktop ? view.originX - 274 : 52;
+        const dcLeftX = view.isDesktop
+          ? view.originX - 274
+          : (view.isLandscapePhone ? view.originX - Math.round(215 * view.scale) : 52);
         const dcLeftH = 104 * view.scale;
         ctx.strokeStyle = 'rgba(138, 114, 88, 0.24)';
         ctx.lineWidth = 1.4;
@@ -1163,10 +1172,14 @@
         }
         ctx.stroke();
 
-        // Wooden clothesline pole & swaying linen garments on left flank (shifted +16px on mobile to clear elevation ruler!)
-        const desktopRulerX = Math.max(306, view.originX - 216);
-        const lineX1 = view.isDesktop ? desktopRulerX - 102 : 32;
-        const lineX2 = view.isDesktop ? desktopRulerX - 20 : Math.min(126, w * 0.34);
+        // Wooden clothesline pole & swaying linen garments on left flank (shifted cleanly clear of elevation ruler!)
+        const activeRulerX = getRulerX();
+        const lineX1 = view.isDesktop
+          ? activeRulerX - 102
+          : (view.isLandscapePhone ? activeRulerX - 68 : 32);
+        const lineX2 = view.isDesktop
+          ? activeRulerX - 20
+          : (view.isLandscapePhone ? activeRulerX - 12 : Math.min(126, w * 0.34));
         const poleTop = wallY - 46 * view.scale;
         ctx.strokeStyle = '#6E553D';
         ctx.lineWidth = 2;
@@ -1200,7 +1213,9 @@
         }
 
         // Napping striped orange tabby cat on right courtyard wall (tail synchronized to 112 BPM!)
-        const catX = view.isDesktop ? view.originX + 188 : w - 50;
+        const catX = view.isDesktop
+          ? view.originX + 188
+          : (view.isLandscapePhone ? view.originX + Math.round(165 * view.scale) : w - 50);
         const catY = wallY;
         const catS = view.scale;
         const breathe = Math.sin(t * 2.4) * 0.8 * catS;
@@ -1300,8 +1315,14 @@
     }
 
     // ======================== 5. Hand-Penciled Left Elevation Ruler (Hidden in Title State!) ========================
+    function getRulerX() {
+      if (view.isDesktop) return Math.max(306, view.originX - 216);
+      if (view.isLandscapePhone) return Math.max(214, Math.round(view.originX - 172 * view.scale - 38));
+      return 10;
+    }
+
     function drawElevationRuler(world) {
-      const rulerX = view.isDesktop ? Math.max(306, view.originX - 216) : 10;
+      const rulerX = getRulerX();
       const topY = view.playTop + 8;
       const botY = view.groundScreenY - 6;
       const altMeters = Math.max(0, world.cameraY * 0.11);
@@ -1309,11 +1330,18 @@
       const inkCol = isDarkSky ? 'rgba(244, 236, 220, 0.56)' : 'rgba(62, 50, 38, 0.48)';
       const boldCol = isDarkSky ? 'rgba(252, 245, 228, 0.85)' : 'rgba(46, 36, 28, 0.72)';
 
+      const showWindBadge = !view.isWide;
+      const windCenterY = topY + 12;
+      const windBadgeBot = windCenterY + 9;
+      // Keep ticks and labels strictly below wind badge bottom + >=8px padding so e.g. 60m NEVER overlaps wind badge!
+      const tickTopY = showWindBadge ? (windBadgeBot + 6) : topY;
+      const labelSafeTopY = showWindBadge ? (windBadgeBot + 14) : (topY + 4);
+
       ctx.save();
       ctx.strokeStyle = inkCol;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(rulerX, topY);
+      ctx.moveTo(rulerX, tickTopY);
       ctx.lineTo(rulerX, botY);
       ctx.stroke();
 
@@ -1329,14 +1357,14 @@
       for (let m = minM; m <= maxM; m += 5) {
         const wy = 26 + m / 0.11;
         const sy = view.groundScreenY - (wy - world.cameraY) * view.scale;
-        if (sy < topY || sy > botY) continue;
+        if (sy < tickTopY || sy > botY) continue;
         const isMajor = m % 15 === 0;
         ctx.strokeStyle = isMajor ? boldCol : inkCol;
         ctx.beginPath();
         ctx.moveTo(rulerX, sy);
         ctx.lineTo(rulerX + (isMajor ? 11 : 6), sy);
         ctx.stroke();
-        if (isMajor) {
+        if (isMajor && sy >= labelSafeTopY) {
           ctx.fillStyle = boldCol;
           ctx.fillText(m + 'm', rulerX + 14, sy);
         }
@@ -1344,7 +1372,7 @@
 
       // Live draftsman height marker triangle
       const curTopY = world.getStackTopY();
-      const curSy = clamp(view.groundScreenY - (curTopY - world.cameraY) * view.scale, topY + 6, botY - 6);
+      const curSy = clamp(view.groundScreenY - (curTopY - world.cameraY) * view.scale, tickTopY + 4, botY - 6);
       ctx.fillStyle = '#C43628';
       ctx.beginPath();
       ctx.moveTo(rulerX + 1, curSy);
@@ -1353,20 +1381,19 @@
       ctx.closePath();
       ctx.fill();
 
-      // Compact hand-inked wind pennant on mobile
-      if (!view.isDesktop) {
-        const wy = topY + 14;
+      // Compact hand-inked wind pennant on mobile portrait
+      if (showWindBadge) {
         const dir = world.windPreview > 12 ? '→' : (world.windPreview < -12 ? '←' : '·');
         const label = world.windLevel === 0 ? '微风' : (dir + ' ' + world.windLevel + '级风');
         ctx.fillStyle = isDarkSky ? 'rgba(28, 42, 68, 0.72)' : 'rgba(251, 246, 236, 0.86)';
         ctx.strokeStyle = boldCol;
         ctx.lineWidth = 1;
-        ctx.fillRect(rulerX + 4, wy - 9, 54, 18);
-        ctx.strokeRect(rulerX + 4, wy - 9, 54, 18);
+        ctx.fillRect(rulerX + 4, windCenterY - 9, 54, 18);
+        ctx.strokeRect(rulerX + 4, windCenterY - 9, 54, 18);
         ctx.fillStyle = boldCol;
         ctx.font = '700 10px "PingFang SC", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(label, rulerX + 31, wy + 0.5);
+        ctx.fillText(label, rulerX + 31, windCenterY + 0.5);
       }
 
       ctx.restore();
@@ -2133,29 +2160,31 @@
         ctx.restore();
       }
 
-      // --- K. Floating Tactile Callout Chips ---
-      for (let i = 0; i < world.floatTextPool.length; i++) {
-        const ft = world.floatTextPool[i];
-        if (!ft.active) continue;
-        const tFrac = ft.life / ft.maxLife;
-        const alpha = tFrac < 0.72 ? 1 : (1 - (tFrac - 0.72) / 0.28);
-        const fy = -(ft.y - camY);
-        ctx.save();
-        ctx.globalAlpha = clamp(alpha, 0, 1);
-        ctx.font = '800 ' + Math.round(13 * ft.scale) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
-        const tw = ctx.measureText(ft.text).width;
-        const pw = tw + 14;
-        const ph = 22 * ft.scale;
-        ctx.fillStyle = ft.bg;
-        ctx.strokeStyle = '#241B16';
-        ctx.lineWidth = 1.5;
-        ctx.fillRect(ft.x - pw * 0.5, fy - ph * 0.5, pw, ph);
-        ctx.strokeRect(ft.x - pw * 0.5, fy - ph * 0.5, pw, ph);
-        ctx.fillStyle = ft.color;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(ft.text, ft.x, fy + 0.5);
-        ctx.restore();
+      // --- K. Floating Tactile Callout Chips (Suppressed during Game Over so banners never peek behind receipt modal) ---
+      if (state.phase !== 'gameover') {
+        for (let i = 0; i < world.floatTextPool.length; i++) {
+          const ft = world.floatTextPool[i];
+          if (!ft.active) continue;
+          const tFrac = ft.life / ft.maxLife;
+          const alpha = tFrac < 0.72 ? 1 : (1 - (tFrac - 0.72) / 0.28);
+          const fy = -(ft.y - camY);
+          ctx.save();
+          ctx.globalAlpha = clamp(alpha, 0, 1);
+          ctx.font = '800 ' + Math.round(13 * ft.scale) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+          const tw = ctx.measureText(ft.text).width;
+          const pw = tw + 14;
+          const ph = 22 * ft.scale;
+          ctx.fillStyle = ft.bg;
+          ctx.strokeStyle = '#241B16';
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(ft.x - pw * 0.5, fy - ph * 0.5, pw, ph);
+          ctx.strokeRect(ft.x - pw * 0.5, fy - ph * 0.5, pw, ph);
+          ctx.fillStyle = ft.color;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ft.text, ft.x, fy + 0.5);
+          ctx.restore();
+        }
       }
 
       // --- L. Razor-Sharp Zero-Overlap Panic Rescue Sign (Screen Space) ---
@@ -2431,15 +2460,30 @@
       }
 
       const isDesktop = cssW >= 900;
-      const playTop = isDesktop ? (cssH <= 560 ? 14 : 18) : 58;
-      const dockReserve = isDesktop ? 98 : (cssH <= 700 ? 168 : 182);
-      const playBottom = Math.max(playTop + 200, cssH - dockReserve);
-      const playH = playBottom - playTop;
-      const playW = isDesktop ? Math.min(460, cssW - 580) : cssW;
+      const isLandscapePhone = !isDesktop && cssW > cssH;
+      const isWide = isDesktop || isLandscapePhone;
 
-      const scale = clamp(Math.min(playW / 356, playH / 492), 0.74, 1.16);
+      const playTop = isDesktop
+        ? (cssH <= 560 ? 14 : 18)
+        : (isLandscapePhone ? 10 : 58);
+      const dockReserve = isDesktop
+        ? 98
+        : (isLandscapePhone ? 92 : (cssH <= 700 ? 168 : 182));
+      const minPlayH = isLandscapePhone ? 160 : 200;
+      const playBottom = Math.max(playTop + minPlayH, cssH - dockReserve);
+      const playH = playBottom - playTop;
+      const playW = isDesktop
+        ? Math.min(460, cssW - 580)
+        : (isLandscapePhone ? Math.min(460, Math.max(220, cssW - 420)) : cssW);
+
+      const minScale = isLandscapePhone ? 0.50 : 0.74;
+      const scale = clamp(Math.min(playW / 356, playH / 492), minScale, 1.16);
       // Elevate ground plinth cleanly above mobile dual buttons so pedestal is 100% unobstructed!
-      const groundScreenY = playBottom - (isDesktop ? 10 * scale : 14 * scale);
+      const groundScreenY = playBottom - (isWide ? 10 * scale : 14 * scale);
+
+      // Anchor crane rail comfortably inside the 26%-32% upper-middle play band (target 28% from top)
+      const desiredRailScreenY = clamp(cssH * 0.28, playTop + 44 * scale, groundScreenY - 220 * scale);
+      const craneAnchorWorldY = Math.max(220, (groundScreenY - desiredRailScreenY) / scale);
 
       view.left = rect.left;
       view.top = rect.top;
@@ -2453,10 +2497,14 @@
       view.groundScreenY = groundScreenY;
       view.playH = playH;
       view.isDesktop = isDesktop;
+      view.isLandscapePhone = isLandscapePhone;
+      view.isWide = isWide;
       view.worldSpanY = (groundScreenY - playTop) / scale;
+      view.craneAnchorWorldY = craneAnchorWorldY;
 
       if (world) {
         world.worldSpanY = view.worldSpanY;
+        world.craneAnchorWorldY = view.craneAnchorWorldY;
       }
     }
 

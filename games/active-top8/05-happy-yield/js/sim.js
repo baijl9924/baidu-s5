@@ -540,6 +540,7 @@
         r: retR,
         c: retC,
         alive: true,
+        isRespawned: true,
         // Strictly restore originDir when bouncing back to origin cell
         dir: returnedToOrigin ? p.originDir : p.dir,
         slash: '/',
@@ -564,8 +565,10 @@
       };
       state.entities.push(restored);
       state.grid[retR][retC] = restored;
-      state.totalCleared = Math.max(0, state.totalCleared - 1);
-      state.stepCleared = Math.max(0, state.stepCleared - 1);
+      if (p.rewardGranted) {
+        state.totalCleared = Math.max(0, state.totalCleared - 1);
+        state.stepCleared = Math.max(0, state.stepCleared - 1);
+      }
       if (calloutText) {
         spawnCallout(calloutText, retC, retR - 0.5, 'warn', 1.15);
       }
@@ -648,6 +651,7 @@
           r: p.r,
           c: p.c,
           alive: true,
+          isRespawned: false,
           dir: p.dir !== undefined ? p.dir : 0,
           slash: p.slash || '/',
           prevSlash: p.slash || '/',
@@ -968,13 +972,9 @@
     // =========================================================================
     // LAUNCH, DOMINO, IRON SHATTER & CROSSFIRE DETONATION
     // =========================================================================
-    function launchEntity(ent, opts) {
-      if (!ent || !ent.alive) return null;
-      opts = opts || {};
-      ent.alive = false;
-      if (state.grid[ent.r][ent.c] === ent) {
-        state.grid[ent.r][ent.c] = null;
-      }
+    function grantProjectileLaunchCredit(p, gx, gy) {
+      if (!p || p.rewardGranted) return;
+      p.rewardGranted = true;
 
       state.stepCleared++;
       state.totalCleared++;
@@ -982,14 +982,15 @@
         state.maxSingleChain = state.stepCleared;
       }
 
-      var chainDepth = opts.chainDepth || 0;
       audio.playChainPop(state.stepCleared - 1);
       addScore(35 + state.stepCleared * 12);
       addSereneMeter(6);
 
+      var cx = gx != null ? gx : p.c;
+      var cy = gy != null ? gy : p.r;
       if (state.stepCleared === 4 || state.stepCleared === 6 || state.stepCleared === 9 || state.stepCleared === 12) {
         var stamp = getInkStampForChain(state.stepCleared);
-        spawnCallout(stamp, ent.c, ent.r - 0.35, state.stepCleared >= 9 ? 'hero' : 'ink', 1.15);
+        spawnCallout(stamp, cx, cy - 0.35, state.stepCleared >= 9 ? 'hero' : 'ink', 1.15);
       }
 
       // Instant 3-second Wave-1 climax stamp the moment the final 3rd arrow triggers!
@@ -1009,7 +1010,17 @@
           burstTeaLeaves((state.size - 1) * 0.5, (state.size - 1) * 0.5, 16);
         }
       }
+    }
 
+    function launchEntity(ent, opts) {
+      if (!ent || !ent.alive) return null;
+      opts = opts || {};
+      ent.alive = false;
+      if (state.grid[ent.r][ent.c] === ent) {
+        state.grid[ent.r][ent.c] = null;
+      }
+
+      var chainDepth = opts.chainDepth || 0;
       var proj = {
         id: nextEntityId++,
         entityType: ent.type,
@@ -1026,6 +1037,13 @@
         momentum: opts.momentum || 0,
         chainDepth: chainDepth,
         chainIgnited: !!opts.chainIgnited,
+        isRespawned: !!ent.isRespawned,
+        autoFired: !!opts.autoFired,
+        playerDodged: !!opts.playerDodged,
+        playerGrazed: !!opts.playerGrazed,
+        fromDomino: !!opts.fromDomino,
+        fromTap: !!opts.fromTap,
+        rewardGranted: false,
         bounces: 0,
         crossfireGroup: opts.crossfireGroup || 0,
         crossfireTargetR: opts.crossfireTargetR != null ? opts.crossfireTargetR : -1,
@@ -1039,6 +1057,13 @@
         trailY: [ent.r, 0, 0, 0, 0, 0],
         trailCount: 1
       };
+
+      // Defer launch score & serene gauge whenever the arrow auto-fired, was respawned
+      // by anti-deadlock, or iron shields remain (prevents harmless bounce/exit farming!)
+      var deferReward = !!(proj.autoFired || proj.isRespawned || hasLivingIron());
+      if (!deferReward) {
+        grantProjectileLaunchCredit(proj, ent.c, ent.r);
+      }
 
       state.flying.push(proj);
       spawnParticle('spark', ent.c, ent.r, -DC[ent.dir] * 1.4, -DR[ent.dir] * 1.4, 0.14, 0.24, proj.isBlazing ? '#f5b731' : '#e06b4f');
@@ -1087,6 +1112,10 @@
         momentum: o.momentum || 0,
         chainDepth: o.chainDepth || 0,
         chainIgnited: true,
+        fromDomino: !o.autoFired,
+        autoFired: !!o.autoFired,
+        playerDodged: !!o.playerDodged,
+        playerGrazed: !!o.playerGrazed,
         isBlazing: !!o.isBlazing,
         pierceLeft: o.isBlazing ? Math.max(1, o.pierceLeft || 1) : 0,
         speed: o.speed || (o.isBlazing ? 15.6 : 12.6)
@@ -1138,6 +1167,7 @@
             momentum: ironEnt.crackMomentum || 2,
             chainDepth: ironEnt.crackDepth || 1,
             chainIgnited: true,
+            fromDomino: true,
             isBlazing: false
           });
           if (nb.type === 'PAIR' && nb.partnerId) {
@@ -1147,7 +1177,8 @@
               queueDomino(partner, DOMINO_STAGGER * 1.4, {
                 momentum: ironEnt.crackMomentum || 2,
                 chainDepth: ironEnt.crackDepth || 1,
-                chainIgnited: true
+                chainIgnited: true,
+                fromDomino: true
               });
             }
           }
@@ -1166,6 +1197,7 @@
       var sumDR = 0;
       for (var i = 0; i < involvedProjs.length; i++) {
         var ip = involvedProjs[i];
+        grantProjectileLaunchCredit(ip, cc, cr);
         sumDC += DC[ip.dir];
         sumDR += DR[ip.dir];
         if (!ip.done) {
@@ -1217,6 +1249,7 @@
             momentum: 2,
             chainDepth: 2,
             chainIgnited: true,
+            fromDomino: true,
             isBlazing: true,
             pierceLeft: 1,
             speed: 14.8
@@ -1229,6 +1262,7 @@
                 momentum: 2,
                 chainDepth: 2,
                 chainIgnited: true,
+                fromDomino: true,
                 isBlazing: true,
                 pierceLeft: 1,
                 speed: 14.8
@@ -1377,6 +1411,8 @@
         var fp = state.flying[fi];
         if (!fp.done && fp.coyoteTimer > 0 && fp.coyoteR === oldR && fp.coyoteC === oldC) {
           fp.coyoteTimer = 0;
+          fp.playerDodged = true;
+          fp.playerGrazed = true;
           fp.isBlazing = true;
           fp.pierceLeft = Math.max(fp.pierceLeft, 2);
           fp.speed = Math.max(fp.speed, 16.0);
@@ -1454,6 +1490,8 @@
             isBlazing: anyGolden,
             pierceLeft: anyGolden ? 2 : 0,
             chainIgnited: true,
+            playerDodged: true,
+            playerGrazed: anyGolden,
             crossfireGroup: cfGroup,
             crossfireTargetR: oldR,
             crossfireTargetC: oldC
@@ -1471,7 +1509,9 @@
           speed: inGolden ? 15.8 : 12.6,
           isBlazing: inGolden,
           pierceLeft: inGolden ? 2 : 0,
-          chainIgnited: true
+          chainIgnited: true,
+          playerDodged: true,
+          playerGrazed: inGolden
         };
         launchEntity(single, singleOpts);
         triggerPairPartnerSplit(single, singleOpts, null);
@@ -1626,7 +1666,7 @@
             spawnCallout('等金光亮起再滑步', c, r - 0.5, 'gold', 1.15);
           } else {
             spawnParticle('ring', state.happy.c, state.happy.r, 0, 0, 1.2, 0.35, '#1e6e54', '#faf6ec');
-            spawnCallout('点主角喝茶引流双爆', c, r - 0.5, 'tea', 1.15);
+            spawnCallout('点主角喝茶后滑步让开', c, r - 0.5, 'tea', 1.15);
           }
           return true;
         }
@@ -1634,7 +1674,7 @@
         if (state.flying.length === 0 && state.dominoQueue.length === 0) {
           state.stepCleared = 0;
         }
-        launchEntity(ent, { chainIgnited: false, momentum: 0 });
+        launchEntity(ent, { chainIgnited: false, momentum: 0, fromTap: true });
         return true;
       }
 
@@ -1811,6 +1851,8 @@
               var ep = state.flying[ei];
               if (!ep.done && ep.coyoteTimer > 0 && ep.coyoteR === vacatedR && ep.coyoteC === vacatedC) {
                 ep.coyoteTimer = 0;
+                ep.playerDodged = true;
+                ep.playerGrazed = true;
                 ep.isBlazing = true;
                 ep.pierceLeft = Math.max(ep.pierceLeft, 2);
                 ep.speed = Math.max(ep.speed, 16.0);
@@ -1845,6 +1887,9 @@
               state.hearts = Math.max(0, state.hearts - 1);
               state.streakTier = 0;
               state.stepCleared = 0;
+              if (state.wave === 4 && hasLivingIron()) {
+                state.hintWave4Taunted = false;
+              }
               state.happy.hitAnimTimer = 0.55;
               state.happy.invulnTimer = 1.25;
               state.shakeTimer = 0.22;
@@ -1933,6 +1978,9 @@
             if (hasLivingIron() && !hasRemainingIronBreakPath(-1)) {
               restoreArrowToOrigin(p, isSingleGrazeIronContext() ? '退回重蓄·等金光再让' : '退回重蓄·喝茶双爆', 1.55);
             } else {
+              if (!p.rewardGranted && (p.playerDodged || p.playerGrazed || p.fromTap || p.fromDomino)) {
+                grantProjectileLaunchCredit(p, p.c, p.r);
+              }
               spawnSpinoff(
                 p.c + DC[p.dir] * 0.45,
                 p.r + DR[p.dir] * 0.45,
@@ -2026,6 +2074,10 @@
             p.c = nc;
             p.bounces++;
             if (p.bounces > 6) {
+              if (!p.rewardGranted && (p.playerDodged || p.playerGrazed || p.fromTap || p.fromDomino) &&
+                  !(hasLivingIron() && !hasRemainingIronBreakPath(-1))) {
+                grantProjectileLaunchCredit(p, nc, nr);
+              }
               burstTeaLeaves(nc, nr, 5);
               spawnSpinoff(nc, nr, (Math.random() - 0.5) * 4, -4.5, p.entityType, p.dir, p.isBlazing);
               p.done = true;
@@ -2043,6 +2095,7 @@
           // Iron block impact
           if (cell.type === 'IRON') {
             if (p.isBlazing || p.momentum >= 2) {
+              grantProjectileLaunchCredit(p, nc, nr);
               triggerIronCrack(cell, p.momentum, p.chainDepth, p.dir);
               if (p.isBlazing && p.pierceLeft > 0) {
                 p.pierceLeft--;
@@ -2055,7 +2108,7 @@
                 break;
               }
             } else {
-              // Low momentum bounces cleanly back to origin cell restoring originDir
+              // Low momentum bounces cleanly back to origin cell restoring originDir (0 score / 0 serene)
               p.done = true;
               cell.wiggleTimer = 0.28;
               audio.playBlockedBump();
@@ -2067,12 +2120,14 @@
 
           // Stationary ARROW or PAIR -> Unified Domino Handoff!
           if (cell.type === 'ARROW' || cell.type === 'PAIR') {
+            grantProjectileLaunchCredit(p, nc, nr);
             var nextMom = p.momentum + 1;
             var nextDepth = p.chainDepth + 1;
             queueDomino(cell, DOMINO_STAGGER, {
               momentum: nextMom,
               chainDepth: nextDepth,
               chainIgnited: true,
+              fromDomino: true,
               isBlazing: p.isBlazing && p.pierceLeft > 0,
               pierceLeft: p.isBlazing ? Math.max(0, p.pierceLeft - 1) : 0,
               speed: Math.min(16.2, 12.8 + nextMom * 0.6)
@@ -2087,6 +2142,7 @@
                   momentum: nextMom,
                   chainDepth: nextDepth,
                   chainIgnited: true,
+                  fromDomino: true,
                   isBlazing: p.isBlazing,
                   pierceLeft: p.isBlazing ? 1 : 0,
                   speed: Math.min(16.2, 12.8 + nextMom * 0.6)
@@ -2390,6 +2446,7 @@
             var aOpts = {
               speed: Math.max(4.5, aimedOnH[a2].dist / mT),
               chainIgnited: true,
+              autoFired: true,
               crossfireGroup: cfG,
               crossfireTargetR: state.happy.r,
               crossfireTargetC: state.happy.c
@@ -2399,14 +2456,14 @@
           }
         } else {
           for (var a3 = 0; a3 < aimedOnH.length; a3++) {
-            launchEntity(aimedOnH[a3].ent, { chainIgnited: true });
-            triggerPairPartnerSplit(aimedOnH[a3].ent, { chainIgnited: true }, readyIds);
+            launchEntity(aimedOnH[a3].ent, { chainIgnited: true, autoFired: true });
+            triggerPairPartnerSplit(aimedOnH[a3].ent, { chainIgnited: true, autoFired: true }, readyIds);
           }
         }
 
         for (var na = 0; na < nonAimed.length; na++) {
-          launchEntity(nonAimed[na], { chainIgnited: true });
-          triggerPairPartnerSplit(nonAimed[na], { chainIgnited: true }, readyIds);
+          launchEntity(nonAimed[na], { chainIgnited: true, autoFired: true });
+          triggerPairPartnerSplit(nonAimed[na], { chainIgnited: true, autoFired: true }, readyIds);
         }
       }
 

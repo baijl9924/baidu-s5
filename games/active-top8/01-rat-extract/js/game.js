@@ -119,6 +119,7 @@
   var elHideoutTitle = document.getElementById('hideout-title');
   var elHideoutWallet = document.getElementById('hideout-wallet');
   var elHideoutBody = document.getElementById('hideout-body');
+  var elHideoutScrollCue = document.getElementById('hideout-scroll-cue');
   var tabUpgrades = document.getElementById('tab-upgrades');
   var tabCodex = document.getElementById('tab-codex');
 
@@ -531,7 +532,7 @@
       sctx.font = '900 18px "PingFang SC", "Microsoft YaHei", sans-serif';
       sctx.textAlign = 'center';
       sctx.textBaseline = 'middle';
-      sctx.fillText(z.title, z.x + z.w * 0.5, z.y + z.h * 0.5);
+      sctx.fillText(z.title, z.x + z.w * 0.5, z.titleY || (z.y + z.h * 0.5));
       sctx.restore();
     }
 
@@ -826,11 +827,11 @@
   function clampCameraToMap(tx, ty) {
     var halfW = (view.cssW * 0.5) / view.camScale;
     var halfH = (view.cssH * 0.5) / view.camScale;
-    var margin = 38;
-    var minX = halfW - margin;
-    var maxX = MAP.width - halfW + margin;
-    var minY = halfH - margin;
-    var maxY = MAP.height - halfH + margin;
+    var wallInset = 36;
+    var minX = halfW + wallInset;
+    var maxX = MAP.width - halfW - wallInset;
+    var minY = halfH + wallInset;
+    var maxY = MAP.height - halfH - wallInset;
     return {
       x: minX >= maxX ? MAP.width * 0.5 : Math.max(minX, Math.min(maxX, tx)),
       y: minY >= maxY ? MAP.height * 0.5 : Math.max(minY, Math.min(maxY, ty))
@@ -1329,7 +1330,7 @@
       if (sd && sd.rarity === 'red') hadRed = true;
     }
 
-    var verdict = Data.getRunVerdict(success, grandTotal, hadRed, state.player.dodgeCount, !!(exitUsed && exitUsed.highRisk));
+    var verdict = Data.getRunVerdict(success, grandTotal, hadRed, state.player.dodgeCount, !!(exitUsed && exitUsed.highRisk), safeEarned, ev.bagValue);
     if (success) Audio.playExtractSuccess(!!(exitUsed && exitUsed.highRisk));
     else Audio.playBusted();
 
@@ -1350,7 +1351,7 @@
       lines.push('<div class="receipt-line"><span>曼妙闪避补贴（' + state.player.dodgeCount + '次）</span><strong>+¥' + dodgeCash + '</strong></div>');
     }
     if (insurance > 0) {
-      lines.push('<div class="receipt-line"><span>鼠鼠摸金安慰险（20%）</span><strong>+¥' + insurance + '</strong></div>');
+      lines.push('<div class="receipt-line"><span>' + (ev.bagValue > 0 ? '鼠鼠摸金安慰险（20%）' : '鼠鼠摸金保底险') + '</span><strong>+¥' + insurance + '</strong></div>');
     }
     lines.push('<div class="receipt-line is-total"><span>本局净入账</span><strong>+¥' + grandTotal + '</strong></div>');
     lines.push('<div class="receipt-line"><span>当前总资产</span><strong>¥' + profile.cash + '</strong></div>');
@@ -2404,8 +2405,12 @@
     var cx = state.camX;
     var cy = state.camY;
     if (state.mode === 'title') {
-      cx = MAP.width * 0.54 + Math.sin(state.demoTime * 0.42) * 145;
-      cy = MAP.height * 0.46 + Math.cos(state.demoTime * 0.34) * 165;
+      var demoCam = clampCameraToMap(
+        MAP.width * 0.54 + Math.sin(state.demoTime * 0.42) * 145,
+        MAP.height * 0.46 + Math.cos(state.demoTime * 0.34) * 165
+      );
+      cx = demoCam.x;
+      cy = demoCam.y;
     }
 
     var shX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
@@ -2787,6 +2792,20 @@
     }
   }
 
+  function updateHideoutScrollCue() {
+    if (!elHideoutScrollCue || !elHideoutBody) return;
+    if (overlayHideout.classList.contains('is-hidden')) {
+      elHideoutScrollCue.classList.add('is-hidden');
+      return;
+    }
+    var remaining = elHideoutBody.scrollHeight - elHideoutBody.clientHeight - elHideoutBody.scrollTop;
+    if (remaining > 6) {
+      elHideoutScrollCue.classList.remove('is-hidden');
+    } else {
+      elHideoutScrollCue.classList.add('is-hidden');
+    }
+  }
+
   function renderHideoutBody() {
     elHideoutWallet.textContent = '资产 ¥' + profile.cash;
     elHideoutBody.innerHTML = '';
@@ -2865,6 +2884,7 @@
       elHideoutBody.appendChild(stat);
       elHideoutBody.appendChild(grid);
     }
+    updateHideoutScrollCue();
   }
 
   function openHideout(tab) {
@@ -2875,6 +2895,7 @@
     overlayTitle.setAttribute('aria-hidden', 'true');
     overlayHideout.classList.remove('is-hidden');
     overlayHideout.setAttribute('aria-hidden', 'false');
+    elHideoutBody.scrollTop = 0;
     renderHideoutBody();
   }
 
@@ -2981,6 +3002,7 @@
     }
     renderWorld();
     if (bagUI.isOpen()) bagUI.renderAll();
+    updateHideoutScrollCue();
   }
 
   function stopLoop() {
@@ -3164,13 +3186,16 @@
   tabUpgrades.addEventListener('click', function () {
     Audio.playUiClick();
     state.hideoutTab = 'upgrades';
+    elHideoutBody.scrollTop = 0;
     renderHideoutBody();
   });
   tabCodex.addEventListener('click', function () {
     Audio.playUiClick();
     state.hideoutTab = 'codex';
+    elHideoutBody.scrollTop = 0;
     renderHideoutBody();
   });
+  elHideoutBody.addEventListener('scroll', updateHideoutScrollCue, { passive: true });
 
   window.addEventListener('keydown', function (e) {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) {

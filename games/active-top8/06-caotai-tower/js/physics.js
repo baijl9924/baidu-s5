@@ -173,6 +173,7 @@
       cameraY: 0,
       cameraTargetY: 0,
       worldSpanY: 520,
+      craneAnchorWorldY: 360,
       elapsedTime: 0,
       frozenDisplayHeight: null,
 
@@ -457,10 +458,14 @@
       return predOut;
     }
 
+    function clearFloatTexts() {
+      for (let i = 0; i < floatTextPool.length; i++) floatTextPool[i].active = false;
+    }
+
     function clearPools() {
       for (let i = 0; i < debrisPool.length; i++) debrisPool[i].active = false;
       for (let i = 0; i < particlePool.length; i++) particlePool[i].active = false;
-      for (let i = 0; i < floatTextPool.length; i++) floatTextPool[i].active = false;
+      clearFloatTexts();
       for (let i = 0; i < tapeStrapPool.length; i++) tapeStrapPool[i].active = false;
       for (let i = 0; i < peeledWallpaperPool.length; i++) peeledWallpaperPool[i].active = false;
     }
@@ -551,9 +556,11 @@
       world.craneBlockY += (targetBlockY - world.craneBlockY) * lerpFactor;
       world.craneCableLen = Math.max(36, world.craneRailY - world.craneBlockY - 18);
 
-      const desiredCam = Math.max(0, world.craneRailY + 46 - world.worldSpanY);
+      // Track tower top height smoothly so crane stays in the 26%-32% upper-middle play band above ~18m
+      const anchorY = world.craneAnchorWorldY > 0 ? world.craneAnchorWorldY : Math.max(220, world.worldSpanY - 150);
+      const desiredCam = Math.max(0, targetRailY - anchorY);
       world.cameraTargetY = desiredCam;
-      world.cameraY += (world.cameraTargetY - world.cameraY) * (1 - Math.exp(-6.5 * dt));
+      world.cameraY += (world.cameraTargetY - world.cameraY) * (1 - Math.exp(-7.5 * dt));
     }
 
     function updateWind(dt) {
@@ -1482,6 +1489,8 @@
         updatePools(dt);
         if (!this.ending.finished && this.ending.timer >= this.ending.delay) {
           this.ending.finished = true;
+          // Clear any active floating callout banners (e.g. "茶凉撤资!") before showing settlement modal
+          clearFloatTexts();
           // Save locked monotonic peakHeightMeters (NEVER zeroed post-collapse height!)
           state.saveBestIfNeeded(state.peakHeightMeters);
           if (cb.onGameOver) cb.onGameOver();
@@ -1587,6 +1596,7 @@
     world.getSupportSurface = getSupportSurface;
     world.getPredictedLanding = getPredictedLanding;
     world.computeBareTransforms = computeBareTransforms;
+    world.clearFloatTexts = clearFloatTexts;
     world.PEDESTAL_TOP_Y = PEDESTAL_TOP_Y;
 
     return world;

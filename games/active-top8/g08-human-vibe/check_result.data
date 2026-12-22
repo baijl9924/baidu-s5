@@ -1,23 +1,18 @@
 {
  "schema": 3,
- "checked_at": "2026-12-21T15:17:06+0800",
+ "checked_at": "2026-12-23T00:08:43+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
  },
- "result": "soft",
+ "result": "pass",
  "hard": 0,
- "soft": 1,
- "issues": [
-  {
-   "level": "soft",
-   "title": "10 个素材不是推荐格式"
-  }
- ],
+ "soft": 0,
+ "issues": [],
  "package": {
   "files": 20,
-  "bytes": 915286,
-  "digest": "1bd92f230c2fd3fe83f528194a93ce6c"
+  "bytes": 1559966,
+  "digest": "4c6acbe0133af07a31a884495a2739b4"
  },
  "orientation": {
   "value": "portrait",
@@ -31,7 +26,7 @@
    {
     "signal": "media-landscape",
     "file": "css/style.css",
-    "snippet": "@media (max-height: 520px) and (orientation: landscape"
+    "snippet": "@media (max-height: 460px) and (orientation: landscape"
    }
   ]
  },
@@ -96,7 +91,7 @@
  },
  "meta": {
   "title": "活人感大作战：今天也要装正常",
-  "intro": "八幕反套路高速微操，测测你的赛博活人感",
+  "intro": "60秒连闯八幕校园反套路快反应，测活人感",
   "source_mode": "scratch",
   "confirmed_by_author": true
  },
@@ -142,8 +137,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 614068,
-   "md5": "852339d074780dac4155a3949357b0e7",
+   "bytes": 811889,
+   "md5": "80d1aee6059c53aeeed5cb8d803d90f6",
    "source": "screenshot",
    "status": "ok"
   },
@@ -153,8 +148,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 205336,
-   "md5": "219e13ab5fc14894400cb0adc0f66601",
+   "bytes": 1163989,
+   "md5": "71395ce94512426508ddec29362b360f",
    "source": "screenshot",
    "status": "ok"
   }

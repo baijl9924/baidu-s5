@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-21T23:39:41+0800",
+ "checked_at": "2026-12-23T00:23:21+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 6,
-  "bytes": 312485,
+  "bytes": 326161,
   "digest": "acd83c15f12f0e76e5bfe39b2b6e6d37"
  },
  "orientation": {
@@ -22,11 +22,6 @@
     "signal": "canvas-size",
     "file": "index.html",
     "snippet": "<canvas id=\"polaroid-canvas\" width=\"280\" height=\"210"
-   },
-   {
-    "signal": "media-landscape",
-    "file": "css/style.css",
-    "snippet": "@media (orientation: landscape"
    }
   ]
  },
@@ -121,8 +116,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 608643,
-   "md5": "9c3c08d182d8e9a77119e52d648e7917",
+   "bytes": 597829,
+   "md5": "f69616a93b72c08f42a87e0089b8c651",
    "source": "screenshot",
    "status": "ok"
   },
@@ -132,8 +127,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 34582,
-   "md5": "6210f32c6534653821ae9cab6d6361be",
+   "bytes": 629453,
+   "md5": "17f3a590cc0afb99fb73e67f811585f2",
    "source": "screenshot",
    "status": "ok"
   }

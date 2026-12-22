@@ -302,10 +302,17 @@ html, body {
   max-height: 100%;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding: 16px;
   background: var(--paper);
   border: 2.5px solid var(--ink);
   box-shadow: 5px 5px 0 var(--ink);
+}
+
+.panel-hideout {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .panel-compact {
@@ -895,13 +902,56 @@ html, body {
   color: #ffffff;
 }
 
-.hideout-body {
-  max-height: 295px;
-  overflow-y: auto;
+.hideout-body-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   margin-bottom: 10px;
   display: flex;
   flex-direction: column;
+}
+
+.hideout-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 396px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 2px 4px 20px 0;
+  display: flex;
+  flex-direction: column;
   gap: 7px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(33, 75, 128, 0.55) rgba(27, 36, 50, 0.08);
+}
+
+.hideout-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.hideout-body::-webkit-scrollbar-track {
+  background: rgba(27, 36, 50, 0.08);
+}
+
+.hideout-body::-webkit-scrollbar-thumb {
+  background: rgba(33, 75, 128, 0.55);
+  border: 1px solid var(--ink);
+}
+
+.hideout-scroll-cue {
+  position: absolute;
+  left: 0;
+  right: 6px;
+  bottom: 0;
+  padding: 12px 0 3px;
+  background: linear-gradient(to bottom, rgba(245, 239, 224, 0), rgba(245, 239, 224, 0.96) 55%);
+  color: var(--blueprint);
+  font-size: 11px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.04em;
+  pointer-events: none;
 }
 
 .upgrade-row {
@@ -1049,26 +1099,50 @@ html, body {
     font-size: 26px;
   }
   .hideout-body {
-    max-height: 205px;
+    max-height: 280px;
+    padding-bottom: 20px;
   }
 }
 
-.rotate-guard {
-  display: none;
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 520px) {
-  .rotate-guard {
-    display: flex;
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 9999;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: var(--paper);
+@media (orientation: landscape) and (max-height: 520px) {
+  .overlay {
+    padding-top: max(env(safe-area-inset-top, 0px), 10px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 14px);
+    overflow-y: auto;
+  }
+  .panel {
+    max-width: 440px;
+    padding: 10px 14px;
+  }
+  .game-title {
+    font-size: 22px;
+    margin: 2px 0 4px;
+  }
+  .subtitle {
+    font-size: 12px;
+    margin-bottom: 8px;
+  }
+  .diff-row {
+    margin-bottom: 8px;
+  }
+  .diff-btn {
+    padding: 6px 4px;
+  }
+  .gear-summary {
+    padding: 5px 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .primary-btn,
+  .ghost-btn {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .controls-hint {
+    margin-top: 6px;
+    font-size: 11px;
+  }
+  .hideout-body {
+    max-height: 190px;
   }
 }

@@ -721,7 +721,8 @@ button {
 .panel-heading {
   margin: 0 0 6px;
   font-size: 21px;
-  font-weight: 900;
+  font-weight: 800;
+  letter-spacing: 0.04em;
 }
 
 .panel-desc {
@@ -1031,6 +1032,288 @@ button {
   }
 }
 
+/* ======================== 手机横屏双翼自适应（844x390 / 896x414 满屏宣纸无遮罩） ======================== */
+@media (orientation: landscape) and (max-width: 899px) {
+  .hud-top {
+    top: 10px;
+    top: calc(var(--safe-top) + 10px);
+    left: 12px;
+    right: auto;
+    width: 188px;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .asset-card {
+    width: 100%;
+    max-width: none;
+    padding: 6px 9px 7px;
+  }
+
+  .asset-val {
+    font-size: 15px;
+  }
+
+  .asset-alt {
+    font-size: 12px;
+  }
+
+  .tea-row {
+    margin-top: 4px;
+  }
+
+  .desktop-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px dashed rgba(36, 27, 22, 0.25);
+  }
+
+  .meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1.5px 5px;
+    background: var(--paper-warm);
+    border: 1px solid rgba(36, 27, 22, 0.35);
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .meta-mult {
+    background: #f5df9f;
+    border-color: #9e7018;
+  }
+
+  .meta-mult.is-locked {
+    background: #f5d3c9;
+    border-color: #a62b1f;
+    color: #7c180f;
+  }
+
+  .hud-tools {
+    width: 100%;
+  }
+
+  .tool-btn {
+    flex: 1;
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  .milestone-toast {
+    top: 10px;
+    top: calc(var(--safe-top) + 10px);
+    padding: 4px 12px;
+    font-size: 11px;
+  }
+
+  /* 横屏实景海报：顶居中窄匾 + 右翼开工大印，中央舞台 100% 居中通透 */
+  .title-stage-layer {
+    top: 8px;
+    top: calc(var(--safe-top) + 8px);
+    right: 12px;
+    bottom: 92px;
+    left: 12px;
+    justify-content: flex-start;
+    padding: 0;
+  }
+
+  .title-plaque {
+    max-width: 312px;
+    padding: 5px 14px 6px;
+  }
+
+  .plaque-kicker {
+    gap: 6px;
+    margin-bottom: 2px;
+  }
+
+  .plaque-seal {
+    padding: 1px 6px;
+    font-size: 9px;
+  }
+
+  .plaque-edition {
+    font-size: 9px;
+  }
+
+  .game-title {
+    font-size: 20px;
+    letter-spacing: 0.08em;
+    line-height: 1.12;
+  }
+
+  .game-tagline {
+    margin-top: 2px;
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  .title-cta-wrap {
+    position: fixed;
+    right: 14px;
+    bottom: 92px;
+    width: 196px;
+    max-width: 196px;
+    gap: 5px;
+  }
+
+  .title-start-btn {
+    min-height: 44px;
+    padding: 5px 10px;
+    gap: 1px;
+  }
+
+  .start-main {
+    font-size: 17px;
+  }
+
+  .start-sub {
+    font-size: 10px;
+  }
+
+  .title-craft-notes {
+    display: flex;
+    gap: 4px;
+  }
+
+  .craft-pill {
+    padding: 1.5px 5px;
+    font-size: 9px;
+  }
+
+  .best-line {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+
+  /* 手机横屏右翼双操作坞（严守底沿 <= H-92px，远离右上 116x56 胶囊） */
+  .action-dock {
+    left: auto;
+    right: 14px;
+    bottom: 92px;
+    width: 196px;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .dock-btn {
+    max-width: none;
+    width: 100%;
+    min-height: 46px;
+    height: 48px;
+    padding: 4px 8px;
+  }
+
+  .dock-btn-title {
+    font-size: 13px;
+  }
+
+  .dock-btn-sub {
+    font-size: 10px;
+  }
+
+  .desktop-keys {
+    display: none;
+  }
+
+  /* 手机横屏弹窗严格避让顶部 56px 胶囊与底部 88px 安全区 */
+  .overlay {
+    padding: 56px 16px 88px 16px;
+  }
+
+  .draft-body {
+    padding: 9px 14px 10px;
+  }
+
+  .panel-heading {
+    font-size: 17px;
+    margin-bottom: 4px;
+  }
+
+  .panel-desc {
+    font-size: 11.5px;
+    margin-bottom: 8px;
+  }
+
+  .pause-stats {
+    margin-bottom: 8px;
+  }
+
+  .cert-card {
+    max-width: 540px;
+  }
+
+  .cert-inner {
+    padding: 6px 12px 7px;
+    gap: 5px;
+  }
+
+  .cert-header {
+    padding-bottom: 4px;
+  }
+
+  .cert-title {
+    font-size: 15px;
+  }
+
+  .vermilion-stamp {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+
+  .cert-cutaway-pane {
+    width: 138px;
+    padding: 4px;
+  }
+
+  #certificate-canvas {
+    height: 144px;
+  }
+
+  .cert-report-pane {
+    gap: 4px;
+  }
+
+  .cert-price-val {
+    font-size: 17px;
+  }
+
+  .cert-cell {
+    padding: 2px 5px;
+  }
+
+  .cert-cell dd {
+    font-size: 12px;
+  }
+
+  .cert-verdict {
+    padding: 3px 6px;
+  }
+
+  .verdict-main {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  .verdict-sub {
+    font-size: 9.5px;
+    line-height: 1.22;
+  }
+
+  .cert-restart-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+}
+
 /* ======================== 桌面双翼布局（1280x720 & 1280x500 无损自适应） ======================== */
 @media (min-width: 900px) {
   .hud-top {
@@ -1325,26 +1608,5 @@ button {
   .cert-restart-btn {
     min-height: 36px;
     padding: 6px 10px;
-  }
-}
-
-/* ======================== 仅真机粗指针横屏矮窗旋转守卫 ======================== */
-.rotate-guard {
-  display: none;
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 460px) {
-  .rotate-guard {
-    display: flex;
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 9999;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: var(--paper);
   }
 }

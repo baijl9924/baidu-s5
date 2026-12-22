@@ -215,8 +215,8 @@
     },
     {
       id: 'coupon_meal',
-      name: '九块九拼好饭券',
-      shortName: '拼好饭券',
+      name: '九块九特价外卖券',
+      shortName: '特价外卖券',
       rarity: 'rare',
       value: 920,
       weight: 0.2,
@@ -425,17 +425,25 @@
     return res;
   }
 
-  function getRunVerdict(success, totalValue, hadRed, dodges, usedHighGate) {
+  function getRunVerdict(success, totalValue, hadRed, dodges, usedHighGate, safeValue, lostBagValue) {
     if (!success) {
-      if (totalValue > 0) {
+      var savedVal = typeof safeValue === 'number' ? safeValue : 0;
+      var lostVal = typeof lostBagValue === 'number' ? lostBagValue : 0;
+      if (savedVal > 0) {
         return {
           title: '蒜鸟蒜鸟 · 安全箱立大功',
           sub: '人虽然被巡逻抓了，好在裤兜安全箱死死保住了核心家当！'
         };
       }
+      if (lostVal > 0) {
+        return {
+          title: '俺不中嘞 · 痛失满包',
+          sub: '安全箱还空着，连滚带爬慢了半拍！先领安慰险，下局先把大红锁进裤兜！'
+        };
+      }
       return {
-        title: '俺不中嘞 · 痛失满包',
-        sub: '连滚带爬还是慢了半拍，领了 20% 摸金险，去升双鞋再冲！'
+        title: '两手空空 · 安全箱也空着',
+        sub: '这把空手翻车没锁货，先领保底险，下局先把大红锁进裤兜！'
       };
     }
     if (hadRed && usedHighGate) {

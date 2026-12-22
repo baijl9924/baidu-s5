@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-21T19:17:19+0800",
+ "checked_at": "2026-12-23T00:59:15+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 8,
-  "bytes": 522903,
+  "bytes": 525384,
   "digest": "06db8b95a2fdbb6ed572540b18f5f256"
  },
  "orientation": {
@@ -26,7 +26,7 @@
    {
     "signal": "media-landscape",
     "file": "css/style.css",
-    "snippet": "@media (pointer: coarse) and (max-height: 520px) and (orient"
+    "snippet": "@media (orientation: landscape"
    }
   ]
  },
@@ -103,8 +103,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 814197,
-   "md5": "b6b9dd2600c195d1ab2f2acb330d709c",
+   "bytes": 888525,
+   "md5": "d0451daa45bdebfa55f8d341d8bb9f5e",
    "source": "screenshot",
    "status": "ok"
   },
@@ -114,8 +114,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 143217,
-   "md5": "e7334c1df7714209193aefbb2638b327",
+   "bytes": 572843,
+   "md5": "03a48be16cb42a5a28ef0437c2d2b990",
    "source": "screenshot",
    "status": "ok"
   }

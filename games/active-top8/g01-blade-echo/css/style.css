@@ -386,6 +386,11 @@ html, body {
 }
 
 #screen-seal-draft.seal-draft-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   justify-content: center;
   align-items: center;
   padding-top: max(calc(var(--safe-top) + 68px), 72px);
@@ -985,6 +990,7 @@ html, body {
   right: 0;
   bottom: 0;
   left: 0;
+  border-radius: inherit;
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -1149,12 +1155,11 @@ html, body {
   left: calc(100% + 7px);
   top: 50%;
   margin-top: -24px;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  white-space: nowrap;
+  gap: 2px;
   width: 26px;
   height: 48px;
   flex-shrink: 0;
@@ -1168,15 +1173,20 @@ html, body {
   font-family: var(--font-seal);
   font-size: 13px;
   font-weight: 700;
-  line-height: 1;
-  letter-spacing: 2px;
-  padding: 2px 0 0;
+  line-height: 1.05;
+  letter-spacing: 0;
+  padding: 0;
   border: 1.5px solid rgba(247, 237, 218, 0.86);
   box-shadow:
     0 0 0 1.4px rgba(142, 29, 20, 0.84),
     inset 0 0 0 1px rgba(104, 18, 12, 0.34);
   transform: rotate(-2deg);
   opacity: 0.95;
+}
+
+.vermilion-stamp > span {
+  display: block;
+  line-height: 1.05;
 }
 
 .title-ink-rule {
@@ -1462,6 +1472,11 @@ html, body {
 }
 
 .modal-backdrop {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   justify-content: center;
   align-items: center;
   padding: max(16px, var(--safe-top)) 14px max(var(--safe-bottom-min), var(--bottom-guard));
@@ -2786,9 +2801,10 @@ html, body {
   }
   .title-emblem .vermilion-stamp {
     width: 22px;
-    height: 36px;
-    margin-top: -18px;
+    height: 38px;
+    margin-top: -19px;
     font-size: 11px;
+    gap: 1px;
   }
   .title-emblem .game-title {
     font-size: 32px;
@@ -2917,10 +2933,10 @@ html, body {
   }
   .vermilion-stamp {
     width: 20px;
-    height: 32px;
-    margin-top: -16px;
+    height: 34px;
+    margin-top: -17px;
     font-size: 10px;
-    letter-spacing: 1px;
+    gap: 1px;
   }
   .game-title {
     font-size: 25px;

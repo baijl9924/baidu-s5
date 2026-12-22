@@ -300,10 +300,11 @@
     }
 
     var isWide = this.vw >= 740 && this.vw > this.vh;
-    var barH = this.vh <= 540 ? 13 : 14;
-    var barGap = 4;
-    var hudGap = this.vh <= 540 ? 10 : 12;
-    var fallbackHudBot = this.vw < 720 ? 70 : 46;
+    var isShortLandscape = isWide && this.vh <= 440;
+    var barH = isShortLandscape ? 12 : (this.vh <= 540 ? 13 : 14);
+    var barGap = isShortLandscape ? 3 : 4;
+    var hudGap = isShortLandscape ? 6 : (this.vh <= 540 ? 10 : 12);
+    var fallbackHudBot = this.vw < 720 ? 70 : (isShortLandscape ? 42 : 46);
     var measuredHud = (typeof hudBottomPx === 'number' && hudBottomPx > 12) ? hudBottomPx : fallbackHudBot;
 
     // On portrait/tablet where pond width reaches near right edge, also stay cleanly below 56px top-right capsule!
@@ -316,7 +317,7 @@
     var availW = Math.max(180, this.vw - sideReserve * 2);
 
     // 2-pass curb convergence so thick tablet curbs (e.g. 15px on 768x1024) NEVER push gauge into .hud-top!
-    var curb = 10;
+    var curb = isShortLandscape ? 6 : 10;
     var scale = 1;
     var minPondY = 100;
     var botPad = 140;
@@ -324,12 +325,16 @@
 
     for (var pass = 0; pass < 2; pass++) {
       minPondY = Math.ceil(topClearY + hudGap + barH + barGap + curb);
-      botPad = isWide
-        ? (bottomSafe + curb + 24)
-        : (bottomSafe + trayH + curb + 8);
-      availH = Math.max(190, this.vh - minPondY - botPad);
+      if (isShortLandscape) {
+        botPad = 36 + curb;
+      } else {
+        botPad = isWide
+          ? (bottomSafe + curb + 24)
+          : (bottomSafe + trayH + curb + 8);
+      }
+      availH = Math.max(isShortLandscape ? 140 : 190, this.vh - minPondY - botPad);
       scale = Math.min(availW / POND_W, availH / POND_H);
-      curb = Math.max(7, Math.round(9 * scale));
+      curb = Math.max(isShortLandscape ? 5 : 7, Math.round(9 * scale));
     }
 
     var pondPxW = POND_W * scale;
@@ -1818,15 +1823,43 @@
     var t = sim.time;
     var g = sim.guide;
 
-    // Wave 4 one-time transient hint on disguised Fake Koi
-    if (g && g.fakeHintTimer > 0 && sim.wave === 4) {
+    // Wave 4 & Wave 5 one-time transient hint & spotlight ring on disguised paperclip Fake Koi
+    var fakeToastActive = sim.fakeToast && sim.fakeToast.timer > 0;
+    if ((g && g.fakeHintTimer > 0 && (sim.wave === 4 || sim.wave === 5)) || fakeToastActive) {
+      var targetFake = null;
       for (var fi = 0; fi < sim.entities.length; fi++) {
         var fe = sim.entities[fi];
-        if (fe.alive && fe.type === 'fake' && fe.fakeState === 'disguised') {
-          var fy = fe.y < 105 ? fe.y + 34 : fe.y - 34;
-          this._drawGuidePill(ctx, fe.x, fy, '假活人？丢米验真！', '#c43726', fe.y < 105 ? 'up' : 'down');
+        if (!fe.alive || fe.type !== 'fake' || fe.fakeState !== 'disguised') continue;
+        if (fakeToastActive && sim.fakeToast.targetId === fe.id) {
+          targetFake = fe;
           break;
         }
+        if (!targetFake) targetFake = fe;
+      }
+      if (targetFake) {
+        if (fakeToastActive) {
+          var fp = (t * 1.5) % 1;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(196, 55, 38, ' + (0.85 * (1 - fp)).toFixed(3) + ')';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.arc(targetFake.x, targetFake.y, 19 + fp * 14, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        var topAvoidY = fakeToastActive ? ((sim.bannerTimer > 0 ? 82 : 34) + 46 + 16) : 118;
+        var placeBelow = targetFake.y < (topAvoidY + 34);
+        var fy = placeBelow ? (targetFake.y + 34) : (targetFake.y - 34);
+        this._drawGuidePill(
+          ctx,
+          targetFake.x,
+          fy,
+          sim.wave === 5 ? '别针伪人！丢米验真' : '假活人？丢米验真！',
+          '#c43726',
+          placeBelow ? 'up' : 'down'
+        );
       }
     }
 
@@ -2257,6 +2290,61 @@
       ctx.fillText(sim.bannerSub, POND_W * 0.5, by + 31);
       ctx.restore();
     }
+
+    // One-time W5 Paperclip Fake Koi (伪人) onboarding toast (non-blocking, clears wave banner cleanly!)
+    if (sim.fakeToast && sim.fakeToast.timer > 0 && sim.mode === 'playing') {
+      var ft = sim.fakeToast;
+      var elapsed = ft.maxTimer - ft.timer;
+      var fadeIn = Math.min(1, elapsed / 0.22);
+      var fadeOut = ft.timer < 0.45 ? (ft.timer / 0.45) : 1;
+      var ta = Math.min(fadeIn, fadeOut);
+      var tx = 14;
+      var tw = POND_W - 28;
+      var th = 46;
+      var ty = (sim.bannerTimer > 0 ? 82 : 34) + (1 - fadeIn) * -6;
+
+      ctx.save();
+      ctx.globalAlpha = ta;
+
+      ctx.fillStyle = 'rgba(11, 26, 30, 0.36)';
+      ctx.fillRect(tx + 3, ty + 3, tw, th);
+
+      ctx.fillStyle = 'rgba(246, 239, 224, 0.96)';
+      ctx.strokeStyle = '#c43726';
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(tx, ty, tw, th);
+      ctx.strokeRect(tx, ty, tw, th);
+
+      // Left vermilion badge with mini silver paperclip emblem
+      ctx.fillStyle = '#c43726';
+      ctx.fillRect(tx + 3, ty + 3, 28, th - 6);
+      ctx.save();
+      ctx.translate(tx + 17, ty + th * 0.5);
+      ctx.rotate(-0.45);
+      ctx.strokeStyle = '#f2f7fc';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-6, -3);
+      ctx.lineTo(6, -3);
+      ctx.arc(6, 0, 3, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.lineTo(-5, 3);
+      ctx.arc(-5, 0.6, 2.3, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.lineTo(4, -1.2);
+      ctx.stroke();
+      ctx.restore();
+
+      var textCx = tx + 34 + (tw - 38) * 0.5;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#c43726';
+      ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('伪人混入！头夹银别针·无金环', textCx, ty + 15);
+
+      ctx.fillStyle = '#1b2224';
+      ctx.font = '800 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('别直接捞！旁丢白米诱其现形，再划涡清', textCx, ty + 32);
+      ctx.restore();
+    }
   };
 
   // Carved Bamboo Water Level Ruler & Golden Fever Bar strictly below .hud-top!
@@ -2446,7 +2534,8 @@
   CyberPondRender.prototype._drawDesktopRiceVat = function (ctx, sim, L) {
     var cx = Math.round(L.pondX * 0.5);
     var cy = Math.round(L.pondY + L.pondPxH * 0.5);
-    var vatR = Math.min(72, Math.max(44, Math.round(L.pondX * 0.30)));
+    var maxVertR = Math.max(36, Math.round(this.vh * 0.145));
+    var vatR = Math.min(72, maxVertR, Math.max(38, Math.round(L.pondX * 0.30)));
     var shakeX = sim.ladleShake > 0 ? Math.sin(sim.time * 55) * 4 : 0;
 
     ctx.save();
@@ -2517,8 +2606,8 @@
     }
 
     // Bamboo ladle spoon-rest rack beneath vat!
-    var ladleR = vatR < 50 ? 10 : 13;
-    var ladleY = vatR + (vatR < 50 ? 22 : 30);
+    var ladleR = vatR < 50 ? 10 : (vatR < 58 ? 11 : 13);
+    var ladleY = vatR + (vatR < 50 ? 22 : (vatR < 58 ? 24 : 30));
     ctx.fillStyle = '#d8b778';
     ctx.strokeStyle = '#5c3e16';
     ctx.lineWidth = 1.6;
@@ -2530,16 +2619,17 @@
       this._drawPorcelainLadleIcon(ctx, lx, ladleY, ladleR, i < sim.scoops, i === sim.scoops ? sim.scoopTimer / 1.75 : 0, isFever);
     }
 
+    var lblOff = vatR < 58 ? 30 : 36;
     ctx.fillStyle = '#f6efe0';
     ctx.strokeStyle = '#1b2224';
     ctx.lineWidth = 1.8;
-    ctx.fillRect(-52, -vatR - 36, 104, 24);
-    ctx.strokeRect(-52, -vatR - 36, 104, 24);
+    ctx.fillRect(-52, -vatR - lblOff, 104, 24);
+    ctx.strokeRect(-52, -vatR - lblOff, 104, 24);
     ctx.fillStyle = '#1b2224';
     ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('青花米缸 · ' + sim.scoops + '/3', 0, -vatR - 24);
+    ctx.fillText('青花米缸 · ' + sim.scoops + '/3', 0, -vatR - lblOff + 12);
 
     ctx.restore();
   };
@@ -2548,7 +2638,8 @@
     var rightSpace = this.vw - (L.pondX + L.pondPxW);
     var cx = Math.round(L.pondX + L.pondPxW + rightSpace * 0.5);
     var cy = Math.round(L.pondY + L.pondPxH * 0.5);
-    var basketR = Math.min(76, Math.max(46, Math.round(rightSpace * 0.30)));
+    var maxVertR = Math.max(36, Math.round(this.vh * 0.145));
+    var basketR = Math.min(76, maxVertR, Math.max(40, Math.round(rightSpace * 0.30)));
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -2656,21 +2747,23 @@
     }
     ctx.restore();
 
+    var bLblOff = basketR < 58 ? 30 : 36;
     ctx.fillStyle = '#f6efe0';
     ctx.strokeStyle = '#1b2224';
     ctx.lineWidth = 1.8;
-    ctx.fillRect(-56, -basketR - 36, 112, 24);
-    ctx.strokeRect(-56, -basketR - 36, 112, 24);
+    ctx.fillRect(-56, -basketR - bLblOff, 112, 24);
+    ctx.strokeRect(-56, -basketR - bLblOff, 112, 24);
     ctx.fillStyle = '#a6410c';
     ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('活水鱼篓 · ' + sim.rescuedKoi.length + '条', 0, -basketR - 24);
+    ctx.fillText('活水鱼篓 · ' + sim.rescuedKoi.length + '条', 0, -basketR - bLblOff + 12);
 
     ctx.restore();
   };
 
   CyberPondRender.prototype._drawDesktopHint = function (ctx, L) {
+    if (this.vh <= 440) return;
     var curb = L.curb;
     var y = Math.min(L.pondY + L.pondPxH + curb + 16, this.vh - 94);
     if (y < L.pondY + L.pondPxH + curb + 8) return;

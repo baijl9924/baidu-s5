@@ -111,7 +111,7 @@ button:focus-visible {
   top: max(env(safe-area-inset-top, 0px), 8px);
   left: max(env(safe-area-inset-left, 0px), 16px);
   right: calc(max(env(safe-area-inset-right, 0px), 0px) + 124px);
-  height: 40px;
+  height: 42px;
   z-index: 20;
   display: flex;
   align-items: center;
@@ -126,7 +126,7 @@ body.mode-title .hud-score {
 
 .hud-pill {
   pointer-events: auto;
-  height: 32px;
+  height: 34px;
   padding: 0 10px;
   border-radius: 999px;
   display: inline-flex;
@@ -170,8 +170,8 @@ body.mode-title .hud-score {
 }
 
 .icon-btn {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   display: inline-flex;
   align-items: center;
@@ -187,8 +187,8 @@ body.mode-title .hud-score {
 
 .icon-btn .icon-svg {
   display: block;
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
 }
 
@@ -1031,6 +1031,39 @@ body.reduce-flash .result-panel.panel-thud {
   padding: 0;
 }
 
+.confirm-panel {
+  max-width: 304px;
+  padding: 0;
+}
+
+.confirm-body {
+  padding: 14px 15px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.confirm-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  font-weight: 700;
+  color: #5c3112;
+}
+
+.confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.confirm-actions .primary-cta,
+.confirm-actions .secondary-cta {
+  height: 40px;
+  font-size: 13.5px;
+  border-radius: 12px;
+}
+
 .modal-header {
   padding: 12px 16px;
   display: flex;
@@ -1171,26 +1204,29 @@ body.reduce-flash .result-panel.panel-thud {
   color: #6b3f1e;
 }
 
-/* Narrow-phone top HUD compaction (360-400px) */
+/* Narrow-phone top HUD compaction (360-400px) — 34x34px tap targets strictly clear of 116x56 capsule */
 @media (max-width: 400px) {
   .top-hud {
-    gap: 4px;
+    left: max(env(safe-area-inset-left, 0px), 8px);
+    right: calc(max(env(safe-area-inset-right, 0px), 0px) + 122px);
+    gap: 3px;
   }
 
   .hud-pill {
-    height: 28px;
-    font-size: 11px;
+    height: 32px;
+    font-size: 10.5px;
   }
 
   .hud-level {
-    padding: 0 6px;
+    padding: 0 7px;
     font-size: 10.5px;
     min-width: 0;
     flex: 0 1 auto;
   }
 
   .hud-score {
-    padding: 0 7px;
+    padding: 0 6px;
+    font-size: 10.5px;
   }
 
   .hud-actions {
@@ -1198,15 +1234,15 @@ body.reduce-flash .result-panel.panel-thud {
   }
 
   .icon-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    font-size: 13px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    font-size: 14px;
   }
 
   .icon-btn .icon-svg {
-    width: 15px;
-    height: 15px;
+    width: 17px;
+    height: 17px;
   }
 }
 

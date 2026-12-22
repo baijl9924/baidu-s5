@@ -471,7 +471,8 @@
         stroke: '#3A1E0A',
         scale: 1,
         life: 0,
-        maxLife: 0.85
+        maxLife: 0.85,
+        minY: 14
       });
     }
   }
@@ -495,8 +496,9 @@
     }
     if (!slot) slot = oldestSlot;
 
+    var minY = o.minY !== undefined ? o.minY : 14;
     var cx = Math.max(54, Math.min(306, x));
-    var cy = Math.max(14, Math.min(492, y));
+    var cy = Math.max(minY, Math.min(492, y));
     for (var pass = 0; pass < 5; pass++) {
       var collided = false;
       for (i = 0; i < this.capacity; i++) {
@@ -504,7 +506,7 @@
         if (!other.active || other === slot) continue;
         if (Math.abs(other.x - cx) < 76 && Math.abs(other.y - cy) < 20) {
           collided = true;
-          if (cy > 36) {
+          if (cy - 20 >= minY && cy > 36) {
             cy -= 20;
           } else {
             cy += 20;
@@ -514,7 +516,7 @@
       }
       if (!collided) break;
     }
-    cy = Math.max(14, Math.min(494, cy));
+    cy = Math.max(minY, Math.min(494, cy));
 
     slot.active = true;
     slot.delay = o.delay || 0;
@@ -527,6 +529,19 @@
     slot.scale = scale || 1;
     slot.life = 0;
     slot.maxLife = o.maxLife || 0.82;
+    slot.minY = minY;
+  };
+
+  FloatTextPool.prototype.shiftOutOfBand = function (yMin, yMax, targetY) {
+    for (var i = 0; i < this.capacity; i++) {
+      var f = this.items[i];
+      if (!f.active) continue;
+      if (f.y >= yMin && f.y <= yMax) {
+        f.y = targetY;
+        if (f.minY < targetY - 6) f.minY = targetY - 6;
+        if (f.vy < -16) f.vy = -14;
+      }
+    }
   };
 
   FloatTextPool.prototype.update = function (dt) {
@@ -543,6 +558,10 @@
         continue;
       }
       f.y += f.vy * dt;
+      if (f.minY !== undefined && f.y < f.minY) {
+        f.y = f.minY;
+        f.vy = 0;
+      }
       f.vy *= Math.pow(0.94, dt * 60);
     }
   };

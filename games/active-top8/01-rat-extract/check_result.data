@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-21T19:24:47+0800",
+ "checked_at": "2026-12-23T01:01:47+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 8,
-  "bytes": 244356,
+  "bytes": 248225,
   "digest": "0b76bce02ecabd5a1d1b619cfe5c2151"
  },
  "orientation": {
@@ -69,38 +69,68 @@
   "files": []
  },
  "meta": {
-  "title": null,
-  "intro": null,
+  "title": "鼠鼠大摸金：从从容容撤离",
+  "intro": "潜行摸大红锁安全箱，打窝遛怪极限撤离！",
   "source_mode": "existing",
   "confirmed_by_author": false
  },
  "assets": {
   "icon": {
-   "path": null,
+   "path": "bjh_meta/icon.jpg",
    "ratio": "1:1",
-   "status": "missing"
+   "mime": "image/jpeg",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 164595,
+   "md5": "f7f37ca36d3a83a40326d6479f2997e7",
+   "source": "generated",
+   "status": "ok"
   },
   "cover_9_16": {
-   "path": null,
+   "path": "bjh_meta/cover_9_16.jpg",
    "ratio": "9:16",
-   "status": "missing",
-   "safe_zone": "3:4_center"
+   "safe_zone": "3:4_center",
+   "mime": "image/jpeg",
+   "width": 756,
+   "height": 1344,
+   "bytes": 194553,
+   "md5": "faa2db0098e2fb34df11ebc061e83f6b",
+   "source": "generated",
+   "status": "ok"
   },
   "cover_16_9": {
-   "path": null,
+   "path": "bjh_meta/cover_16_9.jpg",
    "ratio": "16:9",
-   "status": "missing",
-   "safe_zone": "4:3_center"
+   "safe_zone": "4:3_center",
+   "mime": "image/jpeg",
+   "width": 1344,
+   "height": 756,
+   "bytes": 169672,
+   "md5": "d6d0756699ca57ef351420233e276529",
+   "source": "generated",
+   "status": "ok"
   },
   "first_frame_portrait": {
-   "path": null,
+   "path": "bjh_meta/first_screen_portrait.png",
    "ratio": "portrait_xr",
-   "status": "missing"
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 223282,
+   "md5": "fd22d1cccacaf007e7082383c1a3865d",
+   "source": "screenshot",
+   "status": "ok"
   },
   "first_frame_landscape": {
-   "path": null,
+   "path": "bjh_meta/first_screen_landscape.png",
    "ratio": "landscape_xr",
-   "status": "missing"
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 148332,
+   "md5": "7255bb8586db2ab55a990f79dec4f5ed",
+   "source": "screenshot",
+   "status": "ok"
   }
  }
 }

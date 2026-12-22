@@ -313,7 +313,8 @@
     view.cssW = w;
     view.cssH = h;
     view.dpr = dpr;
-    view.preferKeyHint = (typeof window !== 'undefined' && window.innerWidth >= 720);
+    var isCoarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    view.preferKeyHint = (typeof window !== 'undefined' && window.innerWidth >= 720 && !isCoarsePointer);
     view.scale = Math.min(w / LW, h / LH);
     view.offsetX = (w - LW * view.scale) * 0.5;
     view.offsetY = (h - LH * view.scale) * 0.5;
@@ -774,7 +775,7 @@
 
     if (rs.doubleKills > 0) tags.push({ text: '#嘴炮一箭双杀', secret: false });
     if (rs.spinHits > 0) tags.push({ text: '#香蕉旋球甩锅', secret: false });
-    if (rs.dodges >= 2) tags.push({ text: '#高数奥斯卡', secret: false });
+    if (rs.dodges >= 2) tags.push({ text: '#高数影帝', secret: false });
     if (rs.act4NoBomb) tags.push({ text: '#零香菜满肉王', secret: false });
     else if (rs.meat >= 8) tags.push({ text: '#食堂大肉赢家', secret: false });
     if (rs.act6KeptFilter) tags.push({ text: '#十级滤镜守卫', secret: false });
@@ -899,6 +900,8 @@
   }
 
   function showResult() {
+    if (Juice.clearPopups) Juice.clearPopups(juice);
+    state.danmaku.length = 0;
     state.phase = 'result';
     state.currentAct = null;
     state.posterOpen = false;
@@ -1045,26 +1048,24 @@
     if (!url) return;
     state.posterDataUrl = url;
     if (posterPreviewImg) posterPreviewImg.src = url;
-    if (posterStatusTip) posterStatusTip.textContent = '长按图片保存或点击下载';
+    if (posterStatusTip) posterStatusTip.textContent = '长按图片保存至相册';
     state.posterOpen = true;
     setOverlays();
   }
 
-  function downloadPoster() {
+  function focusPosterSaveGuide() {
     if (!state.posterDataUrl) openPosterModal();
     if (!state.posterDataUrl) return;
-    try {
-      var a = document.createElement('a');
-      var serial = (state.activeCertRecord && state.activeCertRecord.serial) ? state.activeCertRecord.serial.toLowerCase().replace(/[^a-z0-9-]/g, '') : 'cert';
-      a.href = state.posterDataUrl;
-      a.download = 'human-vibe-' + serial + '.png';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      if (posterStatusTip) posterStatusTip.textContent = '已触发下载！手机端也可长按图片保存';
-    } catch (err) {
-      if (posterStatusTip) posterStatusTip.textContent = '请长按上方高清海报保存到相册';
+    if (posterStatusTip) posterStatusTip.textContent = '长按上方海报即可保存相册';
+    if (posterPreviewImg) {
+      if (posterPreviewImg.scrollIntoView) {
+        try { posterPreviewImg.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (err) {}
+      }
+      posterPreviewImg.classList.remove('poster-focus-pulse');
+      void posterPreviewImg.offsetWidth;
+      posterPreviewImg.classList.add('poster-focus-pulse');
     }
+    audio.playSfx('pop', { pitch: 1.12, volume: 0.55 });
   }
 
   function advanceAfterVerdict() {
@@ -1095,6 +1096,7 @@
           var nextMutIdx = (Math.floor(state.wins / 4) % (Data.MUTATORS.length - 1)) + 1;
           state.activeMutator = Data.MUTATORS[nextMutIdx];
         }
+        if (Juice.clearPopups) Juice.clearPopups(juice);
         state.phase = 'speedup';
         state.phaseDur = 1.05;
         state.phaseTimer = 1.05;
@@ -1118,6 +1120,10 @@
   }
 
   function onActFinished(res) {
+    /* Clear lingering in-act floating popups immediately before opening the settlement banner */
+    if (Juice.clearPopups) Juice.clearPopups(juice);
+    state.danmaku.length = 0;
+
     if (state.currentAct && state.currentAct.meta) {
       var meta = state.currentAct.meta;
       if (res.success && res.remark === meta.winRemark && meta.winRemarks) {
@@ -1231,6 +1237,8 @@
 
   function goHome() {
     cancelActivePointer(true);
+    Juice.clearJuice(juice);
+    state.danmaku.length = 0;
     state.galleryOpen = false;
     state.posterOpen = false;
     state.resultFromArchive = false;
@@ -1614,8 +1622,8 @@
         }
       } else if (action === 'poster') {
         openPosterModal();
-      } else if (action === 'download-poster') {
-        downloadPoster();
+      } else if (action === 'save-poster-tip') {
+        focusPosterSaveGuide();
       } else if (action === 'close-poster') {
         state.posterOpen = false;
         setOverlays();

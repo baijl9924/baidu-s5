@@ -124,7 +124,10 @@
           <button type="button" class="tab-btn is-active" id="tab-upgrades">装备升级</button>
           <button type="button" class="tab-btn" id="tab-codex">藏品图鉴 <span id="title-codex-cnt">0/14</span></button>
         </div>
-        <div class="hideout-body" id="hideout-body"></div>
+        <div class="hideout-body-wrap">
+          <div class="hideout-body" id="hideout-body"></div>
+          <div class="hideout-scroll-cue is-hidden" id="hideout-scroll-cue" aria-hidden="true">↓ 向下滑动查看更多</div>
+        </div>
         <div class="btn-row">
           <button type="button" class="primary-btn" id="btn-close-hideout">返回大厅</button>
         </div>
@@ -163,13 +166,6 @@
         </div>
       </div>
     </section>
-  </div>
-
-  <div class="rotate-guard" aria-live="polite">
-    <div class="panel panel-compact">
-      <h2 class="title-sm">请竖屏摸金</h2>
-      <p class="desc">手机端请旋转至竖屏游玩，单手摇杆与理包更顺手。</p>
-    </div>
   </div>
 
   <script src="./js/data.js"></script>

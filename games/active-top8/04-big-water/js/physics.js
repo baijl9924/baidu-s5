@@ -1731,8 +1731,17 @@
     var torque = 0;
     if (s.swingTimer > 0) {
       torque = -(s.theta - 18) * t.springK * 1.15 - s.omega * t.damp * t.inertia;
+    } else if (s.crushPending) {
+      // 桶内余水已彻底见底，柔和回稳在 ~42° 等待最后一口吞咽捏爆，杜绝空桶惯性误砸鼻梁
+      torque += -(s.theta - 42) * t.springK * 0.45;
     } else if (canPourInput) {
       var holdFactor = Math.max(0.36, 1.08 - (s.theta / 92) * 0.68);
+      if (s.containerFill < 0.12 && s.theta > 44) {
+        var lfT = (0.12 - s.containerFill) / 0.12;
+        var lowEaseT = lfT * lfT * (3 - 2 * lfT);
+        var over44 = Math.min(1, (s.theta - 44) / 28);
+        holdFactor *= (1 - lowEaseT * over44 * 0.22);
+      }
       torque += t.torqueUp * holdFactor;
     } else {
       torque += -(s.theta - 6) * t.springK;
@@ -1791,9 +1800,18 @@
     sampleVolLUT(s.tierIndex, Math.abs(s.theta), s.containerFill, s.lutSample);
 
     // 3. 出水判定（gulpCooldown > 0 严禁向 mouth 注入任何余水；松手保留真实 0.14s 惯性尾流）
+    // 桶底最后 <12% 平滑放宽起流倾角阈值并削弱负向浪涌阻滞，避免最后一口被迫硬抬进 78° 砸鼻角
     var pourThreshold = 19 + (1 - s.containerFill) * 14;
     // waveH[0] > 0（瓶口处水面物理抬升）正向放大流速与起流倾角！
     var waveBoost = Math.max(-5, Math.min(9, s.waveH[0] * 0.38));
+    if (s.containerFill < 0.12) {
+      var lf = (0.12 - s.containerFill) / 0.12;
+      var lowEase = lf * lf * (3 - 2 * lf);
+      pourThreshold -= lowEase * 13.5;
+      if (waveBoost < 0) {
+        waveBoost *= (1 - lowEase * 0.85);
+      }
+    }
     var effectiveTilt = s.theta + waveBoost;
 
     var rate = 0;
@@ -1886,6 +1904,7 @@
           advanceTierOrCrush(s);
           return;
         }
+        spawnPopup(s, s.mouthX, Math.max(88, s.mouthY - 114), '桶已见底！拍「吨！」换桶', '#1652B8', 1.06);
       }
     }
 

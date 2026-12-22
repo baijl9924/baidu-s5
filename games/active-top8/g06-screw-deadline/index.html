@@ -190,6 +190,22 @@
     </div>
   </div>
 
+  <div class="modal-backdrop hidden" id="restartModal" role="dialog" aria-modal="true" aria-labelledby="restartHeading">
+    <div class="modal-panel confirm-panel">
+      <div class="modal-header">
+        <h2 id="restartHeading">确认重开本关？</h2>
+        <button type="button" class="close-btn" id="btnCloseRestart" aria-label="取消重开">✕</button>
+      </div>
+      <div class="confirm-body">
+        <p class="confirm-desc" id="restartConfirmDesc">确定清空当前进度并重新开始本关吗？</p>
+        <div class="confirm-actions">
+          <button type="button" class="secondary-cta" id="btnRestartCancel">继续游玩</button>
+          <button type="button" class="primary-cta" id="btnRestartConfirm">确认重开</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="rotate-hint" id="rotateHint" aria-live="polite">
     <div class="rotate-card">
       <div class="rotate-icon">📱</div>

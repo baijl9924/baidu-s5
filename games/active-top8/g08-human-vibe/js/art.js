@@ -1,6 +1,6 @@
 /* Hybrid Pop-Comic Visual Renderer, 1:1 Device-Pixel Halftone Cache & Offline Share Poster Engine
  * for 《活人感大作战：今天也要装正常》 (04-human-vibe).
- * Combines 8 zero-text cover-matched WebP assets with refined cel-shaded pop-comic vector art.
+ * Combines 10 zero-text cover-matched PNG/JPG assets with refined cel-shaded pop-comic vector art.
  * Zero external URLs, zero per-frame pattern resampling, graceful vector fallbacks.
  * ES5/ES2017 compatible.
  */
@@ -11,18 +11,18 @@
   var LH = 746;
   var INK = '#1D1D2C';
 
-  /* Preload all 8 offline WebP assets with instant safe fallback checks */
+  /* Preload all 10 offline PNG/JPG assets with instant safe fallback checks */
   var ASSET_PATHS = {
-    hero_title: 'assets/hero_title.webp',
-    hero_cheer: 'assets/hero_cheer.webp',
-    hero_dizzy: 'assets/hero_dizzy.webp',
-    prop_milktea: 'assets/prop_milktea.webp',
-    prop_hotpot: 'assets/prop_hotpot.webp',
-    dorm_truth: 'assets/dorm_truth.webp',
-    ending_01: 'assets/ending_01.webp',
-    ending_02: 'assets/ending_02.webp',
-    ending_03: 'assets/ending_03.webp',
-    ending_04: 'assets/ending_04.webp'
+    hero_title: 'assets/hero_title.png',
+    hero_cheer: 'assets/hero_cheer.png',
+    hero_dizzy: 'assets/hero_dizzy.png',
+    prop_milktea: 'assets/prop_milktea.png',
+    prop_hotpot: 'assets/prop_hotpot.png',
+    dorm_truth: 'assets/dorm_truth.jpg',
+    ending_01: 'assets/ending_01.jpg',
+    ending_02: 'assets/ending_02.jpg',
+    ending_03: 'assets/ending_03.jpg',
+    ending_04: 'assets/ending_04.jpg'
   };
 
   var images = {};
@@ -823,7 +823,7 @@
       c.restore();
     }
 
-    /* Bespoke Pop-Comic WebP Hero (graceful vector mascot fallback!) */
+    /* Bespoke Pop-Comic PNG Hero (graceful vector mascot fallback!) */
     var heroImg = getImage('hero_title');
     if (heroImg) {
       var hSize = 216 * fit;
@@ -865,7 +865,8 @@
 
   function renderFuseHeader(c, act, view, hudExtra) {
     var rem = clamp(1 - act.elapsed / act.duration, 0, 1);
-    var fuseTopY = clamp((58 - view.offsetY) / view.scale, 16, 70);
+    var hudClearCss = (view && view.cssH <= 460) ? 33 : 58;
+    var fuseTopY = clamp((hudClearCss - view.offsetY) / view.scale, 16, 62);
     var bx = 24;
     var by = fuseTopY;
     var bw = 372;
@@ -931,14 +932,21 @@
         c.fillStyle = fTier >= 2 ? '#FF3D5A' : (fTier === 1 ? '#FF9F1C' : '#FFD93D');
         c.fill();
       }
-      c.font = '900 10.5px system-ui, sans-serif';
+      c.font = '900 11px system-ui, sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       var feverLabel = fTier >= 2
         ? '★ MAX 影帝狂热 ×3！'
         : (fTier === 1 ? ('🔥 狂热 ×2 上头 ' + fv + '%') : ('🔥 活人狂热 ' + fv + '%'));
-      c.fillStyle = (fTier >= 2 || fv < 38) ? '#FFFFFF' : INK;
+      c.save();
+      c.lineJoin = 'round';
+      c.miterLimit = 2;
+      c.lineWidth = 3.6;
+      c.strokeStyle = INK;
+      c.strokeText(feverLabel, 24 + fw * 0.5, rowY + 10.5);
+      c.fillStyle = '#FFFFFF';
       c.fillText(feverLabel, 24 + fw * 0.5, rowY + 10.5);
+      c.restore();
 
       var shBg = hudExtra.shield ? '#2ED8A3' : '#FFF8E7';
       drawComicBoxOn(c, 272, rowY, 124, 20, 9, shBg, INK, 2, 2.2);
@@ -2638,7 +2646,7 @@
       drawHalftonePattern(c, '#FFF5D6', 'rgba(255, 159, 28, 0.14)', view, juice);
       drawSpeedLines(c, 210, 396, 18, 'rgba(255, 217, 61, 0.55)', act.elapsed * 2, 72);
 
-      /* Golden celebratory medallion glow behind bespoke die-cut Hero Cheer WebP! */
+      /* Golden celebratory medallion glow behind bespoke die-cut Hero Cheer PNG! */
       var cheerBob = Math.sin(act.elapsed * 10) * 4;
       c.save();
       c.beginPath();
@@ -2673,7 +2681,7 @@
       c.textBaseline = 'middle';
       c.fillText('奶茶 + 小火锅 走起！', 210, 213);
 
-      /* Bespoke Pop-Comic WebP Milk Tea & Hotpot Props with animated rising comic steam! */
+      /* Bespoke Pop-Comic PNG Milk Tea & Hotpot Props with animated rising comic steam! */
       var teaImg = getImage('prop_milktea');
       var potImg = getImage('prop_hotpot');
       var bobL = Math.sin(act.elapsed * 8) * 5;
@@ -3032,7 +3040,7 @@
       c.restore();
     }
 
-    /* Bespoke Pop-Comic Die-Cut Win/Fail Hero WebP (with vector fallback!) */
+    /* Bespoke Pop-Comic Die-Cut Win/Fail Hero PNG (with vector fallback!) */
     var verdictImg = getImage(ok ? 'hero_cheer' : 'hero_dizzy');
     if (verdictImg) {
       c.save();

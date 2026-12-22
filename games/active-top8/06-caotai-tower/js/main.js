@@ -448,6 +448,7 @@
       }
       overlayPause.classList.add('is-hidden');
       hideMilestoneToast();
+      world.clearFloatTexts();
       overlayGameOver.classList.remove('is-hidden');
 
       const report = state.generateAccidentReport();

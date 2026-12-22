@@ -83,7 +83,7 @@
     {
       size: 5,
       archetype: 'intro_crossfire',
-      tip: '轻点幸福者淡定喝茶，再退向安全格引爆互撞双爆',
+      tip: '轻点主角喝茶引双箭，红线锁定后立刻滑步让开！',
       happy: { r: 2, c: 2 },
       pieces: [
         { type: 'ARROW', r: 2, c: 0, dir: 1 },

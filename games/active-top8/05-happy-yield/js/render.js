@@ -1484,22 +1484,35 @@
         }
       }
 
-      // Wave 4: Teacup ripple on H; pill strictly BELOW board
-      if (simState.wave === 4 && !simState.hintWave4Taunted) {
-        var h4x = bx0 + (simState.happy.c + 0.5) * pitch;
-        var h4y = by0 + (simState.happy.r + 0.5) * pitch;
-        ctx.save();
-        ctx.strokeStyle = '#1E6E54';
-        ctx.lineWidth = 2.4;
-        for (var k = 0; k < 2; k++) {
-          var rp = (t * 0.9 + k * 0.5) % 1.0;
-          ctx.globalAlpha = (1 - rp) * 0.72;
-          ctx.beginPath();
-          ctx.arc(h4x, h4y, pitch * (0.38 + rp * 0.44), 0, Math.PI * 2);
-          ctx.stroke();
+      // Wave 4: 2-step Tea-Taunt + Swipe-Aside onboarding; pill strictly BELOW board
+      if (simState.wave === 4 && simState.flying.length === 0) {
+        if (!simState.hintWave4Taunted) {
+          var h4x = bx0 + (simState.happy.c + 0.5) * pitch;
+          var h4y = by0 + (simState.happy.r + 0.5) * pitch;
+          ctx.save();
+          ctx.strokeStyle = '#1E6E54';
+          ctx.lineWidth = 2.4;
+          for (var k = 0; k < 2; k++) {
+            var rp = (t * 0.9 + k * 0.5) % 1.0;
+            ctx.globalAlpha = (1 - rp) * 0.72;
+            ctx.beginPath();
+            ctx.arc(h4x, h4y, pitch * (0.38 + rp * 0.44), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+          drawOutOfBoardPill('轻点主角喝茶引双箭，红线锁定后立刻滑步让开！', '#1E6E54', '#FAF6EC');
+        } else {
+          var w4Charging = 0;
+          for (var w4i = 0; w4i < simState.entities.length; w4i++) {
+            var w4e = simState.entities[w4i];
+            if (w4e.alive && (w4e.type === 'ARROW' || w4e.type === 'PAIR') && w4e.chargeState === 'CHARGING') {
+              w4Charging++;
+            }
+          }
+          if (simState.happy.teaTriggerTimer > 0 || (w4Charging >= 2 && simState.safeNeighbors.length > 0)) {
+            drawOutOfBoardPill('红线已锁定！立刻滑步让开引爆互撞！', '#D98614', '#FFFBF0');
+          }
         }
-        ctx.restore();
-        drawOutOfBoardPill('轻点幸福者喝茶，引流双箭互撞破铁', '#1E6E54', '#FAF6EC');
       }
     }
 

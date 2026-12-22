@@ -58,27 +58,27 @@ html, body {
   display: none !important;
 }
 
-/* 顶部双行紧凑孔版油印 HUD：x: 12..252, y: 10..56，移动端右侧绝对避开 116x56 胶囊 */
+/* 顶部双行紧凑孔版油印 HUD：移动端右侧绝对避开 116x56 胶囊，并完整容纳 89.9秒 / 9999分 / 省¥999 */
 .hud-top {
   position: fixed;
   top: 10px;
   top: calc(var(--safe-top) + 10px);
-  left: 12px;
+  left: 8px;
   right: 124px;
   right: calc(var(--capsule-w) + 8px);
-  max-width: 240px;
+  max-width: 284px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
   z-index: 25;
   pointer-events: none;
 }
 
 .hud-readout {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 4px 7px;
+  padding: 4px 6px;
   background: rgba(244, 239, 228, 0.93);
   border: 2px solid var(--ink);
   box-shadow: 2px 2px 0 var(--cobalt);
@@ -88,10 +88,11 @@ html, body {
 .hud-row {
   display: flex;
   align-items: baseline;
-  gap: 3px;
-  font-size: 12px;
+  gap: 2px;
+  font-size: 11px;
   font-weight: 800;
   line-height: 1.22;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -100,7 +101,8 @@ html, body {
   margin-top: 2px;
   justify-content: space-between;
   align-items: center;
-  font-size: 11px;
+  font-size: 10.5px;
+  letter-spacing: 0;
 }
 
 .hud-clock {
@@ -120,6 +122,7 @@ html, body {
 
 .hud-sep {
   color: #9ba5b0;
+  font-size: 10px;
   font-weight: 600;
 }
 
@@ -155,9 +158,10 @@ html, body {
 }
 
 .hud-actions {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   pointer-events: auto;
 }
 
@@ -728,6 +732,7 @@ html, body {
   color: var(--paper);
   font-size: 10px;
   font-weight: 900;
+  white-space: nowrap;
 }
 
 .diag-text {
@@ -848,23 +853,155 @@ html, body {
   }
 }
 
-/* 仅对真机粗指针横屏矮窗弹竖屏提示，桌面端 1280x720 / 1280x500 绝不误触发 */
-.rotate-guard {
-  display: none;
+/* 375px 窄屏进一步微调字号与内边距，保证 4 位高分 + 3 位立省金额右侧零裁切 */
+@media (max-width: 384px) {
+  .hud-readout {
+    padding: 4px 5px;
+  }
+  .hud-row {
+    font-size: 10.5px;
+    gap: 1.5px;
+  }
+  .hud-row-sub {
+    font-size: 10px;
+  }
 }
 
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 520px) {
-  .rotate-guard {
-    display: flex;
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 9999;
+@media (min-width: 480px) {
+  .hud-top {
+    left: 12px;
+  }
+  .hud-readout {
+    padding: 4px 8px;
+  }
+  .hud-row {
+    font-size: 12px;
+    gap: 3px;
+    letter-spacing: 0;
+  }
+  .hud-row-sub {
+    font-size: 11px;
+  }
+}
+
+/* 移动端横屏（如 844x390 / 896x414）无遮挡直接可玩：舞台居中完整等比展示，左右排布海报与「吨！」圆戳 */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 919px) {
+  .overlay {
+    padding: 12px 16px 90px 16px;
+    padding-bottom: calc(var(--safe-bottom) + 2px);
+  }
+  .overlay-title {
+    flex-direction: row;
     align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: var(--paper);
+    justify-content: space-between;
+    padding: 60px 16px 90px 16px;
+    padding-top: calc(var(--safe-top) + 60px);
+    padding-bottom: calc(var(--safe-bottom) + 2px);
+  }
+  .poster-top,
+  .poster-bottom {
+    width: auto;
+    flex: 0 1 264px;
+    max-width: calc(50% - 122px);
+  }
+  .poster-title {
+    font-size: 28px;
+    margin: 5px 0 4px;
+  }
+  .poster-sub {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .poster-tip {
+    margin-bottom: 8px;
+    font-size: 11px;
+    padding: 4px 8px;
+    line-height: 1.35;
+  }
+  .poster-best {
+    margin-top: 6px;
+    font-size: 10px;
+  }
+  .gulp-dock {
+    left: auto;
+    right: 28px;
+    right: max(28px, calc(25% - 58px));
+    bottom: 96px;
+    bottom: calc(var(--safe-bottom) + 8px);
+  }
+  .overlay-result {
+    padding-top: 12px;
+    padding-bottom: 90px;
+    padding-bottom: calc(var(--safe-bottom) + 2px);
+  }
+  .report-sheet {
+    max-width: 540px;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    column-gap: 12px;
+    row-gap: 6px;
+    align-items: start;
+  }
+  .report-head {
+    grid-column: 1;
+    grid-row: 1;
+    padding-bottom: 6px;
+    gap: 12px;
+  }
+  .snap-frame {
+    width: 64px;
+    height: 64px;
+    flex: 0 0 64px;
+  }
+  .clinic-seal {
+    width: 28px;
+    height: 28px;
+    font-size: 7px;
+    top: -8px;
+    right: -7px;
+  }
+  .report-title {
+    font-size: 16px;
+  }
+  .report-diag {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 0;
+    padding: 5px 7px;
+  }
+  .diag-text {
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .report-grid {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
+    gap: 4px;
+  }
+  .metric-cell {
+    padding: 3px 6px;
+  }
+  .metric-val {
+    font-size: 12px;
+  }
+  .report-spoils {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+    align-self: center;
+    padding: 4px 7px;
+    font-size: 10px;
+  }
+  .report-foot {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-top: 2px;
+  }
+  .riso-btn {
+    min-height: 38px;
+    padding: 7px 12px;
+    font-size: 13px;
   }
 }

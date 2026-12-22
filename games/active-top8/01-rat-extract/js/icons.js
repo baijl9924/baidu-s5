@@ -234,7 +234,7 @@
       ctx.lineTo(r * 0.42, -r * 0.78);
       ctx.stroke();
     } else if (icon === 'ticket') {
-      // 9.9 拼好饭券
+      // 9.9 特价外卖券
       ctx.fillStyle = '#fde047';
       roundRectPath(ctx, -r * 0.88, -r * 0.56, r * 1.76, r * 1.12, r * 0.16);
       ctx.fill();

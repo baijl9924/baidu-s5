@@ -457,6 +457,12 @@
     q.rot = o.rot == null ? (Math.random() - 0.5) * 0.1 : o.rot;
   }
 
+  function clearPopups(js) {
+    if (!js) return;
+    for (var i = 0; i < js.popups.length; i++) js.popups[i].active = false;
+    js.activePopups = 0;
+  }
+
   function clearJuice(js) {
     if (!js) return;
     var i;
@@ -802,6 +808,7 @@
     spawnBurst: spawnBurst,
     spawnRing: spawnRing,
     spawnPopup: spawnPopup,
+    clearPopups: clearPopups,
     clearJuice: clearJuice,
     renderJuiceFX: renderJuiceFX,
     createInputBuffer: createInputBuffer,

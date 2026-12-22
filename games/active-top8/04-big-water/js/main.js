@@ -408,7 +408,8 @@
       if (e.button !== 0 && e.pointerType === 'mouse') return;
 
       var relY = e.clientY - renderer.view.top;
-      if (e.pointerType !== 'mouse' && (relY < 62 || relY > renderer.view.cssH - 148)) {
+      var bottomGuard = renderer.view.cssH <= 480 ? 88 : 148;
+      if (e.pointerType !== 'mouse' && (relY < 62 || relY > renderer.view.cssH - bottomGuard)) {
         return;
       }
       if (stagePointerId !== null) return;

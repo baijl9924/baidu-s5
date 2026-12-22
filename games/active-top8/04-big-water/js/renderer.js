@@ -2908,13 +2908,13 @@
       ctx.fillStyle = COL.paperWarm;
       ctx.fillRect(0, DESK_Y, DESIGN_W, 96);
       ctx.strokeStyle = COL.ink;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = Math.max(2 / Math.max(0.25, view.scale), 2.4);
       ctx.beginPath();
       ctx.moveTo(0, DESK_Y);
       ctx.lineTo(DESIGN_W, DESK_Y);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(22, 82, 184, 0.25)';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.5 / Math.max(0.25, view.scale);
       ctx.beginPath();
       ctx.moveTo(0, DESK_Y + 7);
       ctx.lineTo(DESIGN_W, DESK_Y + 7);

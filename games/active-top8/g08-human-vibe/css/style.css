@@ -2,7 +2,7 @@
  * Rules: zero inset shorthand, zero color-mix(), zero @container,
  * 100vh/100dvh fallback, touch-action: none strictly on canvas,
  * strict 86px bottom safe area + bottom-left keep-out + 124px top-right capsule clearance,
- * centered 9:16 desktop stage with zero canvas stretch, phone-only rotate prompt.
+ * centered 9:16 stage with seamless full-viewport themed backdrop and zero canvas stretch.
  */
 
 :root {
@@ -880,6 +880,25 @@ body {
   user-select: auto;
 }
 
+.poster-img.poster-focus-pulse {
+  animation: posterFocusPulse 0.65s ease-out;
+}
+
+@keyframes posterFocusPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 90, 95, 0.85);
+    transform: scale(1);
+  }
+  45% {
+    box-shadow: 0 0 0 6px rgba(255, 217, 61, 0.9);
+    transform: scale(1.018);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 217, 61, 0);
+    transform: scale(1);
+  }
+}
+
 /* Ending & Secret Archive 2.0 Gallery */
 .gallery-card {
   display: flex;
@@ -1167,7 +1186,7 @@ body {
   }
 }
 
-/* Wide desktop / tablet framing: center 9:16 comic stage, zero border eating canvas width */
+/* Wide desktop / tablet / mobile-landscape framing: centered 9:16 comic stage, zero black hard seam */
 @media (min-aspect-ratio: 10/16) {
   :root {
     --play-bottom: max(86px, calc(var(--safe-bottom) + 92px));
@@ -1181,41 +1200,182 @@ body {
     max-height: 100dvh;
     aspect-ratio: 9 / 16;
     box-shadow:
-      -5px 0 0 var(--ink),
-      5px 0 0 var(--ink),
-      0 22px 60px rgba(29, 29, 44, 0.42);
+      0 0 0 2px rgba(29, 29, 44, 0.16),
+      0 18px 46px rgba(29, 29, 44, 0.24);
   }
 }
 
-/* Rotate prompt strictly for short-landscape phones only; never shown on desktop */
-.s5-rotate-overlay {
-  display: none;
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 100;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 24px;
-  text-align: center;
-  background: rgba(29, 29, 44, 0.96);
-  color: #fff8e7;
-  font-size: 16px;
-  font-weight: 800;
-}
+/* Mobile landscape (e.g. 844x390, 896x414): playable centered 9:16 stage with zero rotate blocker */
+@media (max-height: 460px) and (orientation: landscape) {
+  :root {
+    --hud-top: 6px;
+    --hud-side: 7px;
+    --hud-side-right: 7px;
+    --play-top: 10px;
+    --play-bottom: max(86px, var(--safe-bottom));
+  }
 
-.rotate-icon {
-  font-size: 40px;
-  color: var(--sun);
-}
+  .s5-hud-top {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    gap: 3px;
+  }
 
-@media (max-height: 520px) and (orientation: landscape) and (pointer: coarse) and (hover: none) {
-  .s5-rotate-overlay {
-    display: flex;
+  .hud-pill {
+    height: 24px;
+    padding: 0 5px;
+    font-size: 9px;
+    border-width: 2px;
+    box-shadow: 0 2px 0 var(--ink);
+  }
+
+  .hud-sep {
+    height: 8px;
+  }
+
+  .icon-btn {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    border-width: 2px;
+    box-shadow: 0 2px 0 var(--ink);
+  }
+
+  .icon-btn svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .title-mute-btn {
+    top: 6px;
+    left: 6px;
+  }
+
+  .title-head {
+    gap: 2px;
+  }
+
+  .zine-badge {
+    font-size: 8.5px;
+    padding: 2px 7px;
+    box-shadow: 2px 2px 0 var(--coral);
+  }
+
+  .title-line-top {
+    font-size: 20px;
+    text-shadow:
+      -1.5px -1.5px 0 var(--ink),
+      1.5px -1.5px 0 var(--ink),
+      -1.5px 1.5px 0 var(--ink),
+      1.5px 1.5px 0 var(--ink),
+      0 3px 0 var(--ink);
+  }
+
+  .title-line-sub {
+    font-size: 11px;
+    padding: 2px 8px;
+    margin-top: 2px;
+    border-width: 2px;
+    border-radius: 8px;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+
+  .game-tagline {
+    font-size: 8.5px;
+    line-height: 1.2;
+    padding: 2px 5px;
+    border-width: 1.5px;
+  }
+
+  .title-spacer {
+    min-height: 76px;
+  }
+
+  .title-actions {
+    gap: 4px;
+  }
+
+  .mutator-bar {
+    gap: 3px;
+  }
+
+  .mutator-chip {
+    min-height: 24px;
+    padding: 2px 1px;
+    border-width: 2px;
+    border-radius: 8px;
+    font-size: 8.5px;
+    box-shadow: 0 2px 0 var(--ink);
+  }
+
+  .s5-btn {
+    min-height: 28px;
+    padding: 4px 5px;
+    border-width: 2px;
+    border-radius: 10px;
+    font-size: 10px;
+    box-shadow: 0 2px 0 var(--ink);
+  }
+
+  .btn-start-primary {
+    min-height: 32px;
+    font-size: 12.5px;
+    padding: 4px 8px;
+  }
+
+  .title-sub-row {
+    gap: 4px;
+  }
+
+  .btn-endless,
+  .btn-gallery {
+    font-size: 9.5px;
+    padding: 4px 3px;
+  }
+
+  .modal-card {
+    padding: 7px;
+    border-width: 2.5px;
+    border-radius: 14px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+
+  .modal-title {
+    font-size: 13px;
+  }
+
+  .modal-sub {
+    font-size: 10px;
+    margin-bottom: 6px;
+  }
+
+  .cert-portrait {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .cert-stamp {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    font-size: 8px;
+    border-width: 2px;
+  }
+
+  .cert-title {
+    font-size: 11px;
+  }
+
+  .cert-quadrant {
+    flex: 0 0 60px;
+    width: 60px;
+    height: 60px;
+  }
+
+  .poster-img {
+    max-height: 150px;
   }
 }
 

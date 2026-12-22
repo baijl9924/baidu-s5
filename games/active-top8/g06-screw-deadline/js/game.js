@@ -154,6 +154,11 @@
   var toggleShake = document.getElementById('toggleShake');
   var toggleFlash = document.getElementById('toggleFlash');
   var settingsLevelGrid = document.getElementById('settingsLevelGrid');
+  var restartModal = document.getElementById('restartModal');
+  var restartConfirmDesc = document.getElementById('restartConfirmDesc');
+  var btnCloseRestart = document.getElementById('btnCloseRestart');
+  var btnRestartCancel = document.getElementById('btnRestartCancel');
+  var btnRestartConfirm = document.getElementById('btnRestartConfirm');
 
   // ---- Engine state & zero-GC pools ----
   var camera = new Juice.TraumaCamera();
@@ -375,9 +380,9 @@
   }
 
   function getReserveSlotPos(idx) {
-    var x = 96 + Math.min(idx, 12) * 19;
+    var clamped = Math.max(0, Math.min(5, idx));
     return {
-      x: Math.min(332, x),
+      x: 249 + clamped * 15,
       y: STAGE.RESERVE_Y + STAGE.RESERVE_H * 0.5
     };
   }
@@ -561,6 +566,7 @@
     }
     resultModal.classList.add('hidden');
     settingsModal.classList.add('hidden');
+    if (restartModal) restartModal.classList.add('hidden');
 
     // Only bake level plates if resizeCanvas did NOT already rebuild all caches (eliminates double-bake!)
     if (!resizeCanvas()) {
@@ -1325,7 +1331,11 @@
         anyRescueWindow = true;
         AudioSys.playRescueAlarm();
         camera.add(0.24);
-        floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 26, '5/5 满仓！快点道具急救!', '#FFE066', 1.04);
+        floatTexts.shiftOutOfBand(STAGE.BOARD_Y - 6, STAGE.BOARD_Y + 52, STAGE.BOARD_Y + 62);
+        floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 66, '5/5 满仓！快点道具急救！', '#FFE066', 0.98, {
+          vy: -14,
+          minY: STAGE.BOARD_Y + 56
+        });
       } else if (ev.type === 'rescueSaved') {
         anyRescueSaved = true;
         levelRunStats.rescueSaved = true;
@@ -1682,7 +1692,10 @@
     if (screenMode !== 'playing' || !state) return false;
     if (state.status === 'rescue') {
       AudioSys.playLocked(STAGE.W * 0.5);
-      floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 26, '先点高亮道具急救!', '#FFE066', 0.96);
+      floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 66, '先点高亮道具急救!', '#FFE066', 0.94, {
+        vy: -14,
+        minY: STAGE.BOARD_Y + 56
+      });
       return false;
     }
     if (state.status !== 'playing') return false;
@@ -1996,12 +2009,42 @@
     }
   }
 
+  function closeRestartConfirm() {
+    if (restartModal) restartModal.classList.add('hidden');
+    blurActiveElement();
+  }
+
+  function openRestartConfirm() {
+    if (pendingResultKind !== null) return;
+    if (screenMode !== 'playing' || !restartModal) {
+      loadLevel(currentLevelIndex, true, 'retry');
+      return;
+    }
+    if (settingsModal) settingsModal.classList.add('hidden');
+    var hasProg = state && (
+      state.moves > 0 ||
+      state.boxesPacked > 0 ||
+      levelRunStats.propsUsed > 0 ||
+      state.staging.length > 0 ||
+      state.reserve.length > 0
+    );
+    if (restartConfirmDesc) {
+      if (hasProg) {
+        restartConfirmDesc.textContent = '当前已封箱 ' + state.boxesPacked + '/' + state.totalBoxes + ' · 得分 ' + score + '分，确定清空本关进度并重新开始吗？';
+      } else {
+        restartConfirmDesc.textContent = '确定重置当前关卡并重新开始吗？';
+      }
+    }
+    restartModal.classList.remove('hidden');
+  }
+
   window.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var key = e.key;
     var settingsOpen = !settingsModal.classList.contains('hidden');
+    var restartOpen = restartModal && !restartModal.classList.contains('hidden');
     if (
-      !settingsOpen && (
+      !settingsOpen && !restartOpen && (
         key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight' ||
         key === ' ' || key === 'Enter'
       )
@@ -2009,6 +2052,19 @@
       e.preventDefault();
     }
     if (e.repeat) return;
+
+    if (restartOpen) {
+      if (key === 'Escape') {
+        AudioSys.playClick();
+        closeRestartConfirm();
+      } else if (key === 'Enter') {
+        closeRestartConfirm();
+        AudioSys.init();
+        AudioSys.playClick();
+        loadLevel(currentLevelIndex, true, 'retry');
+      }
+      return;
+    }
 
     if (settingsOpen) {
       if (key === 'Escape') {
@@ -2053,8 +2109,9 @@
       } else if (key === '3') {
         triggerPropClearStaging();
       } else if (key === 'r' || key === 'R') {
+        AudioSys.init();
         AudioSys.playClick();
-        loadLevel(currentLevelIndex, true, 'retry');
+        openRestartConfirm();
       } else if (key === 'ArrowLeft') {
         moveKeyboardFocus(-1, 0);
       } else if (key === 'ArrowRight') {
@@ -2112,12 +2169,48 @@
     this.blur();
     AudioSys.init();
     AudioSys.playClick();
-    loadLevel(currentLevelIndex, true, 'retry');
+    openRestartConfirm();
   });
+
+  if (btnCloseRestart) {
+    btnCloseRestart.addEventListener('click', function () {
+      this.blur();
+      AudioSys.playClick();
+      closeRestartConfirm();
+    });
+  }
+
+  if (btnRestartCancel) {
+    btnRestartCancel.addEventListener('click', function () {
+      this.blur();
+      AudioSys.playClick();
+      closeRestartConfirm();
+    });
+  }
+
+  if (btnRestartConfirm) {
+    btnRestartConfirm.addEventListener('click', function () {
+      this.blur();
+      closeRestartConfirm();
+      AudioSys.init();
+      AudioSys.playClick();
+      loadLevel(currentLevelIndex, true, 'retry');
+    });
+  }
+
+  if (restartModal) {
+    restartModal.addEventListener('click', function (e) {
+      if (e.target === restartModal) {
+        AudioSys.playClick();
+        closeRestartConfirm();
+      }
+    });
+  }
 
   btnSettings.addEventListener('click', function () {
     this.blur();
     if (pendingResultKind !== null) return;
+    if (restartModal) restartModal.classList.add('hidden');
     AudioSys.init();
     AudioSys.playClick();
     renderLevelSelectors();
@@ -2188,7 +2281,8 @@
 
     var frozen = hitStop.isFrozen(now);
     var settingsOpenNow = settingsModal && !settingsModal.classList.contains('hidden');
-    var simDt = (frozen || settingsOpenNow) ? 0 : dt;
+    var restartOpenNow = restartModal && !restartModal.classList.contains('hidden');
+    var simDt = (frozen || settingsOpenNow || restartOpenNow) ? 0 : dt;
     comboTracker.update(simDt);
 
     // Fever Overdrive countdown & gentle idle meter decay (pauses cleanly during hit-stop, settings & background)
@@ -4232,7 +4326,7 @@
 
   function drawWorkbenchBackground() {
     if (!bgCacheCanvas) bakeWorkbenchBg();
-    var sc = renderScale;
+    var sc = Math.max(1, renderScale);
     var pad = 24;
     var bx0 = STAGE.BOARD_X - 4;
     var by0 = STAGE.BOARD_Y - 4;
@@ -4262,7 +4356,7 @@
   function drawReserveTray() {
     var x = 16;
     var y = STAGE.RESERVE_Y;
-    var w = STAGE.W - 32;
+    var fullW = STAGE.W - 32;
     var h = STAGE.RESERVE_H;
     var resLen = state ? state.reserve.length : 0;
 
@@ -4278,46 +4372,28 @@
       }
     }
     var visResLen = resLen + waitingResCount;
+    var hasVip = visResLen > 0;
+    var isFevBar = feverOverdriveTimer > 0;
 
-    var isFevBar = feverOverdriveTimer > 0 && visResLen === 0;
-    drawRoundedRectPath(x, y, w, h, 12);
-    ctx.fillStyle = visResLen > 0
-      ? 'rgba(92, 46, 178, 0.90)'
-      : (isFevBar ? 'rgba(180, 96, 8, 0.94)' : 'rgba(92, 54, 24, 0.78)');
+    // Left status pill ALWAYS remains visible (box-pack progress + FEVER energy / overdrive bar)
+    var progW = hasVip ? 180 : fullW;
+    drawRoundedRectPath(x, y, progW, h, 12);
+    ctx.fillStyle = isFevBar ? 'rgba(180, 96, 8, 0.94)' : 'rgba(92, 54, 24, 0.80)';
     ctx.fill();
     ctx.lineWidth = isFevBar ? 2.0 : 1.6;
-    ctx.strokeStyle = visResLen > 0
-      ? '#D0BCFF'
-      : (isFevBar ? '#FFE066' : 'rgba(255, 232, 198, 0.45)');
+    ctx.strokeStyle = isFevBar ? '#FFE066' : 'rgba(255, 232, 198, 0.45)';
     ctx.stroke();
 
-    ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textBaseline = 'middle';
-    if (visResLen > 0) {
-      ctx.fillStyle = '#FFF7D6';
-      ctx.textAlign = 'left';
-      ctx.fillText((feverOverdriveTimer > 0 ? '⚡过载 · VIP×' : 'VIP托盘 ×') + visResLen, x + 10, y + h * 0.5);
-      var nextSlot = 0;
-      for (var i = 0; i < resLen && nextSlot < 12; i++) {
-        while (nextSlot < 12 && waitingResSlots[nextSlot]) {
-          nextSlot++;
-        }
-        if (nextSlot >= 12) break;
-        var rs = state.reserve[i];
-        if (!inFlightIds[rs.id]) {
-          var pos = getReserveSlotPos(nextSlot);
-          drawScrewVisual(pos.x, pos.y, 7.2, rs.color, { accessible: true, showHalo: false });
-        }
-        nextSlot++;
-      }
-    } else if (isFevBar) {
+    if (isFevBar) {
       var fevFrac = Math.max(0, Math.min(1, feverOverdriveTimer / FEVER_OVERDRIVE_DUR));
+      ctx.font = (hasVip ? '800 10px' : '800 11px') + ' "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.fillStyle = '#FFF9DB';
       ctx.textAlign = 'left';
-      ctx.fillText('⚡ 狂暴过载 ×2', x + 12, y + h * 0.5);
+      ctx.fillText(hasVip ? '⚡过载×2' : '⚡ 狂暴过载 ×2', x + (hasVip ? 8 : 12), y + h * 0.5);
 
-      var fBarX = x + 114;
-      var fBarW = 108;
+      var fBarX = x + (hasVip ? 56 : 114);
+      var fBarW = hasVip ? 70 : 108;
       drawRoundedRectPath(fBarX, y + 7, fBarW, 9, 4.5);
       ctx.fillStyle = 'rgba(56, 24, 4, 0.45)';
       ctx.fill();
@@ -4328,17 +4404,22 @@
       }
       ctx.fillStyle = '#FFF5B8';
       ctx.textAlign = 'right';
-      ctx.fillText(feverOverdriveTimer.toFixed(1) + 's 磁吸', x + w - 10, y + h * 0.5);
+      ctx.fillText(
+        hasVip ? (feverOverdriveTimer.toFixed(1) + 's') : (feverOverdriveTimer.toFixed(1) + 's 磁吸'),
+        x + progW - (hasVip ? 7 : 10),
+        y + h * 0.5
+      );
     } else {
       var packed = state ? state.boxesPacked : 0;
       var total = state ? state.totalBoxes : 4;
       var remDeck = state ? state.colorDeck.length : 0;
+      ctx.font = (hasVip ? '800 10px' : '800 11px') + ' "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.fillStyle = '#FFECC7';
       ctx.textAlign = 'left';
-      ctx.fillText('封箱 ' + packed + '/' + total, x + 12, y + h * 0.5);
+      ctx.fillText('封箱 ' + packed + '/' + total, x + (hasVip ? 8 : 12), y + h * 0.5);
 
-      var barX = x + 82;
-      var barW = 108;
+      var barX = x + (hasVip ? 60 : 82);
+      var barW = hasVip ? 56 : 108;
       drawRoundedRectPath(barX, y + 7, barW, 9, 4.5);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.fill();
@@ -4352,34 +4433,85 @@
         ctx.fill();
       }
 
+      var rPad = hasVip ? 7 : 10;
       if (feverMeter >= 18) {
         ctx.fillStyle = feverMeter >= 75 ? '#FFF3B0' : '#FFE066';
         ctx.textAlign = 'right';
-        ctx.fillText('⚡能量 ' + Math.round(feverMeter) + '% · 余×' + remDeck, x + w - 10, y + h * 0.5);
+        ctx.fillText(
+          hasVip ? ('⚡' + Math.round(feverMeter) + '%') : ('⚡能量 ' + Math.round(feverMeter) + '% · 余×' + remDeck),
+          x + progW - rPad,
+          y + h * 0.5
+        );
       } else if (comboTracker.combo >= 2 && comboTracker.getRatio() > 0) {
         ctx.fillStyle = comboTracker.combo >= 3 ? '#FFF3B0' : '#FFE047';
         ctx.textAlign = 'right';
         var comboLbl = comboTracker.combo >= 3 ? ('狂飙 ×' + comboTracker.combo) : ('连击 ×' + comboTracker.combo);
-        ctx.fillText(comboLbl + ' · 余×' + remDeck, x + w - 10, y + h * 0.5);
+        ctx.fillText(
+          hasVip ? ('×' + comboTracker.combo + ' 余' + remDeck) : (comboLbl + ' · 余×' + remDeck),
+          x + progW - rPad,
+          y + h * 0.5
+        );
       } else {
         ctx.fillStyle = '#F7D9AA';
         ctx.textAlign = 'right';
-        ctx.fillText('⚡FEVER · 余×' + remDeck, x + w - 10, y + h * 0.5);
+        ctx.fillText(
+          hasVip ? ('⚡余×' + remDeck) : ('⚡FEVER · 余×' + remDeck),
+          x + progW - rPad,
+          y + h * 0.5
+        );
       }
     }
 
-    // Sleek 3px Golden Fever Gauge along bottom rim
+    // Sleek 3px Golden Fever Gauge along bottom rim of the progress/FEVER pill
     var gaugeRatio = feverOverdriveTimer > 0
       ? Math.max(0, Math.min(1, feverOverdriveTimer / FEVER_OVERDRIVE_DUR))
       : Math.max(comboTracker.getRatio(), feverMeter / 100);
     if (gaugeRatio > 0.02) {
-      var hPad = 10;
-      var heatW = (w - hPad * 2) * gaugeRatio;
+      var hPad = hasVip ? 8 : 10;
+      var heatW = (progW - hPad * 2) * gaugeRatio;
       ctx.save();
       ctx.fillStyle = (feverOverdriveTimer > 0 || comboTracker.combo >= 3) ? '#FFF3B0' : '#FFB703';
       drawRoundedRectPath(x + hPad, y + h - 3.2, Math.max(4, heatW), 2.6, 1.3);
       ctx.fill();
       ctx.restore();
+    }
+
+    // Compact right-hand purple VIP tray (coexists side-by-side without hiding progress or FEVER bar!)
+    if (hasVip) {
+      var vipX = x + progW + 5;
+      var vipW = fullW - progW - 5;
+      drawRoundedRectPath(vipX, y, vipW, h, 12);
+      ctx.fillStyle = 'rgba(92, 46, 178, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#D0BCFF';
+      ctx.stroke();
+
+      ctx.font = '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#FFF7D6';
+      ctx.textAlign = 'left';
+      ctx.fillText('VIP×' + visResLen, vipX + 6, y + h * 0.5);
+
+      var maxVisibleSlots = visResLen > 6 ? 5 : 6;
+      var nextSlot = 0;
+      for (var i = 0; i < resLen && nextSlot < maxVisibleSlots; i++) {
+        while (nextSlot < maxVisibleSlots && waitingResSlots[nextSlot]) {
+          nextSlot++;
+        }
+        if (nextSlot >= maxVisibleSlots) break;
+        var rs = state.reserve[i];
+        if (!inFlightIds[rs.id]) {
+          var pos = getReserveSlotPos(nextSlot);
+          drawScrewVisual(pos.x, pos.y, 6.0, rs.color, { accessible: true, showHalo: false });
+        }
+        nextSlot++;
+      }
+      if (visResLen > 6) {
+        ctx.font = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = '#FFF7D6';
+        ctx.textAlign = 'center';
+        ctx.fillText('+' + (visResLen - 5), vipX + vipW - 14, y + h * 0.5 + 0.5);
+      }
     }
   }
 
@@ -5140,7 +5272,7 @@
       ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('⚡ 5/5 爆仓急救：点击高亮道具原地翻盘!', STAGE.W * 0.5, by + bh * 0.5 + 0.5);
+      ctx.fillText('⚡ 爆仓急救 · 任选道具清槽或重开', STAGE.W * 0.5, by + bh * 0.5 + 0.5);
       ctx.restore();
     }
   }
@@ -5168,8 +5300,8 @@
   }
 
   function computeFlightPose(fa) {
-    var startR = fa.originKind === 'reserve' ? 7.2 : (fa.originKind === 'staging' ? 11 : STAGE.SCREW_R);
-    var endR = fa.targetKind === 'reserve' ? 7.2 : (fa.targetKind === 'box' ? 10.2 : 11);
+    var startR = fa.originKind === 'reserve' ? 6.0 : (fa.originKind === 'staging' ? 11 : STAGE.SCREW_R);
+    var endR = fa.targetKind === 'reserve' ? 6.0 : (fa.targetKind === 'box' ? 10.2 : 11);
     if (fa.delay > 0) {
       return { x: fa.sx, y: fa.sy, rot: 0, sc: 1, r: startR, threadLen: 0, waiting: true };
     }

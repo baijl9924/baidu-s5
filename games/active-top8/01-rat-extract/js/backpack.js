@@ -440,7 +440,11 @@
       if (!activeCrate) return;
       for (var i = 0; i < activeCrate.loot.length; i++) {
         if (activeCrate.loot[i].uid === uid) {
+          var wasRevealed = !!activeCrate.loot[i].revealed;
           activeCrate.loot.splice(i, 1);
+          if (wasRevealed && typeof activeCrate.revealedCount === 'number') {
+            activeCrate.revealedCount = Math.max(0, activeCrate.revealedCount - 1);
+          }
           return;
         }
       }
@@ -711,7 +715,13 @@
           }
         }
         if (activeCrate) {
-          activeCrate.loot.push({ uid: sel.uid, itemId: sel.itemId, revealed: true });
+          var insBag = typeof activeCrate.revealedCount === 'number'
+            ? Math.max(0, Math.min(activeCrate.revealedCount, activeCrate.loot.length))
+            : activeCrate.loot.length;
+          activeCrate.loot.splice(insBag, 0, { uid: sel.uid, itemId: sel.itemId, revealed: true });
+          if (typeof activeCrate.revealedCount === 'number') {
+            activeCrate.revealedCount = Math.min(activeCrate.loot.length, activeCrate.revealedCount + 1);
+          }
         }
       } else if (sel.source === 'safe') {
         for (var s = 0; s < bagRef.safeItems.length; s++) {
@@ -721,7 +731,13 @@
           }
         }
         if (activeCrate) {
-          activeCrate.loot.push({ uid: sel.uid, itemId: sel.itemId, revealed: true });
+          var insSafe = typeof activeCrate.revealedCount === 'number'
+            ? Math.max(0, Math.min(activeCrate.revealedCount, activeCrate.loot.length))
+            : activeCrate.loot.length;
+          activeCrate.loot.splice(insSafe, 0, { uid: sel.uid, itemId: sel.itemId, revealed: true });
+          if (typeof activeCrate.revealedCount === 'number') {
+            activeCrate.revealedCount = Math.min(activeCrate.loot.length, activeCrate.revealedCount + 1);
+          }
         }
       } else {
         sel = null;
@@ -1043,7 +1059,7 @@
       if (count === 0) {
         var tip = document.createElement('span');
         tip.className = 'syn-hint';
-        tip.textContent = '直接拖动物品换位！「基础白T/拼好饭」贴「大红」+35%，远离丝瓜汤！';
+        tip.textContent = '直接拖动物品换位！「基础白T/特价外卖」贴「大红」+35%，远离丝瓜汤！';
         elSynergyBar.appendChild(tip);
       }
 
