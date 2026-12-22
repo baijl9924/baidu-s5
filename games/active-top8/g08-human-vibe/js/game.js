@@ -23,9 +23,12 @@
   var ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
   var titleSpacer = document.getElementById('title-spacer');
   var hudTop = document.getElementById('hud-top');
+  var hudPill = hudTop ? hudTop.querySelector('.hud-pill') : null;
   var hudAct = document.getElementById('hud-act');
   var hudMetric = document.getElementById('hud-metric');
   var hudVibe = document.getElementById('hud-vibe');
+  var gameTagline = document.querySelector('.game-tagline');
+  var mutatorBar = document.getElementById('mutator-bar');
   var muteIcon = document.getElementById('mute-icon');
   var muteIconTitle = document.getElementById('mute-icon-title');
   var btnMuteModal = document.getElementById('btn-mute-modal');
@@ -154,6 +157,17 @@
     galleryOpen: false,
     posterOpen: false,
     selectedSecretId: 'bar_breaker',
+    selectedMutatorId: 'standard',
+    activeMutator: Data.getMutatorById ? Data.getMutatorById('standard') : { id: 'standard', shortLabel: '标准日', label: '标准摸鱼日', speedMult: 1, durMult: 1, feverChargeMult: 1, scoreMult: 1, startFever: 0, stuntWindowMult: 1, shieldStuntNeed: 0 },
+    fever: 0,
+    feverTier: 0, // 0=normal, 1=x2 (>=55), 2=MAX x3 (100)
+    maxFeverReached: false,
+    shield: false,
+    shieldSaves: 0,
+    stuntCount: 0,
+    stuntMap: {},
+    danmaku: [],
+    hudExtraScratch: { fever: 0, feverTier: 0, shield: false, mutator: null, danmaku: null, time: 0 },
     resultFromArchive: false,
     activeCertRecord: null,
     posterDataUrl: ''
@@ -313,6 +327,9 @@
     if (canvas.width !== tw || canvas.height !== th) {
       canvas.width = tw;
       canvas.height = th;
+      if (state.phase === 'pause') {
+        renderFrame();
+      }
     }
     measureTitleBox();
   }
@@ -342,8 +359,82 @@
     return state.phase === 'slam' || state.phase === 'play' || state.phase === 'verdict' || state.phase === 'speedup';
   }
 
+  function getEffectiveSpeedMult() {
+    var mSpd = (state.activeMutator && state.activeMutator.speedMult) ? state.activeMutator.speedMult : 1.0;
+    return clamp(state.speedMult * mSpd, 0.85, 2.35);
+  }
+
+  function getFeverScoreMult() {
+    var mScore = (state.activeMutator && state.activeMutator.scoreMult) ? state.activeMutator.scoreMult : 1.0;
+    var fMult = state.feverTier >= 2 ? 3.0 : (state.feverTier === 1 ? 2.0 : 1.0);
+    return fMult * mScore;
+  }
+
+  function pushDanmaku(text, bg, color) {
+    if (!text) return;
+    if (state.danmaku.length >= 3) state.danmaku.shift();
+    state.danmaku.push({
+      text: text,
+      x: LW + 12,
+      vx: -(128 + Math.random() * 34),
+      bg: bg || '#FFFFFF',
+      color: color || INK,
+      alpha: 0.94
+    });
+  }
+
+  function addFever(rawGain, isStunt) {
+    if (!rawGain || rawGain <= 0) return;
+    var mult = (state.activeMutator && state.activeMutator.feverChargeMult) ? state.activeMutator.feverChargeMult : 1.0;
+    var prevTier = state.feverTier;
+    state.fever = clamp(state.fever + rawGain * mult, 0, 100);
+    if (state.fever >= 100) {
+      state.feverTier = 2;
+      state.maxFeverReached = true;
+    } else if (state.fever >= 55 && state.feverTier < 2) {
+      state.feverTier = 1;
+    }
+    audio.setFeverLevel(state.feverTier);
+    if (prevTier < 2 && state.feverTier === 2) {
+      if (!state.shield) {
+        state.shield = true;
+        if (state.currentAct) state.currentAct.shieldAvailable = true;
+      }
+      audio.playStinger('fever');
+      Juice.addTrauma(juice, 0.42);
+      Juice.triggerFlash(juice, '#FFD93D', 0.28, 150);
+      Juice.spawnBurst(juice, 210, 210, 28, { colors: ['#FFD93D', '#FF3D5A', '#2ED8A3', '#FFFFFF'], speedMax: 320, kind: 'star' });
+      Juice.spawnPopup(juice, 210, 194, '★ MAX 影帝狂热 ×3！赠🛡体面盾！', { style: 'burst', badgeColor: '#FF3D5A', color: '#FFFFFF', fontSize: 17, life: 1.05, vy: -10 });
+      if (Data.FEVER_DANMAKU && Data.FEVER_DANMAKU.fever) {
+        pushDanmaku(pickFreshLine('dm_fever', Data.FEVER_DANMAKU.fever, '★ MAX 活人狂热！'), '#FF3D5A', '#FFD93D');
+      }
+    } else if (prevTier === 0 && state.feverTier === 1) {
+      audio.playSfx('stunt', { pitch: 1.12 });
+      Juice.spawnPopup(juice, 210, 196, '🔥 活人狂热 ×2 上头！', { style: 'pill', badgeColor: '#FF9F1C', color: '#1D1D2C', fontSize: 16, life: 0.8 });
+    } else if (isStunt && Data.FEVER_DANMAKU && Data.FEVER_DANMAKU.stunt) {
+      pushDanmaku(pickFreshLine('dm_stunt', Data.FEVER_DANMAKU.stunt, '这波太丝滑了！'), '#FFF8DC', INK);
+    }
+    updateHud();
+  }
+
+  function updateMutatorUI() {
+    var mut = Data.getMutatorById ? Data.getMutatorById(state.selectedMutatorId) : state.activeMutator;
+    if (mutatorBar) {
+      var chips = mutatorBar.querySelectorAll('.mutator-chip');
+      for (var i = 0; i < chips.length; i++) {
+        var cid = chips[i].getAttribute('data-mutator-id');
+        if (cid === mut.id) chips[i].classList.add('active');
+        else chips[i].classList.remove('active');
+      }
+    }
+    if (gameTagline && mut && mut.tagline) {
+      gameTagline.textContent = mut.tagline;
+    }
+  }
+
   function syncBgm() {
-    audio.setTempoMult(state.speedMult);
+    audio.setTempoMult(getEffectiveSpeedMult());
+    audio.setFeverLevel(state.feverTier);
     if (isActiveAudioPhase() && !audio.isMuted() && !document.hidden && !state.windowBlurred) {
       audio.startBgm();
       audio.resumeIfAllowed();
@@ -353,13 +444,19 @@
   }
 
   function updateHud() {
+    var shMark = state.shield ? '🛡' : '';
+    var fvMark = state.feverTier >= 2 ? '×3' : (state.feverTier === 1 ? '×2' : '');
+    if (hudPill) {
+      if (state.feverTier >= 2) hudPill.classList.add('fever-hot');
+      else hudPill.classList.remove('fever-hot');
+    }
     if (state.mode === 'endless') {
-      hudAct.textContent = 'R' + (state.endlessRound + 1) + ' ♥' + state.lives;
-      hudMetric.textContent = Math.round(state.speedMult * 100) + '%';
+      hudAct.textContent = 'R' + (state.endlessRound + 1) + ' ♥' + state.lives + shMark;
+      hudMetric.textContent = Math.round(getEffectiveSpeedMult() * 100) + '%' + fvMark;
       hudVibe.textContent = state.score + '分';
     } else {
       var num = Math.min(8, state.actPointer + 1);
-      hudAct.textContent = num + '/8';
+      hudAct.textContent = num + '/8' + shMark + fvMark;
       hudMetric.textContent = '体面' + Math.round(state.decency);
       hudVibe.textContent = '活人' + Math.round(state.vibe);
     }
@@ -542,6 +639,25 @@
         Juice.spawnBurst(juice, d.x || 210, d.y || 370, d.count || 10, d);
       } else if (ev.kind === 'popup') {
         Juice.spawnPopup(juice, d.x || 210, d.y || 340, d.text || '', d);
+      } else if (ev.kind === 'fever_pulse') {
+        addFever(d.amount || 10, false);
+      } else if (ev.kind === 'stunt') {
+        state.stuntCount++;
+        if (d.id) state.stuntMap[d.id] = (state.stuntMap[d.id] || 0) + 1;
+        var needSh = state.activeMutator && state.activeMutator.shieldStuntNeed;
+        if (needSh && state.stuntCount % needSh === 0 && !state.shield) {
+          state.shield = true;
+          if (state.currentAct) state.currentAct.shieldAvailable = true;
+          Juice.spawnPopup(juice, 210, 174, '词条触发：赠🛡体面急救盾！', { style: 'pill', badgeColor: '#2ED8A3', color: INK, fontSize: 15, life: 0.85 });
+        }
+        addFever(d.feverGain || 30, true);
+      } else if (ev.kind === 'shield_break') {
+        state.shield = false;
+        state.shieldSaves++;
+        if (Data.FEVER_DANMAKU && Data.FEVER_DANMAKU.shield) {
+          pushDanmaku(pickFreshLine('dm_shield', Data.FEVER_DANMAKU.shield, '体面盾救场！'), '#D7FAEE', INK);
+        }
+        updateHud();
       }
     }
   }
@@ -561,9 +677,14 @@
     }
     state.currentAct = Acts.createActState(
       actIdx,
-      state.speedMult,
+      getEffectiveSpeedMult(),
       state.mode === 'endless' ? state.endlessTier : 0,
-      { lastAct7Solution: state.runStats.lastAct7Solution || null }
+      {
+        lastAct7Solution: state.runStats.lastAct7Solution || null,
+        mutator: state.activeMutator,
+        hasShield: state.shield,
+        feverTier: state.feverTier
+      }
     );
     state.phase = 'slam';
     state.phaseDur = getSlamDur();
@@ -603,6 +724,16 @@
     state.maxCombo = 0;
     state.wins = 0;
     state.secrets = {};
+    state.activeMutator = Data.getMutatorById ? Data.getMutatorById(state.selectedMutatorId) : state.activeMutator;
+    state.fever = clamp(Number(state.activeMutator && state.activeMutator.startFever) || 0, 0, 100);
+    state.feverTier = state.fever >= 100 ? 2 : (state.fever >= 55 ? 1 : 0);
+    state.maxFeverReached = state.feverTier >= 2;
+    state.shield = false;
+    state.shieldSaves = 0;
+    state.stuntCount = 0;
+    state.stuntMap = {};
+    state.danmaku = [];
+    audio.setFeverLevel(state.feverTier);
     state.runStats = {
       tumbles: 0,
       dodges: 0,
@@ -625,11 +756,17 @@
     launchActAt(state.queue[0]);
   }
 
-  function buildDynamicTags(decency, vibe, secrets, rs, maxCombo) {
+  function buildDynamicTags(decency, vibe, secrets, rs, maxCombo, stuntMap, maxFever, shieldSaves, mutator) {
     var tags = [];
     if (secrets.clock_hacker) tags.push({ text: '#时空骇客', secret: true });
     else if (secrets.bar_breaker) tags.push({ text: '#104%物理外挂', secret: true });
     else if (secrets.glass_smasher) tags.push({ text: '#八拳碎屏', secret: true });
+
+    if (maxFever) tags.push({ text: '#MAX影帝狂热', secret: true });
+    if (stuntMap && stuntMap.water_glide) tags.push({ text: '#凌波微步', secret: false });
+    if (stuntMap && stuntMap.clutch_scroll) tags.push({ text: '#极限摸鱼影帝', secret: false });
+    if (shieldSaves > 0) tags.push({ text: '#体面盾挽尊', secret: false });
+    if (mutator && mutator.id !== 'standard') tags.push({ text: '#' + mutator.label, secret: false });
 
     if (rs.act1AllHurdles) tags.push({ text: '#跨栏战神', secret: false });
     else if (rs.tumbles >= 2) tags.push({ text: '#早八滚筒洗衣机', secret: false });
@@ -784,14 +921,14 @@
 
     var dVal = Math.round(state.decency);
     var vVal = Math.round(state.vibe);
-    var tags = buildDynamicTags(dVal, vVal, state.secrets, state.runStats, state.maxCombo);
+    var tags = buildDynamicTags(dVal, vVal, state.secrets, state.runStats, state.maxCombo, state.stuntMap, state.maxFeverReached, state.shieldSaves, state.activeMutator);
     var rank = Data.resolveEndlessRank(state.wins);
     var isEndless = state.mode === 'endless';
     var quip;
     if (isEndless) {
       quip = rank.nextName
-        ? ('无尽冲破 ' + state.wins + ' 幕（' + rank.tier + '级·' + rank.name + '）！再撑 ' + rank.needForNext + ' 幕就晋升 ' + rank.nextName + '！')
-        : ('★ 封顶 SSS 超频活人神（' + state.wins + ' 幕）！全校早八与 DDL 在你面前都得排队！');
+        ? ('无尽冲破 ' + state.wins + ' 幕（' + rank.tier + '级·' + rank.name + ' · 骚操作 ' + state.stuntCount + ' 次）！再撑 ' + rank.needForNext + ' 幕晋升 ' + rank.nextName + '！')
+        : ('★ 封顶 SSS 超频活人神（' + state.wins + ' 幕 · 骚操作 ' + state.stuntCount + ' 次）！全校早八与 DDL 都得排队！');
     } else {
       quip = pickRunQuip(ending, state.secrets, state.runStats, state.maxCombo);
     }
@@ -804,9 +941,9 @@
       ending: ending,
       endingId: ending.id,
       mode: state.mode,
-      badge: isEndless ? ('无尽 · ' + rank.tier + '级' + rank.name) : ending.badge,
+      badge: isEndless ? ('无尽 · ' + rank.tier + '级' + rank.name) : (ending.badge + (state.activeMutator && state.activeMutator.id !== 'standard' ? (' · ' + state.activeMutator.shortLabel) : '')),
       posterBadge: isEndless ? ('无尽 ' + rank.tier + '级') : ending.badge,
-      posterSub: isEndless ? ('无尽 ' + rank.tier + '级·' + rank.name + ' · 通关 ' + state.wins + ' 幕') : ('活人浓度 ' + vVal + '% · 体面值 ' + dVal),
+      posterSub: isEndless ? ('无尽 ' + rank.tier + '级·' + rank.name + ' · 通关 ' + state.wins + ' 幕 · 骚操作 ' + state.stuntCount) : ('活人 ' + vVal + '% · 体面 ' + dVal + ' · 骚操作 ' + state.stuntCount + ' 次'),
       stampLines: isEndless ? rank.stampLines : ending.stampLines,
       serial: serial,
       decency: dVal,
@@ -814,8 +951,8 @@
       score: state.score,
       wins: state.wins,
       maxCombo: state.maxCombo,
-      stat1Label: isEndless ? '通关幕数' : '过关幕数',
-      stat1Val: isEndless ? (state.wins + ' 幕') : (state.wins + '/8'),
+      stat1Label: isEndless ? '过关 · 骚操作' : '过关 · 骚操作',
+      stat1Val: isEndless ? (state.wins + '幕 · ' + state.stuntCount + '次') : (state.wins + '/8 · ' + state.stuntCount + '次'),
       statBestLabel: isEndless ? '无尽最高 · 段位' : '历史最高分',
       bestScore: isEndless ? save.bestEndlessScore : save.bestCampaignScore,
       endlessRankText: isEndless ? (rank.tier + '级') : '',
@@ -953,10 +1090,15 @@
       var targetSpeed = Math.min(2.2, Number((1 + Math.floor(state.wins / 4) * 0.14).toFixed(2)));
       if (targetSpeed > state.speedMult + 0.001) {
         state.speedMult = targetSpeed;
+        /* Endless loop rotates live workplace mutators on every Speed-Up! */
+        if (Data.MUTATORS && Data.MUTATORS.length > 1) {
+          var nextMutIdx = (Math.floor(state.wins / 4) % (Data.MUTATORS.length - 1)) + 1;
+          state.activeMutator = Data.MUTATORS[nextMutIdx];
+        }
         state.phase = 'speedup';
-        state.phaseDur = 0.85;
-        state.phaseTimer = 0.85;
-        audio.setTempoMult(state.speedMult);
+        state.phaseDur = 1.05;
+        state.phaseTimer = 1.05;
+        audio.setTempoMult(getEffectiveSpeedMult());
         audio.playStinger('speedup');
         Juice.addTrauma(juice, 0.38);
         updateHud();
@@ -1005,14 +1147,15 @@
     if (hl.act8NoBite) state.runStats.act8NoBite = true;
     if (hl.act7Solution && hl.act7Solution !== 'timeout') state.runStats.lastAct7Solution = hl.act7Solution;
 
+    var scoreMult = getFeverScoreMult();
     if (res.scoreBonus > 0) {
-      state.score += Math.round(res.scoreBonus * state.speedMult);
+      state.score += Math.round(res.scoreBonus * state.speedMult * scoreMult);
     }
 
     if (res.secretFlag) {
       state.secrets[res.secretFlag] = true;
       save.unlockedSecrets[res.secretFlag] = true;
-      state.score += 150;
+      state.score += Math.round(150 * scoreMult);
       persistSave();
       updateGalleryCount();
     }
@@ -1021,7 +1164,13 @@
       state.wins++;
       state.combo++;
       if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-      state.score += Math.round((120 + state.combo * 35) * state.speedMult);
+      state.score += Math.round((120 + state.combo * 35) * state.speedMult * scoreMult);
+      /* Cross-act Vibe Streak charges Fever & awards Clutch Shield on 3-win streak! */
+      addFever(22 + Math.min(state.combo, 4) * 4, false);
+      if (state.combo >= 3 && state.combo % 3 === 0 && !state.shield) {
+        state.shield = true;
+        Juice.spawnPopup(juice, 210, 174, '3连过关！获赠🛡体面急救盾！', { style: 'pill', badgeColor: '#2ED8A3', color: INK, fontSize: 16, life: 0.9 });
+      }
       audio.playSfx('shine', { combo: Math.min(state.combo * 2, 12) });
       Juice.punchSpring(mascotSpring, 1.32, 0.72);
       Juice.spawnBurst(juice, 210, 310, 26, {
@@ -1037,6 +1186,9 @@
       }
     } else {
       state.combo = 0;
+      state.fever = Math.max(0, Math.round(state.fever * 0.25));
+      state.feverTier = 0;
+      audio.setFeverLevel(0);
       if (state.mode === 'endless') {
         state.lives = Math.max(0, state.lives - 1);
       }
@@ -1116,14 +1268,22 @@
       ctx.translate(-LW * 0.5, -LH * 0.5);
     }
 
+    var hExtra = state.hudExtraScratch;
+    hExtra.fever = state.fever;
+    hExtra.feverTier = state.feverTier;
+    hExtra.shield = state.shield;
+    hExtra.mutator = state.activeMutator;
+    hExtra.danmaku = state.danmaku;
+    hExtra.time = state.titleTime + (state.currentAct ? state.currentAct.elapsed : 0);
+
     if (state.phase === 'title' || state.phase === 'result') {
       Art.renderTitlePreview(ctx, state.titleTime, view, juice);
     } else if (state.phase === 'slam') {
-      Art.renderSlamIntro(ctx, state.currentAct, state.phaseTimer, state.phaseDur, view, juice);
+      Art.renderSlamIntro(ctx, state.currentAct, state.phaseTimer, state.phaseDur, view, juice, hExtra);
     } else if (state.phase === 'speedup') {
-      Art.renderSpeedUpInterlude(ctx, state.speedMult, state.wins, state.phaseTimer, state.phaseDur, view, juice, Data);
+      Art.renderSpeedUpInterlude(ctx, getEffectiveSpeedMult(), state.wins, state.phaseTimer, state.phaseDur, view, juice, Data, hExtra);
     } else if (state.phase === 'verdict') {
-      Art.renderVerdictBanner(ctx, state.lastResult, state.combo, state.phaseTimer, state.phaseDur, view, juice, mascotSpring);
+      Art.renderVerdictBanner(ctx, state.lastResult, state.combo, state.phaseTimer, state.phaseDur, view, juice, mascotSpring, hExtra);
     } else if (state.currentAct) {
       var idx = state.currentAct.actIndex;
       if (idx === 0) Art.renderAct1(ctx, state.currentAct, view, juice, mascotSpring);
@@ -1134,7 +1294,7 @@
       else if (idx === 5) Art.renderAct6(ctx, state.currentAct, view, juice);
       else if (idx === 6) Art.renderAct7(ctx, state.currentAct, view, juice);
       else if (idx === 7) Art.renderAct8(ctx, state.currentAct, view, juice);
-      Art.renderFuseHeader(ctx, state.currentAct, view);
+      Art.renderFuseHeader(ctx, state.currentAct, view, hExtra);
     }
 
     Juice.renderJuiceFX(ctx, juice, LW, LH, view.bleed);
@@ -1161,6 +1321,16 @@
         activePointerCount++;
       }
       Acts.onActPointerDown(act, state.slamCurX, state.slamCurY);
+      drainActEvents();
+    } else if (isDragAct && state.slamHeldPointer) {
+      /* Preserve early drag gestures held >240ms across Slam-to-Play transitions! */
+      state.activePointerId = state.slamPointerId;
+      if (state.slamPointerId != null && !activePointers[state.slamPointerId]) {
+        activePointers[state.slamPointerId] = true;
+        activePointerCount++;
+      }
+      Acts.onActPointerDown(act, state.slamDownX, state.slamDownY);
+      Acts.onActPointerMove(act, state.slamCurX, state.slamCurY);
       drainActEvents();
     } else if (ptr && typeof ptr.x === 'number') {
       if (state.slamHeldPointer && state.slamPointerId != null) {
@@ -1228,6 +1398,14 @@
     if (state.phase !== 'pause') {
       var jStep = Juice.stepJuice(juice, rawDt);
       Juice.stepSpring(mascotSpring, rawDt);
+
+      if (state.danmaku.length > 0) {
+        for (var di = state.danmaku.length - 1; di >= 0; di--) {
+          var dm = state.danmaku[di];
+          dm.x += dm.vx * rawDt;
+          if (dm.x < -280) state.danmaku.splice(di, 1);
+        }
+      }
 
       if (state.phase === 'title' || state.phase === 'result') {
         state.titleTime += rawDt;
@@ -1391,6 +1569,12 @@
       audio.unlock();
       if (action === 'start') {
         startRun('campaign');
+      } else if (action === 'mutator') {
+        var mid = target.getAttribute('data-mutator-id') || 'standard';
+        state.selectedMutatorId = mid;
+        state.activeMutator = Data.getMutatorById ? Data.getMutatorById(mid) : state.activeMutator;
+        updateMutatorUI();
+        audio.playSfx('pop', { pitch: 1.15, volume: 0.6 });
       } else if (action === 'endless') {
         startRun('endless');
       } else if (action === 'restart') {
@@ -1554,6 +1738,7 @@
     resizeCanvas();
     updateMuteIcons();
     updateGalleryCount();
+    updateMutatorUI();
     setOverlays();
     bindCanvasEvents();
     bindButtons();

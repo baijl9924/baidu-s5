@@ -46,6 +46,46 @@
     if (tag) act.skillTag = tag;
   }
 
+  function emitFeverPulse(act, amount) {
+    if (!act || !amount) return;
+    pushEvent(act, 'fever_pulse', { amount: amount });
+  }
+
+  function emitStunt(act, id, label, feverGain, bonus, x, y) {
+    if (!act) return;
+    act.stuntsThisAct = (act.stuntsThisAct || 0) + 1;
+    if (!act.stuntIds) act.stuntIds = [];
+    if (act.stuntIds.indexOf(id) === -1) act.stuntIds.push(id);
+    addSkill(act, bonus || 50, label);
+    pushEvent(act, 'stunt', {
+      id: id,
+      label: label,
+      feverGain: feverGain || 30,
+      bonus: bonus || 50,
+      x: x == null ? 210 : x,
+      y: y == null ? 320 : y
+    });
+    pushEvent(act, 'sfx', { name: 'stunt', combo: Math.min(act.stuntsThisAct * 2, 10) });
+    pushEvent(act, 'hitstop', { ms: 38 });
+    pushEvent(act, 'ring', { x: x == null ? 210 : x, y: y == null ? 320 : y, color: '#FFD93D', startRadius: 12, endRadius: 84 });
+    pushEvent(act, 'burst', { x: x == null ? 210 : x, y: y == null ? 320 : y, count: 16, kind: 'star', colors: ['#FFD93D', '#FF5A5F', '#2ED8A3', '#FFFFFF'], speedMax: 280 });
+  }
+
+  function consumeShieldSave(act, x, y, text) {
+    if (!act || !act.shieldAvailable) return false;
+    act.shieldAvailable = false;
+    act.shieldSaves = (act.shieldSaves || 0) + 1;
+    pushEvent(act, 'shield_break', { x: x == null ? 210 : x, y: y == null ? 360 : y, text: text || '🛡 体面盾挽尊！' });
+    pushEvent(act, 'sfx', { name: 'shield_save', volume: 0.9 });
+    pushEvent(act, 'hitstop', { ms: 56 });
+    pushEvent(act, 'flash', { color: '#2ED8A3', alpha: 0.26, ms: 140 });
+    pushEvent(act, 'shake', { amount: 0.34 });
+    pushEvent(act, 'ring', { x: x == null ? 210 : x, y: y == null ? 360 : y, color: '#2ED8A3', startRadius: 14, endRadius: 102 });
+    pushEvent(act, 'burst', { x: x == null ? 210 : x, y: y == null ? 360 : y, count: 22, kind: 'star', colors: ['#2ED8A3', '#FFD93D', '#FFFFFF'], speedMax: 290 });
+    pushEvent(act, 'popup', { x: x == null ? 210 : x, y: (y == null ? 360 : y) - 24, text: text || '🛡 体面盾挽尊！', style: 'burst', badgeColor: '#2ED8A3', color: '#1D1D2C', fontSize: 17, life: 0.92 });
+    return true;
+  }
+
   function finishAct(act, success, decencyDelta, vibeDelta, remark, secretFlag, highlights) {
     if (act.done) return act.result;
     act.done = true;
@@ -60,6 +100,9 @@
       vibeDelta: Math.round(vibeDelta),
       scoreBonus: Math.round(act.scoreBonus || 0),
       skillTag: act.skillTag || '',
+      stuntsThisAct: act.stuntsThisAct || 0,
+      stuntIds: act.stuntIds ? act.stuntIds.slice() : [],
+      shieldSaves: act.shieldSaves || 0,
       secretFlag: secretFlag || null,
       remark: remark || '',
       highlights: highlights || {}
@@ -68,12 +111,16 @@
     return act.result;
   }
 
-  function makeActBase(actIndex, speedMult, tier) {
+  function makeActBase(actIndex, speedMult, tier, opts) {
     var idx = clamp(Math.floor(Number(actIndex) || 0), 0, 7);
     var spd = clamp(Number(speedMult) || 1.0, 0.75, 2.5);
     var t = Math.max(0, Math.floor(Number(tier) || 0));
+    var o = opts || {};
+    var mut = o.mutator || null;
+    var durMult = (mut && typeof mut.durMult === 'number') ? clamp(mut.durMult, 0.78, 1.25) : 1.0;
+    var stuntWinMult = (mut && typeof mut.stuntWindowMult === 'number') ? clamp(mut.stuntWindowMult, 0.85, 1.45) : 1.0;
     var meta = Data ? Data.ACTS[idx] : { duration: 10, winRemark: '过关！', failRemark: '翻车！' };
-    var dur = Math.max(4.8, meta.duration / (1 + (spd - 1) * 0.65));
+    var dur = Math.max(4.6, (meta.duration / (1 + (spd - 1) * 0.65)) * durMult);
     return {
       actIndex: idx,
       id: meta.id,
@@ -82,6 +129,11 @@
       meta: meta,
       elapsed: 0,
       duration: dur,
+      stuntWindowMult: stuntWinMult,
+      shieldAvailable: !!o.hasShield,
+      shieldSaves: 0,
+      stuntsThisAct: 0,
+      stuntIds: [],
       done: false,
       success: false,
       dragging: false,
@@ -111,12 +163,12 @@
   }
 
   function createActState(actIndex, speedMult, tier, opts) {
-    var a = makeActBase(actIndex, speedMult, tier);
+    var a = makeActBase(actIndex, speedMult, tier, opts);
     var o = opts || {};
     var i;
 
     if (a.actIndex === 0) {
-      /* Act 1: Early-8 alternating foot sprint + swept puddle jump + 140ms jump/step buffers */
+      /* Act 1: Early-8 alternating foot sprint + swept puddle jump + 160ms jump/step buffers + Clutch Water-Glide */
       a.dist = 0;
       a.goalDist = 100;
       a.speed = 0;
@@ -127,6 +179,7 @@
       a.tumbleAngle = 0;
       a.jumpY = 0;
       a.jumpVy = 0;
+      a.lastJumpDist = -50;
       a.jumpBufferTimer = 0;
       a.stepBufferFoot = '';
       a.stepBufferTimer = 0;
@@ -184,6 +237,7 @@
       a.bubbles = [];
       a.shards = [];
       a.combo = 0;
+      a.directHitStreak = 0;
       var qList = Data ? Data.QUESTIONS : [];
       /* Widened horizontal spacing to guarantee zero bubble corner collision at any phase */
       var coords = [
@@ -300,6 +354,7 @@
       a.flyingStickers = [];
       a.likesCount = 999;
       a.lastRipAudio = 0;
+      a.lastPeelAt = -10;
       a.lastKeyTugAt = -1;
       a.keyTugBufferTimer = 0;
       a.cardCenterX = 210;
@@ -447,9 +502,16 @@
   function triggerAct1Step(act, foot) {
     if (act.done) return;
     if (act.tumbleTimer > 0 || act.jumpY > 4) {
-      /* 140ms buffered step for landing/tumble recovery (still goes through swept puddle check!) */
-      act.stepBufferFoot = foot;
-      act.stepBufferTimer = 0.14;
+      /* Preserve valid alternating foot across airborne jumps so rhythmic L-R-L taps never trigger a false landing stumble */
+      if (!act.lastFoot || foot !== act.lastFoot) {
+        act.stepBufferFoot = foot;
+        act.stepBufferTimer = 0.16;
+      } else if (act.stepBufferFoot && act.stepBufferFoot !== act.lastFoot) {
+        act.stepBufferTimer = 0.16;
+      } else {
+        act.stepBufferFoot = foot;
+        act.stepBufferTimer = 0.14;
+      }
       return;
     }
     act.steps++;
@@ -457,6 +519,11 @@
     if (foot === 'right') act.rightPad.pulse = 1;
 
     if (act.lastFoot && act.lastFoot === foot) {
+      if (consumeShieldSave(act, 165, act.mascotY - 40, '🛡 假装系鞋带！强行挽尊！')) {
+        act.lastFoot = '';
+        act.speed = Math.max(24, act.speed * 0.85);
+        return;
+      }
       act.tumbles++;
       act.tumbleTimer = 0.54;
       act.speed = Math.max(8, act.speed * 0.24);
@@ -475,6 +542,9 @@
     act.streak++;
     var impulse = 25 + Math.min(act.streak, 10) * 2.1;
     act.speed = clamp(Math.max(act.speed + 18, impulse), 0, 78);
+    if (act.streak % 5 === 0) {
+      emitFeverPulse(act, 7);
+    }
     pushEvent(act, 'spring', { sx: 1.14, sy: 0.88 });
     pushEvent(act, 'sfx', { name: 'step', combo: Math.min(act.streak, 12) });
     pushEvent(act, 'burst', { x: 108, y: act.mascotY + 42, count: 5, kind: 'dot', colors: ['#E5D2B5', '#FFD93D'], speedMax: 130 });
@@ -487,6 +557,7 @@
       return;
     }
     act.jumpVy = -415;
+    act.lastJumpDist = act.dist;
     act.jumpBufferTimer = 0;
     pushEvent(act, 'spring', { sx: 0.84, sy: 1.22 });
     pushEvent(act, 'sfx', { name: 'jump', pitch: 1.1 });
@@ -536,10 +607,17 @@
     var bombChance = isRage ? 0.14 : (0.3 + act.tier * 0.04);
 
     var forceMeat = false;
+    var baseVyEst = 208 * (1 + (act.speedMult - 1) * 0.42);
+    var fallSec = (act.trayY - 224) / Math.max(120, baseVyEst);
+    var catchableWindow = Math.max(1.5, act.duration - fallSec);
     if (act.bombRun >= 2) forceMeat = true;
     if (act.totalSpawned <= 2 && act.meatSpawned === 0) forceMeat = true;
-    if (act.elapsed >= act.duration * 0.5 && act.meatSpawned < act.goalMeat + 2) {
-      bombChance = Math.min(bombChance, 0.14);
+    var expectedMeatByNow = Math.ceil((act.elapsed / catchableWindow) * (act.goalMeat + 2));
+    if (act.meatSpawned < expectedMeatByNow) {
+      forceMeat = true;
+    }
+    if (act.elapsed >= catchableWindow * 0.52 && act.meatSpawned < act.goalMeat + 3) {
+      bombChance = Math.min(bombChance, 0.12);
     }
 
     var isBomb = !forceMeat && Math.random() < bombChance;
@@ -647,6 +725,13 @@
     st.peelRatio = 1;
     var pctLeft = Math.max(0, 1 - act.peeledCount / Math.max(1, act.goalPeel));
     act.likesCount = act.peeledCount >= act.goalPeel ? 3 : Math.max(12, Math.round(999 * pctLeft));
+    if (act.elapsed - act.lastPeelAt <= 1.15 * act.stuntWindowMult) {
+      emitStunt(act, 'chain_peel', '刺啦连撕', 30, 45, st.homeX, st.homeY - 28);
+      pushEvent(act, 'popup', { x: st.homeX, y: st.homeY - 40, text: '★ 刺啦连撕! +45', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 16 });
+    } else {
+      emitFeverPulse(act, 14);
+    }
+    act.lastPeelAt = act.elapsed;
     pushEvent(act, 'hitstop', { ms: 32 });
     pushEvent(act, 'sfx', { name: 'rip', combo: act.peeledCount * 2 });
     pushEvent(act, 'shake', { amount: 0.28 });
@@ -663,8 +748,10 @@
     act.dragging = false;
     act.dragTarget = null;
     act.outroTimer = 0.85;
-    if (act.elapsed <= 4.5) {
-      addSkill(act, 80, '闪电破局!');
+    if (act.elapsed <= 5.5 * act.stuntWindowMult) {
+      emitStunt(act, 'flash_hack', '闪电破墙', 55, 90, 210, 320);
+    } else {
+      emitFeverPulse(act, 30);
     }
     if (act.lockedSolution && act.lockedSolution !== solution) {
       addSkill(act, 120, '见招拆招!');
@@ -779,12 +866,9 @@
     act.slappedDemons++;
     act.activeTargetIdx = (act.activeTargetIdx + 1) % act.demons.length;
     act.targetSwitchTimer = 1.8;
-    addSkill(act, 45, '拍飞焦虑!');
+    emitStunt(act, 'slap_demon', '拍飞焦虑', 30, 45, dm.x, dm.y - 20);
     pushEvent(act, 'sfx', { name: 'hit', pitch: 1.3 });
-    pushEvent(act, 'sfx', { name: 'shine', pitch: 1.18, volume: 0.5 });
-    pushEvent(act, 'ring', { x: dm.x, y: dm.y, color: '#FFD93D', startRadius: 10, endRadius: 58 });
-    pushEvent(act, 'burst', { x: dm.x, y: dm.y, count: 12, kind: 'star', colors: ['#FFD93D', '#FF5A5F', '#FFFFFF'] });
-    pushEvent(act, 'popup', { x: dm.x, y: dm.y - 26, text: '拍飞焦虑! +45', style: 'pill', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 15 });
+    pushEvent(act, 'popup', { x: dm.x, y: dm.y - 26, text: '★ 拍飞焦虑! +45', style: 'pill', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 15 });
     pumpAct8Bubble(act, 1.35);
   }
 
@@ -805,7 +889,9 @@
       act.burstDone = true;
       act.celebrateTimer = 0.8;
       if (!act.everBitten) {
-        addSkill(act, 60, '零内耗秒爆!');
+        emitStunt(act, 'zero_bite_boom', '零内耗秒爆', 55, 80, act.bubbleX, act.bubbleY - 40);
+      } else {
+        emitFeverPulse(act, 26);
       }
       pushEvent(act, 'bgm_climax', {});
       pushEvent(act, 'hitstop', { ms: 70 });
@@ -1066,13 +1152,24 @@
       act.dodgedThisWarn = true;
       act.wasHoldingBeforeWarn = false;
       act.dodges++;
-      act.lastDodgeMsg = '丝血躲过！';
-      act.lastDodgeTimer = 0.85;
-      act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + 7);
-      addSkill(act, 30, '丝血躲过!');
-      pushEvent(act, 'sfx', { name: 'shine', pitch: 1.2, volume: 0.7 });
-      pushEvent(act, 'ring', { x: 210, y: 444, color: '#2ED8A3', startRadius: 12, endRadius: 68 });
-      pushEvent(act, 'popup', { x: 210, y: 392, text: '丝血躲过！', style: 'pill', badgeColor: '#2ED8A3', color: '#1D1D2C', fontSize: 18 });
+      var isClutchScroll = act.stateTimer <= 0.22 * act.stuntWindowMult;
+      if (isClutchScroll) {
+        act.lastDodgeMsg = '★ 极限摸鱼！';
+        act.lastDodgeTimer = 0.95;
+        act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + 13);
+        emitStunt(act, 'clutch_scroll', '极限摸鱼', 44, 85, 210, 392);
+        pushEvent(act, 'flash', { color: '#FFD93D', alpha: 0.22, ms: 120 });
+        pushEvent(act, 'popup', { x: 210, y: 386, text: '★ 极限摸鱼! 影帝级 +85', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 18, life: 0.9 });
+      } else {
+        act.lastDodgeMsg = '丝血躲过！';
+        act.lastDodgeTimer = 0.85;
+        act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + 7);
+        addSkill(act, 30, '丝血躲过!');
+        emitFeverPulse(act, 22);
+        pushEvent(act, 'sfx', { name: 'shine', pitch: 1.2, volume: 0.7 });
+        pushEvent(act, 'ring', { x: 210, y: 444, color: '#2ED8A3', startRadius: 12, endRadius: 68 });
+        pushEvent(act, 'popup', { x: 210, y: 392, text: '丝血躲过！', style: 'pill', badgeColor: '#2ED8A3', color: '#1D1D2C', fontSize: 18 });
+      }
     } else if (act.actIndex === 2 && act.dragging && act.dragTarget === 'slingshot' && !act.done) {
       var dx = act.anchorX - act.pullX;
       var dy = act.anchorY - act.pullY;
@@ -1334,7 +1431,10 @@
       act.leftPad.pulse = Math.max(0, act.leftPad.pulse - dt * 5);
       act.rightPad.pulse = Math.max(0, act.rightPad.pulse - dt * 5);
       if (act.jumpBufferTimer > 0) act.jumpBufferTimer = Math.max(0, act.jumpBufferTimer - dt);
-      if (act.stepBufferTimer > 0) act.stepBufferTimer = Math.max(0, act.stepBufferTimer - dt);
+      if (act.stepBufferTimer > 0) {
+        act.stepBufferTimer = Math.max(0, act.stepBufferTimer - dt);
+        if (act.stepBufferTimer <= 0) act.stepBufferFoot = '';
+      }
       if (act.tumbleTimer > 0) {
         act.tumbleTimer = Math.max(0, act.tumbleTimer - dt);
         act.tumbleAngle += dt * 11.5;
@@ -1371,6 +1471,12 @@
         if (!act.hitPuddles[i] && prevDist <= pz + 2.4 && act.dist >= pz - 2.4) {
           act.hitPuddles[i] = true;
           if (act.jumpY < 20) {
+            if (consumeShieldSave(act, 148, act.mascotY - 30, '🛡 凌空借力！体面保住！')) {
+              act.clearedPuddles++;
+              act.jumpVy = -260;
+              act.speed = clamp(act.speed + 10, 26, 82);
+              continue;
+            }
             act.speed *= 0.45;
             act.tumbles++;
             act.tumbleTimer = 0.28;
@@ -1383,10 +1489,19 @@
             pushEvent(act, 'shake', { amount: 0.3 });
           } else {
             act.clearedPuddles++;
-            act.speed = clamp(act.speed + 14, 0, 84);
-            addSkill(act, 35, '跨坑加速!');
-            pushEvent(act, 'sfx', { name: 'shine', pitch: 1.25, volume: 0.52 });
-            pushEvent(act, 'popup', { x: 164, y: act.mascotY - 82, text: '完美跨坑! +35', style: 'pill', badgeColor: '#2ED8A3', color: '#1D1D2C', fontSize: 16 });
+            var jumpGap = pz - act.lastJumpDist;
+            if (jumpGap >= -2 && jumpGap <= 7.2 * act.stuntWindowMult) {
+              act.speed = clamp(act.speed + 20, 0, 88);
+              emitStunt(act, 'water_glide', '凌波微步', 38, 75, 166, act.mascotY - 82);
+              pushEvent(act, 'flash', { color: '#FFD93D', alpha: 0.2, ms: 110 });
+              pushEvent(act, 'popup', { x: 174, y: act.mascotY - 86, text: '★ 凌波微步! +75', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 17, life: 0.85 });
+            } else {
+              act.speed = clamp(act.speed + 14, 0, 84);
+              addSkill(act, 35, '跨坑加速!');
+              emitFeverPulse(act, 18);
+              pushEvent(act, 'sfx', { name: 'shine', pitch: 1.25, volume: 0.52 });
+              pushEvent(act, 'popup', { x: 164, y: act.mascotY - 82, text: '完美跨坑! +35', style: 'pill', badgeColor: '#2ED8A3', color: '#1D1D2C', fontSize: 16 });
+            }
           }
         }
       }
@@ -1451,17 +1566,24 @@
         }
       } else {
         if (act.holding && act.lookGrace <= 0 && act.blushTimer <= 0) {
-          act.caughtCount++;
-          act.blushTimer = 0.85;
-          act.holding = false;
-          act.dragging = false;
-          pushEvent(act, 'hitstop', { ms: 50 });
-          pushEvent(act, 'flash', { color: '#FF3D5A', alpha: 0.26, ms: 130 });
-          pushEvent(act, 'sfx', { name: 'fail', pitch: 1.0 });
-          pushEvent(act, 'shake', { amount: 0.55 });
-          pushEvent(act, 'popup', { x: 210, y: 382, text: '被抓包！社死！', style: 'burst', badgeColor: '#FF3D5A', color: '#FFFFFF', fontSize: 20 });
-          if (act.caughtCount >= act.maxCaught) {
-            return finishAct(act, false, -12, 4, act.meta.failRemark, null, { act2Caught: act.caughtCount, act2Dodges: act.dodges });
+          if (consumeShieldSave(act, 210, 390, '🛡 举手问个题！丝血圆场！')) {
+            act.blushTimer = 0.55;
+            act.holding = false;
+            act.dragging = false;
+            act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + 6);
+          } else {
+            act.caughtCount++;
+            act.blushTimer = 0.85;
+            act.holding = false;
+            act.dragging = false;
+            pushEvent(act, 'hitstop', { ms: 50 });
+            pushEvent(act, 'flash', { color: '#FF3D5A', alpha: 0.26, ms: 130 });
+            pushEvent(act, 'sfx', { name: 'fail', pitch: 1.0 });
+            pushEvent(act, 'shake', { amount: 0.55 });
+            pushEvent(act, 'popup', { x: 210, y: 382, text: '被抓包！社死！', style: 'burst', badgeColor: '#FF3D5A', color: '#FFFFFF', fontSize: 20 });
+            if (act.caughtCount >= act.maxCaught) {
+              return finishAct(act, false, -12, 4, act.meta.failRemark, null, { act2Caught: act.caughtCount, act2Dodges: act.dodges });
+            }
           }
         }
         if (act.stateTimer <= 0) {
@@ -1576,17 +1698,24 @@
 
             if (pr.hitsThisShot >= 2) {
               act.doubleKills++;
-              addSkill(act, 120, '一箭双杀!');
+              act.directHitStreak++;
+              emitStunt(act, 'double_kill', '一箭双杀', 55, 120, bb.x, bb.y - 20);
               pushEvent(act, 'hitstop', { ms: 65 });
               pushEvent(act, 'flash', { color: '#FFD93D', alpha: 0.28, ms: 140 });
               pushEvent(act, 'shake', { amount: 0.6 });
-              pushEvent(act, 'sfx', { name: 'shine', pitch: 1.35 });
-              pushEvent(act, 'popup', { x: bb.x, y: bb.y - 20, text: '一箭双杀! +120', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 19, life: 0.9 });
+              pushEvent(act, 'popup', { x: bb.x, y: bb.y - 20, text: '★ 一箭双杀! +120', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 19, life: 0.9 });
             } else {
-              pushEvent(act, 'hitstop', { ms: 42 });
-              pushEvent(act, 'shake', { amount: 0.42 });
-              pushEvent(act, 'sfx', { name: 'crack', combo: act.combo * 2 });
-              pushEvent(act, 'popup', { x: bb.x, y: bb.y - 16, text: hitWords[(act.hits - 1) % hitWords.length], style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 19 });
+              act.directHitStreak++;
+              if (act.directHitStreak >= 2 && act.directHitStreak % 2 === 0) {
+                emitStunt(act, 'rapid_roast', '连珠嘴炮', 28, 45, bb.x, bb.y - 24);
+                pushEvent(act, 'popup', { x: bb.x, y: bb.y - 18, text: '★ 连珠嘴炮! +45', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 18 });
+              } else {
+                emitFeverPulse(act, 14);
+                pushEvent(act, 'hitstop', { ms: 42 });
+                pushEvent(act, 'shake', { amount: 0.42 });
+                pushEvent(act, 'sfx', { name: 'crack', combo: act.combo * 2 });
+                pushEvent(act, 'popup', { x: bb.x, y: bb.y - 16, text: hitWords[(act.hits - 1) % hitWords.length], style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 19 });
+              }
             }
             pushEvent(act, 'ring', { x: bb.x, y: bb.y, color: bb.color, startRadius: 12, endRadius: 72 });
             pushEvent(act, 'burst', { x: bb.x, y: bb.y, count: 16, kind: 'star', colors: [bb.color, '#FFD93D', '#FFFFFF'] });
@@ -1613,6 +1742,7 @@
           }
         }
         if (shouldStop || pr.y < -40 || pr.y > LOGICAL_H + 40 || pr.x < -40 || pr.x > LOGICAL_W + 40 || pr.life > 1.8) {
+          if (pr.hitsThisShot === 0) act.directHitStreak = 0;
           act.projectile = null;
         }
       }
@@ -1661,7 +1791,8 @@
       act.spawnTimer -= dt;
       if (act.spawnTimer <= 0) {
         spawnAct4Item(act);
-        act.spawnTimer = (act.rageTimer > 0 ? 0.34 : 0.62) / (1 + (act.speedMult - 1) * 0.38);
+        var paceNormal = Math.min(0.56, Math.max(0.24, (act.duration - 1.25) / 14.5));
+        act.spawnTimer = act.rageTimer > 0 ? Math.max(0.2, paceNormal * 0.58) : paceNormal;
       }
 
       for (i = act.items.length - 1; i >= 0; i--) {
@@ -1680,6 +1811,9 @@
           act.trayScaleX = 1.18;
           act.trayScaleY = 0.84;
           if (it.isBomb) {
+            if (consumeShieldSave(act, act.trayX, act.trayY - 24, '🛡 甩给邻桌！青椒退散！')) {
+              continue;
+            }
             act.caughtBomb++;
             act.meatStreak = 0;
             pushEvent(act, 'hitstop', { ms: 40 });
@@ -1693,7 +1827,13 @@
           } else {
             act.caughtMeat += (it.meatValue || 1);
             act.meatStreak++;
-            if (it.kind === 'knuckle') addSkill(act, 50, '大肘子暴击!');
+            if (it.kind === 'knuckle') {
+              emitStunt(act, 'golden_knuckle', '大肘子暴击', 45, 70, act.trayX, act.trayY - 36);
+            } else if (act.meatStreak === 4 || act.meatStreak === 7) {
+              emitStunt(act, 'meat_streak', '满汉连击', 32, 50, act.trayX, act.trayY - 36);
+            } else {
+              emitFeverPulse(act, 10);
+            }
             if (act.stackedMeats.length < 8) {
               act.stackedMeats.push({ kind: it.kind, ox: (Math.random() - 0.5) * 62, oy: -12 - Math.min(act.stackedMeats.length, 4) * 3 });
             }
@@ -1866,13 +2006,14 @@
             pushEvent(act, 'sfx', { name: 'wok_bonk', combo: act.hits * 2 });
             pushEvent(act, 'ring', { x: t.x, y: t.y, color: t.color, startRadius: 12, endRadius: 64 });
             if (wasCoffee) {
-              addSkill(act, 70, '咖啡折射球!');
-              pushEvent(act, 'popup', { x: t.x, y: t.y + 52, text: '咖啡折射球! +70', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 16 });
+              emitStunt(act, 'coffee_bank', '咖啡折射球', 42, 70, t.x, t.y + 40);
+              pushEvent(act, 'popup', { x: t.x, y: t.y + 52, text: '★ 咖啡折射球! +70', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 16 });
             } else if (wasSpin) {
               act.spinHits++;
-              addSkill(act, 80, '香蕉球绝杀!');
-              pushEvent(act, 'popup', { x: t.x, y: t.y + 52, text: '香蕉球绝杀! +80', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 16 });
+              emitStunt(act, 'banana_blame', '香蕉球绝杀', 42, 80, t.x, t.y + 40);
+              pushEvent(act, 'popup', { x: t.x, y: t.y + 52, text: '★ 香蕉球绝杀! +80', style: 'burst', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 16 });
             } else {
+              emitFeverPulse(act, 16);
               pushEvent(act, 'popup', { x: t.x, y: t.y + 52, text: '哎哟！锅给你！', style: 'speech', badgeColor: '#FFFFFF', color: '#1D1D2C', fontSize: 15 });
             }
             pushEvent(act, 'burst', { x: t.x, y: t.y, count: 14, kind: wasSpin ? 'star' : 'rect', colors: [t.color, '#FFD93D', '#FFFFFF'] });
@@ -1888,17 +2029,24 @@
       act.trailHead = (act.trailHead + 1) % act.trail.length;
 
       if (act.ballY > 622) {
-        act.misses++;
-        act.ballSpin = 0;
-        act.ballX = 210;
-        act.ballY = 360;
-        act.ballVx = (Math.random() < 0.5 ? -1 : 1) * 175 * act.speedMult;
-        act.ballVy = -275 * act.speedMult;
-        pushEvent(act, 'sfx', { name: 'fail', pitch: 0.9, volume: 0.55 });
-        pushEvent(act, 'shake', { amount: 0.32 });
-        pushEvent(act, 'popup', { x: 210, y: 518, text: '漏接背锅！', style: 'burst', badgeColor: '#FF3D5A', color: '#FFFFFF', fontSize: 18 });
-        if (act.misses >= act.maxMisses) {
-          return finishAct(act, false, -10, -4, act.meta.failRemark, null, { act5Hits: act.hits, act5Rally: act.rallyCount });
+        if (consumeShieldSave(act, act.ballX, 556, '🛡 群里发表情包！强行续锅！')) {
+          act.ballSpin = 0;
+          act.ballY = 540;
+          act.ballVx = (act.ballX < 210 ? 1 : -1) * 180 * act.speedMult;
+          act.ballVy = -310 * act.speedMult;
+        } else {
+          act.misses++;
+          act.ballSpin = 0;
+          act.ballX = 210;
+          act.ballY = 360;
+          act.ballVx = (Math.random() < 0.5 ? -1 : 1) * 175 * act.speedMult;
+          act.ballVy = -275 * act.speedMult;
+          pushEvent(act, 'sfx', { name: 'fail', pitch: 0.9, volume: 0.55 });
+          pushEvent(act, 'shake', { amount: 0.32 });
+          pushEvent(act, 'popup', { x: 210, y: 518, text: '漏接背锅！', style: 'burst', badgeColor: '#FF3D5A', color: '#FFFFFF', fontSize: 18 });
+          if (act.misses >= act.maxMisses) {
+            return finishAct(act, false, -10, -4, act.meta.failRemark, null, { act5Hits: act.hits, act5Rally: act.rallyCount });
+          }
         }
       }
 

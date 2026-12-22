@@ -1,18 +1,23 @@
 {
  "schema": 3,
- "checked_at": "2026-12-20T16:50:57+0800",
+ "checked_at": "2026-12-21T15:17:06+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
  },
- "result": "pass",
+ "result": "soft",
  "hard": 0,
- "soft": 0,
- "issues": [],
+ "soft": 1,
+ "issues": [
+  {
+   "level": "soft",
+   "title": "10 个素材不是推荐格式"
+  }
+ ],
  "package": {
-  "files": 8,
-  "bytes": 260000,
-  "digest": "92ae23531682d80ec08ce42e6698530f"
+  "files": 20,
+  "bytes": 915286,
+  "digest": "1bd92f230c2fd3fe83f528194a93ce6c"
  },
  "orientation": {
   "value": "portrait",
@@ -32,8 +37,54 @@
  },
  "audio": 1,
  "permission_preflight": {
-  "candidate_rights": [],
-  "findings": []
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "caches",
+    "file": "js/art.js",
+    "line": 60,
+    "kind": "review_storage",
+    "rights": []
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 187,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 188,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 214,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 215,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
  },
  "external_network": {
   "hit": false,

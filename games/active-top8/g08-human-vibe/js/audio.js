@@ -120,6 +120,7 @@
     var nextNoteTime = 0;
     var currentStep = 0;
     var tempoMult = 1.0;
+    var feverLevel = 0;
     var urgent = false;
     var disposed = false;
 
@@ -331,11 +332,12 @@
 
     function updateFilterBusMood() {
       if (!ctx || !bassFilterBus || !stabFilterBus) return;
-      var hot = urgent || tempoMult >= 1.28;
+      var hot = urgent || tempoMult >= 1.28 || feverLevel >= 2;
+      var warm = feverLevel === 1;
       var t0 = ctx.currentTime;
       try {
-        bassFilterBus.frequency.setTargetAtTime(hot ? 1520 : 880, t0, 0.06);
-        stabFilterBus.frequency.setTargetAtTime(hot ? 3500 : 2200, t0, 0.06);
+        bassFilterBus.frequency.setTargetAtTime(hot ? 1680 : (warm ? 1220 : 880), t0, 0.06);
+        stabFilterBus.frequency.setTargetAtTime(hot ? 3800 : (warm ? 2900 : 2200), t0, 0.06);
       } catch (err) {}
     }
 
@@ -405,7 +407,8 @@
     /* ---------- 64-Step A/B Lookahead Pop-Funk Sequencer ---------- */
 
     function getStepDurationSec() {
-      var effBpm = BASE_BPM * clamp(tempoMult, 0.85, 2.1) * (urgent ? 1.14 : 1.0);
+      var feverTempo = feverLevel >= 2 ? 1.08 : (feverLevel === 1 ? 1.03 : 1.0);
+      var effBpm = BASE_BPM * clamp(tempoMult, 0.85, 2.1) * feverTempo * (urgent ? 1.14 : 1.0);
       return 60 / effBpm / 4;
     }
 
@@ -413,7 +416,8 @@
       var stepDur = getStepDurationSec();
       /* Subtle 54% pop-funk swing on off-16ths */
       var t = rawT + ((step % 2 === 1) ? stepDur * 0.075 : 0);
-      var pitchLift = Math.pow(2, (urgent ? 1 : 0) / 12) * Math.pow(2, clamp((tempoMult - 1) * 1.6, 0, 3) / 12);
+      var feverSemi = feverLevel >= 2 ? 2 : (feverLevel === 1 ? 1 : 0);
+      var pitchLift = Math.pow(2, ((urgent ? 1 : 0) + feverSemi) / 12) * Math.pow(2, clamp((tempoMult - 1) * 1.6, 0, 3) / 12);
 
       /* Track 1: Kick */
       if (KICK_64[step]) {
@@ -460,8 +464,14 @@
       var chord = STAB_MAP[step];
       if (chord) {
         for (var ci = 0; ci < chord.length; ci++) {
-          playToneDirect(t, chord[ci] * pitchLift, chord[ci] * pitchLift, stepDur * 0.85, 'triangle', 0.07, stabFilterBus);
+          playToneDirect(t, chord[ci] * pitchLift, chord[ci] * pitchLift, stepDur * 0.85, 'triangle', feverLevel >= 2 ? 0.092 : 0.07, stabFilterBus);
         }
+      }
+      /* Track 5: Adaptive Fever Funk Sparkle Arp (0 filter allocs, layered cleanly on shared stabFilterBus) */
+      if (feverLevel >= 1 && (step % 4 === 2 || (feverLevel >= 2 && step % 2 === 1))) {
+        var arpBase = lead > 0 ? lead : 523.25;
+        var arpMult = (step % 8 === 2 || step % 8 === 5) ? 2.0 : 1.5;
+        playToneDirect(t, arpBase * arpMult * pitchLift, arpBase * arpMult * pitchLift * 1.004, stepDur * 0.55, 'sine', feverLevel >= 2 ? 0.088 : 0.055, stabFilterBus);
       }
     }
 
@@ -553,6 +563,13 @@
       updateFilterBusMood();
     }
 
+    function setFeverLevel(level) {
+      var lv = clamp(Math.floor(Number(level) || 0), 0, 2);
+      if (lv === feverLevel) return;
+      feverLevel = lv;
+      updateFilterBusMood();
+    }
+
     function setUrgency(flag) {
       urgent = !!flag;
       updateFilterBusMood();
@@ -641,6 +658,13 @@
         playTone(659.25, 659.25, 0.09, 'triangle', 0.3, sfxGain, 0.08);
         playTone(783.99, 783.99, 0.09, 'triangle', 0.3, sfxGain, 0.16);
         playTone(1046.5, 1046.5, 0.24, 'sine', 0.34, sfxGain, 0.24);
+      } else if (kind === 'fever') {
+        duckBgm(0.24, 0.62);
+        var fNotes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        for (var fi = 0; fi < fNotes.length; fi++) {
+          playTone(fNotes[fi], fNotes[fi] * 1.015, 0.14, fi >= 3 ? 'triangle' : 'sawtooth', 0.26, sfxGain, fi * 0.06, 3200);
+        }
+        playNoiseBurst(0.16, 5200, 1.4, 0.2, 'highpass', 0.16);
       }
     }
 
@@ -825,6 +849,19 @@
           playTone(783.99, 783.99, 0.15, 'triangle', 0.36 * vol, sfxGain, 0.18);
           playTone(1046.5, 1046.5, 0.36, 'sine', 0.38 * vol, sfxGain, 0.28);
           break;
+        case 'stunt':
+          playTone(587.33 * pitch, 880 * pitch, 0.09, 'triangle', 0.34 * vol, sfxGain, 0);
+          playTone(880 * pitch, 1174.66 * pitch, 0.15, 'sine', 0.32 * vol, sfxGain, 0.055);
+          playNoiseBurst(0.055, 4800, 1.8, 0.14 * vol, 'highpass', 0.02);
+          break;
+        case 'shield_save':
+          duckBgm(0.38, 0.36);
+          playTone(480 * pitch, 460 * pitch, 0.22, 'triangle', 0.34 * vol, sfxGain, 0);
+          playTone(480 * 2.32 * pitch, 460 * 2.32 * pitch, 0.16, 'sine', 0.22 * vol, sfxGain, 0);
+          playTone(480 * 3.87 * pitch, 460 * 3.87 * pitch, 0.11, 'sine', 0.14 * vol, sfxGain, 0);
+          playTone(783.99, 1046.5, 0.18, 'triangle', 0.28 * vol, sfxGain, 0.08);
+          playNoiseBurst(0.05, 3600, 2.0, 0.18 * vol, 'highpass', 0);
+          break;
         default:
           playTone(440 * pitch, 520 * pitch, 0.09, 'sine', 0.26 * vol, sfxGain, 0);
           break;
@@ -904,6 +941,7 @@
       setMuted: setMuted,
       isMuted: isMuted,
       setTempoMult: setTempoMult,
+      setFeverLevel: setFeverLevel,
       setUrgency: setUrgency,
       setBgmMood: setBgmMood,
       triggerAct8Climax: triggerAct8Climax,

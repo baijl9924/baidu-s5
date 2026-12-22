@@ -863,13 +863,33 @@
 
   /* ---------- Fuse Header ---------- */
 
-  function renderFuseHeader(c, act, view) {
+  function renderFuseHeader(c, act, view, hudExtra) {
     var rem = clamp(1 - act.elapsed / act.duration, 0, 1);
     var fuseTopY = clamp((58 - view.offsetY) / view.scale, 16, 70);
     var bx = 24;
     var by = fuseTopY;
     var bw = 372;
     var bh = 16;
+
+    /* Pop-Comic Fever Edge Aura (strictly inside logical frame, zero layout intrusion!) */
+    if (hudExtra && hudExtra.feverTier >= 1) {
+      var ft = hudExtra.feverTier;
+      var tNow = hudExtra.time || act.elapsed || 0;
+      var pulse = 0.55 + 0.45 * Math.sin(tNow * (ft >= 2 ? 12 : 7));
+      c.save();
+      c.strokeStyle = ft >= 2 ? ('rgba(255, 61, 90, ' + (0.34 + pulse * 0.34).toFixed(2) + ')') : ('rgba(255, 159, 28, ' + (0.24 + pulse * 0.24).toFixed(2) + ')');
+      c.lineWidth = ft >= 2 ? 9 : 6;
+      c.strokeRect(5, 5, LW - 10, LH - 10);
+      if (ft >= 2) {
+        c.strokeStyle = 'rgba(255, 217, 61, ' + (0.45 + pulse * 0.4).toFixed(2) + ')';
+        c.lineWidth = 3;
+        c.setLineDash(DASH_8_6);
+        c.strokeRect(11, 11, LW - 22, LH - 22);
+        c.setLineDash(DASH_NONE);
+      }
+      c.restore();
+    }
+
     drawComicBoxOn(c, bx, by, bw, bh, 8, '#FFFFFF', INK, 3);
     roundRectPath(c, bx + 2, by + 2, Math.max(8, (bw - 4) * rem), bh - 4, 6);
     c.fillStyle = rem < 0.28 ? '#FF3D5A' : act.meta.accent;
@@ -885,19 +905,69 @@
     else if (act.actIndex === 6) tag = act.lockedSolution ? '补丁 99.9%' : '破局 99.9%';
     else if (act.actIndex === 7) tag = '充气 ' + Math.round(act.inflation) + '%';
 
-    var pillY = by + 22;
-    drawComicBoxOn(c, 24, pillY, 114, 26, 8, '#FFFFFF', INK, 2);
+    var pillY = by + 21;
+    drawComicBoxOn(c, 24, pillY, 108, 25, 8, '#FFFFFF', INK, 2);
     c.font = '900 12px system-ui, sans-serif';
     c.fillStyle = INK;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(tag, 81, pillY + 13);
+    c.fillText(tag, 78, pillY + 12.5);
 
-    drawComicBoxOn(c, 144, pillY, 252, 26, 8, act.meta.accentSoft || '#FFECCF', INK, 2);
+    drawComicBoxOn(c, 138, pillY, 258, 25, 8, act.meta.accentSoft || '#FFECCF', INK, 2);
     c.font = '800 11px system-ui, sans-serif';
     c.fillStyle = INK;
     var hintStr = (view && view.preferKeyHint && act.meta.keyHint) ? act.meta.keyHint : act.meta.shortHint;
-    c.fillText(hintStr, 270, pillY + 13, 242);
+    c.fillText(hintStr, 267, pillY + 12.5, 248);
+
+    /* Row 3: Compact Vibe Fever Gauge + Clutch Shield / Mutator Status (cleanly above y=144!) */
+    if (hudExtra) {
+      var fv = clamp(Math.round(hudExtra.fever || 0), 0, 100);
+      var fTier = hudExtra.feverTier || 0;
+      var rowY = pillY + 29;
+      var fw = 242;
+      drawComicBoxOn(c, 24, rowY, fw, 20, 9, '#1D1D2C', INK, 2, 2.2);
+      if (fv > 0) {
+        roundRectPath(c, 26, rowY + 2, Math.max(10, (fw - 4) * (fv / 100)), 16, 7);
+        c.fillStyle = fTier >= 2 ? '#FF3D5A' : (fTier === 1 ? '#FF9F1C' : '#FFD93D');
+        c.fill();
+      }
+      c.font = '900 10.5px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      var feverLabel = fTier >= 2
+        ? '★ MAX 影帝狂热 ×3！'
+        : (fTier === 1 ? ('🔥 狂热 ×2 上头 ' + fv + '%') : ('🔥 活人狂热 ' + fv + '%'));
+      c.fillStyle = (fTier >= 2 || fv < 38) ? '#FFFFFF' : INK;
+      c.fillText(feverLabel, 24 + fw * 0.5, rowY + 10.5);
+
+      var shBg = hudExtra.shield ? '#2ED8A3' : '#FFF8E7';
+      drawComicBoxOn(c, 272, rowY, 124, 20, 9, shBg, INK, 2, 2.2);
+      c.font = '900 10.5px system-ui, sans-serif';
+      c.fillStyle = INK;
+      var rightTxt = hudExtra.shield
+        ? '🛡 体面急救盾'
+        : ((hudExtra.mutator && hudExtra.mutator.id !== 'standard') ? hudExtra.mutator.shortLabel + '×' + hudExtra.mutator.scoreMult : '满狂热赠🛡盾');
+      c.fillText(rightTxt, 334, rowY + 10.5, 116);
+
+      /* Flying pop-comic audience danmaku (strictly in safe corridor y=136..142) */
+      var dmList = hudExtra.danmaku;
+      if (dmList && dmList.length) {
+        c.save();
+        c.font = '900 11px system-ui, sans-serif';
+        c.textAlign = 'left';
+        c.textBaseline = 'middle';
+        for (var di = 0; di < dmList.length; di++) {
+          var dm = dmList[di];
+          var dW = getCachedTextWidth(c, c.font, dm.text) + 18;
+          var dy = rowY + 26 + (di % 2) * 18;
+          c.globalAlpha = clamp(dm.alpha == null ? 0.92 : dm.alpha, 0, 1);
+          drawComicBoxOn(c, dm.x, dy, dW, 20, 10, dm.bg || '#FFFFFF', INK, 1.5, 2);
+          c.fillStyle = dm.color || INK;
+          c.fillText(dm.text, dm.x + 9, dy + 10.5);
+        }
+        c.restore();
+      }
+    }
   }
 
   /* ---------- All 8 Acts Renderers (Fixing Every Single Visual Micro-Defect!) ---------- */
@@ -2805,7 +2875,7 @@
 
   /* ---------- Interludes (Slam / SpeedUp / Verdict with Skill Bonus & Combo!) ---------- */
 
-  function renderSlamIntro(c, act, phaseTimer, phaseDur, view, juice) {
+  function renderSlamIntro(c, act, phaseTimer, phaseDur, view, juice, hudExtra) {
     if (!act) return;
     var p = 1 - phaseTimer / Math.max(0.01, phaseDur);
     var pop = p > 0.88 ? (1 - (p - 0.88) * 2.5) : (0.42 + 0.58 * easeOutBack(clamp(p * 4.5, 0, 1)));
@@ -2882,10 +2952,21 @@
         c.fillText(tierBadge, 115, -129);
       }
     }
+    if (hudExtra && hudExtra.mutator && hudExtra.mutator.id !== 'standard') {
+      drawComicBoxOn(c, -172, -160, 124, 24, 8, hudExtra.mutator.accent || '#FF9F1C', INK, 2, 2);
+      c.font = '900 11px system-ui, sans-serif';
+      c.fillStyle = '#FFFFFF';
+      c.fillText('词条·' + hudExtra.mutator.shortLabel, -110, -148, 114);
+    } else if (hudExtra && hudExtra.feverTier >= 2) {
+      drawComicBoxOn(c, -172, -160, 134, 24, 8, '#FF3D5A', INK, 2, 2);
+      c.font = '900 11px system-ui, sans-serif';
+      c.fillStyle = '#FFD93D';
+      c.fillText('★ FEVER ×3 延续!', -105, -148, 124);
+    }
     c.restore();
   }
 
-  function renderSpeedUpInterlude(c, speedMult, wins, phaseTimer, phaseDur, view, juice, Data) {
+  function renderSpeedUpInterlude(c, speedMult, wins, phaseTimer, phaseDur, view, juice, Data, hudExtra) {
     var p = 1 - phaseTimer / Math.max(0.01, phaseDur);
     var pop = easeOutBack(clamp(p * 3.6, 0, 1));
     drawHalftonePattern(c, '#FF3D5A', 'rgba(255, 217, 61, 0.25)', view, juice);
@@ -2918,10 +2999,16 @@
         : ('★ 已封顶 ' + rank.tier + ' · ' + rank.name + '!');
       c.fillText(rankMsg, 0, 59, 282);
     }
+    if (hudExtra && hudExtra.mutator) {
+      drawComicBoxOn(c, -144, -118, 288, 30, 11, hudExtra.mutator.accent || '#9B5DE5', INK, 3, 2.4);
+      c.font = '900 13px system-ui, sans-serif';
+      c.fillStyle = '#FFFFFF';
+      c.fillText('本轮词条：' + hudExtra.mutator.label + '（得分×' + hudExtra.mutator.scoreMult + '）', 0, -103, 274);
+    }
     c.restore();
   }
 
-  function renderVerdictBanner(c, res, combo, phaseTimer, phaseDur, view, juice, mascotSpring) {
+  function renderVerdictBanner(c, res, combo, phaseTimer, phaseDur, view, juice, mascotSpring, hudExtra) {
     if (!res) return;
     var ok = res.success;
     var p = 1 - phaseTimer / Math.max(0.01, phaseDur);
@@ -3005,10 +3092,16 @@
     c.fillText('活人 ' + vStr, 75, 42);
 
     if (hasBonus) {
-      drawComicBoxOn(c, -118, 66, 236, 26, 12, '#FFD93D', INK, 2, 2.2);
-      c.font = '900 12.5px system-ui, sans-serif';
+      drawComicBoxOn(c, -132, 66, 264, 26, 12, '#FFD93D', INK, 2, 2.2);
+      c.font = '900 12px system-ui, sans-serif';
       c.fillStyle = INK;
-      c.fillText('★ 技巧 +' + res.scoreBonus + (res.skillTag ? (' · ' + res.skillTag) : ''), 0, 79, 224);
+      var fTag = (hudExtra && hudExtra.feverTier >= 2) ? ' · FEVER×3' : ((hudExtra && hudExtra.feverTier === 1) ? ' · 狂热×2' : '');
+      c.fillText('★ 骚操作 +' + res.scoreBonus + (res.skillTag ? (' · ' + res.skillTag) : '') + fTag, 0, 79, 250);
+    } else if (hudExtra && hudExtra.feverTier >= 1) {
+      drawComicBoxOn(c, -120, 66, 240, 24, 12, hudExtra.feverTier >= 2 ? '#FF3D5A' : '#FF9F1C', INK, 2, 2);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = '#FFFFFF';
+      c.fillText(hudExtra.feverTier >= 2 ? '★ MAX 影帝狂热 ×3 生效中！' : ('🔥 活人狂热 ×2 · ' + Math.round(hudExtra.fever || 0) + '%'), 0, 78, 228);
     }
     c.restore();
   }

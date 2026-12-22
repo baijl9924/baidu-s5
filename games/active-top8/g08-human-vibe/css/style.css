@@ -363,7 +363,56 @@ body {
 .title-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+}
+
+.mutator-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.mutator-chip {
+  min-height: 34px;
+  padding: 4px 4px;
+  border-radius: 11px;
+  border: 2.5px solid var(--ink);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 3px 0 var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.mutator-chip:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.mutator-chip.active {
+  background: var(--sun);
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink), 0 0 0 2px var(--coral);
+}
+
+.mutator-chip:focus {
+  outline: none;
+}
+
+.mutator-chip:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.hud-pill.fever-hot {
+  background: #fff4c2;
+  border-color: #ff3d5a;
 }
 
 .btn-start-primary {
@@ -978,6 +1027,11 @@ body {
     font-size: 16px;
   }
 
+  .mutator-chip {
+    min-height: 33px;
+    font-size: 11px;
+  }
+
   .modal-card {
     padding: 9px 10px;
   }
@@ -1022,6 +1076,62 @@ body {
 
   .poster-img {
     max-height: min(50vh, 290px);
+  }
+}
+
+/* Short desktop windows (<= 580px height, e.g. 1280x500): compact title spacing so zero buttons clip */
+@media (max-height: 580px) {
+  :root {
+    --play-top: calc(var(--safe-top) + 46px);
+  }
+
+  .title-head {
+    gap: 3px;
+  }
+
+  .zine-badge {
+    font-size: 10px;
+    padding: 2px 9px;
+  }
+
+  .title-line-top {
+    font-size: 25px;
+  }
+
+  .title-line-sub {
+    font-size: 13.5px;
+    padding: 2px 10px;
+    margin-top: 2px;
+  }
+
+  .game-tagline {
+    font-size: 10px;
+    padding: 2px 7px;
+  }
+
+  .title-spacer {
+    min-height: 44px;
+  }
+
+  .title-actions {
+    gap: 5px;
+  }
+
+  .mutator-chip {
+    min-height: 28px;
+    font-size: 10.5px;
+  }
+
+  .btn-start-primary {
+    min-height: 36px;
+    font-size: 14px;
+    padding: 6px 10px;
+  }
+
+  .s5-btn {
+    min-height: 34px;
+    padding: 6px 8px;
+    font-size: 12.5px;
   }
 }
 
