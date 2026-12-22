@@ -1,0 +1,870 @@
+:root {
+  --paper: #f4efe4;
+  --paper-warm: #ebe3d0;
+  --grid: #d4e1ec;
+  --cobalt: #1652b8;
+  --cobalt-dark: #0f3b88;
+  --water: #5caee8;
+  --vermilion: #d83a2a;
+  --vermilion-dark: #a6281c;
+  --ink: #1e2329;
+  --ink-soft: #4e5660;
+  --gold: #e5a414;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), 88px);
+  --capsule-w: 116px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+#stage {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  touch-action: none;
+  background-color: var(--paper);
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+/* 顶部双行紧凑孔版油印 HUD：x: 12..252, y: 10..56，移动端右侧绝对避开 116x56 胶囊 */
+.hud-top {
+  position: fixed;
+  top: 10px;
+  top: calc(var(--safe-top) + 10px);
+  left: 12px;
+  right: 124px;
+  right: calc(var(--capsule-w) + 8px);
+  max-width: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.hud-readout {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  background: rgba(244, 239, 228, 0.93);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--cobalt);
+  pointer-events: none;
+}
+
+.hud-row {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.22;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.hud-row-sub {
+  margin-top: 2px;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+}
+
+.hud-clock {
+  color: var(--vermilion);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-score {
+  color: var(--cobalt);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-saved {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-sep {
+  color: #9ba5b0;
+  font-weight: 600;
+}
+
+.hud-tier {
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.hud-stamps {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.stamp-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--vermilion);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--vermilion);
+  background: rgba(216, 58, 42, 0.12);
+}
+
+.stamp-dot.is-off {
+  border-color: #b7b0a1;
+  color: #b7b0a1;
+  background: transparent;
+  text-decoration: line-through;
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.stamp-tool-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+  transform: rotate(-1.5deg);
+}
+
+.stamp-tool-btn:active {
+  transform: translate(1px, 1px) rotate(-1.5deg);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.stamp-tool-btn.is-muted {
+  color: #8c8476;
+  border-color: #8c8476;
+  box-shadow: 1px 1px 0 #8c8476;
+  text-decoration: line-through;
+}
+
+/* 底部独立孔版油印「吨！」圆戳：中心 y = H - 122px，外沿严高于底部 88px 安全区 */
+.gulp-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 93px;
+  bottom: calc(var(--safe-bottom) + 5px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 26;
+  pointer-events: none;
+}
+
+.gulp-stamp {
+  pointer-events: auto;
+  width: 58px;
+  height: 58px;
+  min-width: 58px;
+  min-height: 58px;
+  border-radius: 50%;
+  border: 3px solid var(--vermilion);
+  background: rgba(244, 239, 228, 0.96);
+  color: var(--vermilion);
+  box-shadow: 0 0 0 3px var(--paper), 3px 3px 0 2px var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  touch-action: none;
+  transform: scale(var(--beat-scale, 1));
+  transition: background-color 0.08s ease, box-shadow 0.08s ease;
+}
+
+.gulp-stamp:active,
+.gulp-stamp.is-pressed {
+  transform: scale(0.90);
+  background: var(--vermilion);
+  color: var(--paper);
+}
+
+.gulp-stamp.is-golden {
+  border-color: var(--cobalt);
+  background: var(--cobalt);
+  color: var(--paper);
+  box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--gold), 3px 3px 0 3px var(--ink);
+}
+
+.gulp-stamp.is-godlike {
+  border-color: var(--vermilion);
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--vermilion), 3px 3px 0 3px var(--ink);
+}
+
+.gulp-stamp.is-cooldown {
+  opacity: 0.72;
+}
+
+.gulp-char {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.gulp-sub {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  margin-top: 1px;
+}
+
+/* 通用弹层与安全区：老内核 88px 硬兜底 + max() */
+.overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 66px 16px 90px 16px;
+  padding-top: calc(var(--safe-top) + 66px);
+  padding-bottom: calc(var(--safe-bottom) + 2px);
+  background: rgba(26, 30, 36, 0.42);
+}
+
+/* 首屏活体海报浮层：完全透明露画布，padding-top >= 66px 确保 375x667 右上 116x56 胶囊 0 侵入 */
+.overlay-title {
+  background: transparent;
+  justify-content: space-between;
+  padding-top: 66px;
+  padding-top: calc(var(--safe-top) + 66px);
+  padding-bottom: 92px;
+  padding-bottom: calc(var(--safe-bottom) + 4px);
+  pointer-events: none;
+}
+
+.poster-top {
+  width: 100%;
+  max-width: 340px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.poster-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 2px solid var(--cobalt);
+  background: var(--paper);
+  color: var(--cobalt);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  box-shadow: 2px 2px 0 var(--vermilion);
+}
+
+.poster-title {
+  margin: 7px 0 4px;
+  font-size: 38px;
+  font-weight: 900;
+  line-height: 1.06;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  text-shadow: 3px 3px 0 var(--water), -1px -1px 0 var(--paper), 1px -1px 0 var(--paper), -1px 1px 0 var(--paper), 1px 1px 0 var(--paper);
+}
+
+.poster-sub {
+  margin: 0;
+  display: inline-block;
+  padding: 2px 8px;
+  background: rgba(244, 239, 228, 0.92);
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1.5px solid var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--vermilion);
+}
+
+.poster-bottom {
+  width: 100%;
+  max-width: 330px;
+  text-align: center;
+  pointer-events: auto;
+}
+
+.poster-tip {
+  margin: 0 0 9px;
+  padding: 4px 10px;
+  background: rgba(244, 239, 228, 0.94);
+  border: 1.5px dashed var(--cobalt);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.poster-cta-row {
+  display: flex;
+  justify-content: center;
+}
+
+.poster-best {
+  margin: 7px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: rgba(244, 239, 228, 0.88);
+  display: inline-block;
+  padding: 1px 8px;
+}
+
+/* 孔版纸质卡片与油印按钮 */
+.riso-sheet {
+  width: 100%;
+  max-width: 342px;
+  padding: 15px;
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--cobalt), 7px 7px 0 var(--ink);
+  position: relative;
+}
+
+.sheet-ribbon {
+  display: inline-block;
+  padding: 2px 8px;
+  background: var(--cobalt);
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  margin-bottom: 6px;
+}
+
+.sheet-title {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.sheet-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.sheet-stats {
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  background: var(--paper-warm);
+  border: 1.5px dashed var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--cobalt);
+}
+
+.sheet-btn-row {
+  display: flex;
+  gap: 10px;
+}
+
+.riso-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 2.5px solid var(--ink);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: transform 0.08s ease;
+}
+
+.riso-btn:active {
+  transform: translate(2px, 2px);
+}
+
+.riso-btn-primary {
+  background: var(--cobalt);
+  color: var(--paper);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.riso-btn-primary:active {
+  background: var(--cobalt-dark);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.riso-btn-vermilion {
+  background: var(--vermilion);
+  color: var(--paper);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.riso-btn-vermilion:active {
+  background: var(--vermilion-dark);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.riso-btn-secondary {
+  background: var(--paper-warm);
+  color: var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+/* 结算《强者体检单》：柔和压暗遮罩避开底层体温管干扰，顶沿 >= 66px，底沿 <= H - 90px */
+.overlay-result {
+  background: rgba(24, 28, 34, 0.58);
+  padding-top: 66px;
+  padding-top: calc(var(--safe-top) + 66px);
+  padding-bottom: 92px;
+  padding-bottom: calc(var(--safe-bottom) + 4px);
+}
+
+.report-sheet {
+  padding: 12px 13px;
+  box-shadow: 5px 5px 0 var(--vermilion), 7px 7px 0 var(--ink);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.report-sheet.is-tearing {
+  transform: translateY(-28px) rotate(-5deg) scale(0.95);
+  opacity: 0;
+}
+
+/* 破纪录斜角朱砂「新纪录」油印章 */
+.new-record-stamp {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 2px 7px;
+  border: 2px solid var(--vermilion);
+  background: rgba(244, 239, 228, 0.92);
+  color: var(--vermilion);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  transform: rotate(12deg);
+  box-shadow: inset 0 0 0 1px rgba(216, 58, 42, 0.45);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.report-head {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  padding-left: 4px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--ink);
+}
+
+/* 证照相框：overflow visible 允许 .clinic-seal 叠在右上角外沿，绝不压盖 .photo-caption */
+.snap-frame {
+  position: relative;
+  width: 86px;
+  height: 86px;
+  flex: 0 0 86px;
+  overflow: visible;
+}
+
+.snap-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--ink);
+  background: var(--paper-warm);
+  box-shadow: 3px 3px 0 var(--cobalt);
+  overflow: hidden;
+}
+
+#result-snap {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.photo-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 1px 4px;
+  background: rgba(30, 35, 41, 0.84);
+  color: var(--paper);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 透明朱砂圆戳位于相框右上角外沿，34x34px 给「校医室」留足 >=6px 干净白缝，弹窗 160ms 后砸纸盖章 */
+.clinic-seal {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(216, 58, 42, 0.88);
+  box-shadow: inset 0 0 0 1.5px rgba(216, 58, 42, 0.45);
+  background: rgba(244, 239, 228, 0.42);
+  color: rgba(216, 58, 42, 0.92);
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1.05;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transform: rotate(-16deg);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.clinic-seal.is-ready {
+  opacity: 0;
+  transform: scale(2.15) rotate(-26deg);
+}
+
+.clinic-seal.is-slammed {
+  animation: clinicSealSlam 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes clinicSealSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.15) rotate(-26deg);
+  }
+  66% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-14deg);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1.03) rotate(-17deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-16deg);
+  }
+}
+
+.report-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--cobalt);
+  letter-spacing: 0.08em;
+}
+
+.report-title {
+  margin: 1px 0 3px;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.08;
+  color: var(--ink);
+}
+
+.report-archetype {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 1px 6px;
+  background: var(--cobalt);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.report-grade-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.grade-stamp {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 2px solid var(--vermilion);
+  color: var(--vermilion);
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.05;
+  transform: rotate(-5deg);
+  background: rgba(216, 58, 42, 0.08);
+}
+
+.result-reason {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.report-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.metric-cell {
+  padding: 4px 7px;
+  border: 1.5px solid var(--ink);
+  background: rgba(235, 227, 208, 0.58);
+}
+
+.metric-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.metric-val {
+  display: block;
+  margin-top: 1px;
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-accent {
+  color: var(--vermilion);
+}
+
+/* 手机端紧凑清醒战利品行 */
+.report-spoils {
+  margin-top: 7px;
+  padding: 4px 8px;
+  border: 1.5px solid rgba(216, 58, 42, 0.45);
+  background: rgba(216, 58, 42, 0.07);
+  color: var(--vermilion-dark);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.report-diag {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border: 1.5px dashed var(--cobalt);
+  background: rgba(92, 174, 232, 0.11);
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.diag-stamp {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  background: var(--cobalt);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.diag-text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.38;
+  color: var(--ink);
+}
+
+.report-foot {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.report-record {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* 桌面端宽屏：HUD 居中对齐主舞台上方，彻底留出左右双翼图鉴与账单 */
+@media (min-width: 960px) {
+  .hud-top {
+    left: 50%;
+    right: auto;
+    width: 356px;
+    max-width: 356px;
+    transform: translateX(-50%);
+  }
+}
+
+/* 桌面矮窗（如 1280x500）极致紧凑防裁切，且绝不压盖左右双翼 */
+@media (max-height: 560px) and (min-width: 720px) {
+  .overlay-title {
+    padding-top: 16px;
+    padding-bottom: 90px;
+  }
+  .poster-top,
+  .poster-bottom {
+    max-width: 266px;
+  }
+  .poster-title {
+    font-size: 27px;
+    margin: 4px 0 2px;
+  }
+  .poster-sub {
+    font-size: 11px;
+  }
+  .poster-tip {
+    margin-bottom: 5px;
+    font-size: 10px;
+    padding: 3px 6px;
+  }
+  .overlay-result {
+    padding-top: 14px;
+    padding-bottom: 90px;
+  }
+  .riso-sheet,
+  .report-sheet {
+    max-width: 340px;
+    padding: 8px 11px;
+  }
+  .report-head {
+    padding-bottom: 6px;
+    padding-left: 4px;
+    gap: 15px;
+  }
+  .snap-frame {
+    width: 66px;
+    height: 66px;
+    flex: 0 0 66px;
+  }
+  .clinic-seal {
+    width: 30px;
+    height: 30px;
+    font-size: 7.5px;
+    top: -8px;
+    right: -7px;
+  }
+  .report-title {
+    font-size: 16px;
+  }
+  .report-grid {
+    margin-top: 5px;
+    gap: 4px;
+  }
+  .metric-cell {
+    padding: 3px 6px;
+  }
+  .metric-val {
+    font-size: 13px;
+  }
+  .report-spoils {
+    margin-top: 5px;
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+  .report-diag {
+    margin-top: 5px;
+    padding: 4px 7px;
+  }
+  .diag-text {
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .report-foot {
+    margin-top: 6px;
+  }
+  .riso-btn {
+    min-height: 36px;
+    padding: 6px 11px;
+    font-size: 13px;
+  }
+}
+
+/* 仅对真机粗指针横屏矮窗弹竖屏提示，桌面端 1280x720 / 1280x500 绝不误触发 */
+.rotate-guard {
+  display: none;
+}
+
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 520px) {
+  .rotate-guard {
+    display: flex;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: var(--paper);
+  }
+}

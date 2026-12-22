@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>强者喝大水</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="强者喝大水主画布"></canvas>
+
+    <!-- 顶部左上双行孔版油印 HUD，移动端右侧严格避让 116x56 胶囊，桌面宽屏居中对齐舞台 -->
+    <header class="hud-top is-hidden" id="hud-top" aria-label="对局状态栏">
+      <div class="hud-readout">
+        <div class="hud-row">
+          <span class="hud-clock" id="hud-time">90.0秒</span>
+          <span class="hud-sep">/</span>
+          <span class="hud-score" id="hud-score">0分</span>
+          <span class="hud-sep">/</span>
+          <span class="hud-saved" id="hud-saved">省¥0</span>
+        </div>
+        <div class="hud-row hud-row-sub">
+          <span class="hud-tier" id="hud-tier">一阶 1.5L</span>
+          <span class="hud-stamps" id="hud-stamps" aria-label="体面印章">
+            <span class="stamp-dot is-on">体</span>
+            <span class="stamp-dot is-on">体</span>
+            <span class="stamp-dot is-on">体</span>
+          </span>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button type="button" class="stamp-tool-btn" id="btn-mute" aria-label="切换声音">声</button>
+        <button type="button" class="stamp-tool-btn" id="btn-pause" aria-label="暂停游戏">停</button>
+      </div>
+    </header>
+
+    <!-- 首屏活体孔版海报浮层（透明露画布，顶部 >= 66px 彻底避开 116x56 胶囊） -->
+    <section class="overlay overlay-title" id="overlay-title" aria-label="游戏首页">
+      <div class="poster-top">
+        <span class="poster-badge">校园晚自习 · 孔版特刊</span>
+        <h1 class="poster-title">强者喝大水</h1>
+        <p class="poster-sub">扛饮水机物理豪饮，控浪吞吨，抽飞奶茶！</p>
+      </div>
+      <div class="poster-bottom">
+        <p class="poster-tip">按住举桶倒水 · 满八成拍「吨！」· 横甩抽飞甜饮</p>
+        <div class="poster-cta-row">
+          <button type="button" class="riso-btn riso-btn-primary" id="btn-start">开吨！扛起第一桶</button>
+        </div>
+        <p class="poster-best" id="title-best">历史最高：0分 · 最高纪录：0.0L</p>
+      </div>
+    </section>
+
+    <!-- 底部独立孔版油印「吨！」圆戳（严高于底部 88px 安全区） -->
+    <div class="gulp-dock is-hidden" id="gulp-dock">
+      <button type="button" class="gulp-stamp" id="btn-gulp" aria-label="截停吞咽">
+        <span class="gulp-char">吨！</span>
+        <span class="gulp-sub" id="gulp-hint">吞咽</span>
+      </button>
+    </div>
+
+    <!-- 暂停油印便签层 -->
+    <section class="overlay is-hidden" id="overlay-pause" aria-label="暂停界面">
+      <div class="riso-sheet pause-sheet">
+        <div class="sheet-ribbon">课间暂歇</div>
+        <h2 class="sheet-title">桶先放桌边</h2>
+        <p class="sheet-note">切后台会自动锁帧并静音，回来接着把这桶喝穿。</p>
+        <div class="sheet-stats" id="pause-summary">当前进度：1.5L 宿舍大水 · 0分</div>
+        <div class="sheet-btn-row">
+          <button type="button" class="riso-btn riso-btn-primary" id="btn-resume">继续豪饮</button>
+          <button type="button" class="riso-btn riso-btn-secondary" id="btn-pause-restart">重开一局</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 峰值帧《强者体检单》结算层（背景柔和压暗，避开底层体温管数字干扰） -->
+    <section class="overlay overlay-result is-hidden" id="overlay-result" aria-label="强者体检单">
+      <div class="riso-sheet report-sheet" id="report-sheet">
+        <span class="new-record-stamp is-hidden" id="res-new-record">新纪录</span>
+        <div class="report-head">
+          <div class="snap-frame">
+            <div class="snap-inner">
+              <canvas id="result-snap" width="160" height="160" aria-label="峰值瞬间抓拍"></canvas>
+              <span class="photo-caption" id="snap-caption">强者实拍</span>
+            </div>
+            <span class="clinic-seal" id="clinic-seal" aria-hidden="true">校医<br>核验</span>
+          </div>
+          <div class="report-meta">
+            <div class="report-kicker">校医室 · 体面核验单</div>
+            <h2 class="report-title">强者体检单</h2>
+            <div class="report-archetype" id="res-archetype">含糖 0% 物理强者</div>
+            <div class="report-grade-row">
+              <span class="grade-stamp" id="result-grade">S</span>
+              <span class="result-reason" id="result-reason">下课电铃响 · 圆满完赛</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="report-grid">
+          <div class="metric-cell">
+            <span class="metric-label">本局功力</span>
+            <strong class="metric-val" id="res-score">0分</strong>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">豪饮总量</span>
+            <strong class="metric-val" id="res-liters">0.0L</strong>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">拒绝甜饮立省</span>
+            <strong class="metric-val metric-accent" id="res-saved">¥0</strong>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">最高阶器皿</span>
+            <strong class="metric-val" id="res-tier">1.5L 宿舍大水</strong>
+          </div>
+        </div>
+
+        <div class="report-spoils" id="res-spoils">清醒战利品：零糖开局 · 下局记得横甩抽飞甜饮！</div>
+
+        <div class="report-diag">
+          <span class="diag-stamp">医嘱</span>
+          <p class="diag-text" id="res-diagnosis">血液含糖 0.00%：蚊子叮一口都嫌寡淡。</p>
+        </div>
+
+        <div class="report-foot">
+          <span class="report-record" id="res-best">历史纪录：0分</span>
+          <button type="button" class="riso-btn riso-btn-vermilion" id="btn-restart">撕单 · 再来一桶</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 仅真机粗指针横屏矮窗提示竖屏，桌面端 1280x720 / 1280x500 绝不误触发 -->
+  <div class="rotate-guard" aria-live="polite">
+    <div class="riso-sheet">
+      <div class="sheet-ribbon">竖屏体验</div>
+      <h2 class="sheet-title">请竖握手机开吨</h2>
+      <p class="sheet-note">竖屏扛饮水机更顺手，转回竖屏立即继续豪饮。</p>
+    </div>
+  </div>
+
+  <script src="./js/audio.js"></script>
+  <script src="./js/physics.js"></script>
+  <script src="./js/renderer.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>
