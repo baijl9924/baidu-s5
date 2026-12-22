@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>幸福者退让：一退清全场</title>
+  <meta name="description" content="轻点转牌滑步退让，引爆暴躁箭连锁清场。">
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body class="state-title">
+  <main id="stage" aria-label="幸福者退让游戏舞台">
+    <canvas id="game-canvas" aria-label="幸福者退让互动棋盘"></canvas>
+
+    <!-- Top / Side Enamel HUD (strictly clears top-right 116x56 capsule & bottom 88px paving) -->
+    <header class="hud-shell" aria-label="状态栏">
+      <div class="hud-left-panel">
+        <div class="enamel-plaque hud-metrics">
+          <div class="metric-chip metric-wave">
+            <span class="metric-label">站台</span>
+            <strong id="hud-wave" class="metric-value">第 1 波</strong>
+          </div>
+          <div class="metric-divider" aria-hidden="true"></div>
+          <div class="metric-chip metric-score">
+            <span class="metric-label">清净分</span>
+            <strong id="hud-score" class="metric-value">0</strong>
+          </div>
+          <div class="metric-divider" aria-hidden="true"></div>
+          <div class="metric-chip metric-hearts">
+            <span class="metric-label">好心情</span>
+            <strong id="hud-hearts" class="metric-value hearts-row" aria-label="剩余3颗心"></strong>
+          </div>
+        </div>
+
+        <div class="enamel-serene" id="serene-wrap" aria-label="淡定连退条">
+          <div class="serene-head">
+            <span id="serene-label" class="serene-title">淡定槽</span>
+            <strong id="hud-mult" class="serene-mult">×1</strong>
+          </div>
+          <div class="serene-track">
+            <div id="serene-fill" class="serene-fill"></div>
+          </div>
+        </div>
+
+        <aside class="desktop-only side-enamel-card side-guide" aria-label="操作指南">
+          <div class="card-stripe"></div>
+          <div class="card-heading">站台乘车守则</div>
+          <ul class="guide-list">
+            <li><span class="key-cap">方向键 / 滑步</span><span>幸福者滑步退让</span></li>
+            <li><span class="key-cap">点主角 / 空格</span><span>淡定喝茶引流红温</span></li>
+            <li><span class="key-cap">点蓝牌</span><span>翻转折返导视牌</span></li>
+            <li><span class="key-cap">右上按钮</span><span>随时暂歇或开关声音</span></li>
+          </ul>
+        </aside>
+      </div>
+
+      <div class="hud-right-panel">
+        <div class="hud-actions">
+          <button type="button" id="btn-mute" class="enamel-btn icon-btn" aria-label="声音开关" aria-pressed="false">
+            <span class="btn-dot sound-on" aria-hidden="true"></span>
+            <span class="btn-text">声</span>
+          </button>
+          <button type="button" id="btn-pause" class="enamel-btn icon-btn" aria-label="暂停游戏">
+            <span class="pause-bars" aria-hidden="true"></span>
+            <span class="btn-text">停</span>
+          </button>
+        </div>
+
+        <aside class="desktop-only side-enamel-card side-status" aria-label="本局态势">
+          <div class="card-stripe stripe-gold"></div>
+          <div class="card-heading">清净广播</div>
+          <div class="status-stat-row">
+            <span>最高一退连清</span>
+            <strong id="side-max-chain">0 连</strong>
+          </div>
+          <div class="status-stat-row">
+            <span>礼让避锋</span>
+            <strong id="side-graze">0 次</strong>
+          </div>
+          <div class="status-stat-row">
+            <span id="side-best-label">站台纪录</span>
+            <strong id="side-best">1200</strong>
+          </div>
+          <p id="side-tip" class="side-tip">轻点转牌滑步退让，引爆暴躁箭连锁清场。</p>
+        </aside>
+      </div>
+    </header>
+
+    <!-- Live Title Overlay: non-blocking backdrop so direct swipe on canvas starts play at 0ms -->
+    <section id="overlay-title" class="overlay-title" aria-label="开始界面">
+      <div class="station-sign">
+        <div class="station-sign-inner">
+          <span class="station-line-pill">清净专线</span>
+          <h1 class="station-title">幸福者退让：一退清全场</h1>
+          <p class="station-subtitle">轻点转牌滑步退让，引爆暴躁箭连锁清场。</p>
+        </div>
+      </div>
+      <div class="title-cta-dock">
+        <button type="button" id="btn-start" class="vermilion-btn">开始试玩</button>
+        <div class="title-hint">点按钮或直接滑动主角开玩</div>
+      </div>
+    </section>
+
+    <!-- Pause Modal Overlay -->
+    <section id="overlay-pause" class="modal-overlay is-hidden" aria-label="暂停界面" aria-hidden="true">
+      <div class="pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+        <div class="pause-header">
+          <span class="station-line-pill">站台暂歇</span>
+          <h2 id="pause-heading" class="pause-title">喝口热茶歇一歇</h2>
+        </div>
+        <p class="pause-desc">退一步海阔天空，随时归位继续清场。</p>
+        <div class="pause-actions">
+          <button type="button" id="btn-resume" class="vermilion-btn">继续游玩</button>
+          <button type="button" id="btn-restart-pause" class="cream-btn" data-action="restart">重开本局</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1990s Punched Cardstock Metro Ticket Game Over Overlay -->
+    <section id="overlay-gameover" class="modal-overlay is-hidden" aria-label="结算车票" aria-hidden="true">
+      <div class="ticket-wrap" role="dialog" aria-modal="true" aria-labelledby="ticket-route-title">
+        <div class="metro-ticket">
+          <div class="ticket-notch notch-left" aria-hidden="true"></div>
+          <div class="ticket-notch notch-right" aria-hidden="true"></div>
+
+          <div class="ticket-top-band">
+            <span id="ticket-serial" class="ticket-serial">清净单程票 · 检票号 1001</span>
+            <span id="ticket-best-tag" class="ticket-serial ticket-best-tag">站台纪录 1200</span>
+          </div>
+
+          <div id="ticket-route-title" class="ticket-route">
+            <span class="ticket-station">幸福站</span>
+            <span class="ticket-arrow-box">
+              <span class="ticket-arrow-track" aria-hidden="true">
+                <span class="ticket-arrow-line"></span>
+                <span class="ticket-arrow-head"></span>
+              </span>
+              <span id="ticket-shift" class="ticket-shift-badge">今日第 1 班</span>
+            </span>
+            <span class="ticket-station">清净站</span>
+          </div>
+
+          <div class="ticket-perf" aria-hidden="true"></div>
+
+          <div class="ticket-body">
+            <div class="ticket-grid">
+              <div class="ticket-cell">
+                <span class="ticket-k">抵达波次</span>
+                <strong id="go-wave" class="ticket-v">第 1 波</strong>
+              </div>
+              <div class="ticket-cell">
+                <span class="ticket-k">最高一退连清</span>
+                <strong id="go-chain" class="ticket-v">0 连</strong>
+              </div>
+              <div class="ticket-cell">
+                <span class="ticket-k">今日礼让避锋</span>
+                <strong id="go-graze" class="ticket-v">×0</strong>
+              </div>
+              <div class="ticket-cell">
+                <span class="ticket-k">城市静音贡献度</span>
+                <strong id="go-quiet" class="ticket-v">0%</strong>
+              </div>
+            </div>
+
+            <div class="ticket-bottom-row">
+              <div class="ticket-score-box">
+                <span class="ticket-k">本局总分</span>
+                <strong id="go-score" class="ticket-score-num">0</strong>
+              </div>
+              <div id="go-stamp-wrap" class="ink-stamp-wrap stamp-tier-0">
+                <span id="go-stamp" class="ink-stamp">心平气和</span>
+                <span id="go-stamp-sub" class="ink-stamp-sub">初入清净线</span>
+              </div>
+            </div>
+
+            <div id="ticket-record-hook" class="ticket-record-hook">下一班车已进站，一滑退让立享清净！</div>
+          </div>
+
+          <div class="ticket-cta-row">
+            <button type="button" id="btn-restart" class="vermilion-btn ticket-restart-btn">再来一局</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./js/audio.js"></script>
+  <script src="./js/levels.js"></script>
+  <script src="./js/sim.js"></script>
+  <script src="./js/render.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-22T19:30:49+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 7,
+  "bytes": 293102,
+  "digest": "0b5f2ad682cc3fbd6b43eb2085fd6edc"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (max-width: 899px) and (orientation: landscape"
+   },
+   {
+    "signal": "media-portrait",
+    "file": "css/style.css",
+    "snippet": "@media (min-width: 600px) and (max-width: 899px) and (orient"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/main.js",
+    "line": 6,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/main.js",
+    "line": 22,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/main.js",
+    "line": 23,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/main.js",
+    "line": 24,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "幸福者退让：一退清全场",
+  "intro": "轻点转牌滑步退让，引爆暴躁箭连锁清场。",
+  "source_mode": "scratch",
+  "confirmed_by_author": false
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.jpg",
+   "ratio": "1:1",
+   "mime": "image/jpeg",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 547722,
+   "md5": "efc1912f570fc3cbfc5225d6ce2240dc",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.jpg",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/jpeg",
+   "width": 756,
+   "height": 1344,
+   "bytes": 676778,
+   "md5": "3f66273dcdce90e576b1e57d39e30e74",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.jpg",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/jpeg",
+   "width": 1344,
+   "height": 756,
+   "bytes": 703351,
+   "md5": "4efe68d125350513ace1a4819088972b",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 233869,
+   "md5": "e78c133eb15474c435525cdbd20a748c",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 288151,
+   "md5": "b356d8b887c9870edb9f6ab0c37141ad",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}
