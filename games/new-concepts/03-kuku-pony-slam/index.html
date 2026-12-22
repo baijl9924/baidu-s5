@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>哭哭马弹飞了！</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="哭哭马弹飞了主画布"></canvas>
+
+    <!-- 顶栏 HUD：左上对齐，严格避开右上 116x56 百度胶囊区；桌面端切为清爽单行 -->
+    <header class="hud-top" aria-label="状态信息栏">
+      <div class="hud-row">
+        <div class="stitch-tag tag-floor" id="hud-floor">0层</div>
+        <div class="stitch-tag tag-score" id="hud-score">0分</div>
+        <button type="button" class="craft-btn" id="btn-mute" aria-label="切换音效">声开</button>
+        <button type="button" class="craft-btn" id="btn-pause" aria-label="暂停游戏">暂停</button>
+      </div>
+      <div class="hud-row hud-row-sub">
+        <div class="stitch-tag tag-combo" id="hud-combo">×1 哭哭马</div>
+        <div class="stitch-tag tag-cushion" id="hud-cushions" aria-label="软棉托底枕数量">枕×1</div>
+      </div>
+    </header>
+
+    <!-- 首屏浮层：紧凑上置，绝不遮挡底部 0 层活体哭哭马，支持直接拖拽画布开弹 -->
+    <section class="overlay overlay-title" id="overlay-title" aria-label="开局界面">
+      <div class="receipt-card title-card">
+        <div class="stamp-badge">裁缝工坊 · 质检返工</div>
+        <h1 class="game-title">哭哭马弹飞了！</h1>
+        <p class="game-intro">拉弹软糯哭哭马，滞空连砸把缝反嘴弹笑！</p>
+        <div class="howto-strip" aria-label="三步玩法提示">
+          <div class="howto-item">
+            <span class="howto-mark mark-pull">拉</span>
+            <span class="howto-txt">反拉弹射<br>退回取消</span>
+          </div>
+          <div class="howto-item">
+            <span class="howto-mark mark-slam">砸</span>
+            <span class="howto-txt">滞空点砸<br>嘴角翻笑</span>
+          </div>
+          <div class="howto-item">
+            <span class="howto-mark mark-aim">按</span>
+            <span class="howto-txt">按住触底<br>慢镜选向</span>
+          </div>
+        </div>
+        <div class="swatch-bar swatch-bar-title" aria-label="毛毡花色快速切换">
+          <span class="swatch-label" id="title-skin-name">朱红原版</span>
+          <div class="swatch-dots" id="title-skin-swatches"></div>
+        </div>
+        <button type="button" class="stamp-btn" id="btn-start">开工弹马</button>
+        <p class="title-hint">点印章或直接拖动画面开始 · 键鼠支持 A/D + 空格</p>
+      </div>
+    </section>
+
+    <!-- 暂停弹层 -->
+    <section class="overlay is-hidden" id="overlay-pause" aria-label="暂停菜单">
+      <div class="receipt-card pause-card">
+        <div class="card-seam"></div>
+        <h2 class="panel-title">工坊小憩</h2>
+        <p class="panel-desc" id="pause-stats">拆线剪刀已定格，喘口气再把哭哭马弹笑！</p>
+        <div class="btn-stack">
+          <button type="button" class="stamp-btn" id="btn-resume">继续弹马</button>
+          <div class="btn-row">
+            <button type="button" class="linen-btn" id="btn-mute-pause">音效：开</button>
+            <button type="button" class="linen-btn" id="btn-restart-pause">重开一局</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 每 12 层红绸剪彩：1-Tap 裁缝改件二选一（带 300ms 防误触锁） -->
+    <section class="overlay is-hidden" id="overlay-patch" aria-label="裁缝改件选择">
+      <div class="receipt-card patch-panel">
+        <div class="ribbon-header">红绸剪彩 · 裁缝改件二选一</div>
+        <p class="patch-sub" id="patch-milestone-text">已闯过 12 层！挑选一件工坊暗线强化</p>
+        <div class="patch-grid" id="patch-grid">
+          <button type="button" class="patch-card" data-patch-idx="0">
+            <span class="patch-icon" aria-hidden="true"></span>
+            <span class="patch-name"></span>
+            <span class="patch-desc"></span>
+          </button>
+          <button type="button" class="patch-card" data-patch-idx="1">
+            <span class="patch-icon" aria-hidden="true"></span>
+            <span class="patch-name"></span>
+            <span class="patch-desc"></span>
+          </button>
+        </div>
+        <p class="patch-lock-hint" id="patch-lock-hint">挑一件顺手的针法</p>
+      </div>
+    </section>
+
+    <!-- 结算回执单：8阶实体红章 + 可搓捏绣绷 + 遥测爆笑复盘 + 差距钩子 + 6色毛毡图鉴 -->
+    <section class="overlay is-hidden" id="overlay-result" aria-label="本局质检回执">
+      <div class="receipt-card result-card">
+        <div class="result-head">
+          <div class="result-title-wrap">
+            <span class="receipt-no" id="result-code">NO.001 · 工坊质检回执单</span>
+            <h2 class="result-heading" id="result-heading">返工暂告一段落</h2>
+          </div>
+          <div class="inspect-stamp" id="result-stamp">
+            <span class="stamp-main" id="result-stamp-label">待返工</span>
+            <span class="stamp-sub" id="result-stamp-sub">嘴还反着呢</span>
+          </div>
+        </div>
+
+        <div class="result-body-row">
+          <div class="hoop-stage">
+            <canvas id="hoop-canvas" width="124" height="124" aria-label="可戳捏哭哭马绣绷"></canvas>
+            <span class="hoop-tip">戳一戳小马解气</span>
+          </div>
+
+          <div class="telemetry-grid">
+            <div class="tele-cell">
+              <span class="tele-label">最高攀登</span>
+              <strong class="tele-val" id="res-floor">0层</strong>
+            </div>
+            <div class="tele-cell">
+              <span class="tele-label">落袋总分</span>
+              <strong class="tele-val tele-accent" id="res-score">0</strong>
+            </div>
+            <div class="tele-cell">
+              <span class="tele-label">历史最高</span>
+              <strong class="tele-val" id="res-best">0</strong>
+            </div>
+            <div class="tele-cell">
+              <span class="tele-label">最长连笑</span>
+              <strong class="tele-val" id="res-chain">0连</strong>
+            </div>
+          </div>
+        </div>
+
+        <p class="recap-note" id="result-recap">小马嘴角还反着呢！起跳后点屏直砸红心，把哭哭马弹笑！</p>
+        <p class="gap-hook" id="result-hook">再冲 6 层就能盖上【初版萌马】质检红章！</p>
+
+        <div class="swatch-bar swatch-bar-result" aria-label="结算毛毡图鉴切换">
+          <span class="swatch-label" id="result-skin-name">毛毡：朱红原版</span>
+          <div class="swatch-dots" id="result-skin-swatches"></div>
+        </div>
+
+        <button type="button" class="stamp-btn" id="btn-restart">再弹一局</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="./js/storage.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/textures.js"></script>
+  <script src="./js/pony.js"></script>
+  <script src="./js/level.js"></script>
+  <script src="./js/game.js"></script>
+</body>
+</html>
