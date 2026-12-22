@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-21T22:00:36+0800",
+ "checked_at": "2026-12-21T23:39:41+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 6,
-  "bytes": 297061,
+  "bytes": 312485,
   "digest": "acd83c15f12f0e76e5bfe39b2b6e6d37"
  },
  "orientation": {
@@ -39,7 +39,7 @@
    {
     "api": "localStorage",
     "file": "js/main.js",
-    "line": 15,
+    "line": 16,
     "kind": "storage",
     "rights": [
      4
@@ -48,7 +48,7 @@
    {
     "api": "localStorage",
     "file": "js/main.js",
-    "line": 24,
+    "line": 25,
     "kind": "storage",
     "rights": [
      4
@@ -57,7 +57,7 @@
    {
     "api": "localStorage",
     "file": "js/main.js",
-    "line": 83,
+    "line": 84,
     "kind": "storage",
     "rights": [
      4
@@ -121,8 +121,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 565741,
-   "md5": "5f69e70a558891a31601624f86108966",
+   "bytes": 608643,
+   "md5": "9c3c08d182d8e9a77119e52d648e7917",
    "source": "screenshot",
    "status": "ok"
   },

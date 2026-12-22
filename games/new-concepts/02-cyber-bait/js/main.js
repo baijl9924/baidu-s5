@@ -6,6 +6,7 @@
   var STORAGE_KEY_MUTE = 'cyber_pond_mute';
   var STORAGE_KEY_CODEX = 'cyber_pond_codex';
   var STORAGE_KEY_STARS = 'cyber_pond_stars';
+  var STORAGE_KEY_TUT = 'cyber_pond_tut';
 
   function getSafeStorage() {
     var mem = {};
@@ -115,6 +116,8 @@
 
   var sim = new window.CyberPondSim(handleSimEvent);
   sim.bestScore = parseInt(store.get(STORAGE_KEY_BEST, '0'), 10) || 0;
+  sim.tutorialDone = store.get(STORAGE_KEY_TUT, '0') === '1';
+  if (sim.guide) sim.guide.enabled = !sim.tutorialDone;
 
   function clearActiveInputs() {
     if (activePointerId !== null) {
@@ -199,6 +202,8 @@
         audio.resumeForGameplay();
       }
       syncAllUI();
+    } else if (name === 'guideComplete') {
+      store.set(STORAGE_KEY_TUT, '1');
     } else if (name === 'gameEnd') {
       clearActiveInputs();
       resultShownAtMs = performance.now();

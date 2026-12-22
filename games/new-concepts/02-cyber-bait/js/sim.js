@@ -79,6 +79,9 @@
 
     this.mode = 'title';
     this.bestScore = 0;
+    this.tutorialDone = false;
+    this.titleDemoTimer = 0;
+    this.titleDemoCycle = 0;
     this.uid = 1;
 
     // Pre-allocated pools
@@ -140,6 +143,15 @@
     this.waveKoiSpawned = 0;
     this.waveFakeGuaranteedDone = false;
     this.endlessMode = false;
+    this.titleDemoTimer = 0;
+    this.titleDemoCycle = 0;
+    this.guide = {
+      enabled: !this.tutorialDone,
+      baited: false,
+      vortexed: false,
+      rescued: false,
+      fakeHintTimer: 0
+    };
 
     this.score = 0;
     this.multiplier = 1;
@@ -246,11 +258,16 @@
   };
 
   CyberPondSim.prototype._seedTitlePond = function () {
-    for (var i = 0; i < 16; i++) {
-      this.spawnEntity('blue', randRange(44, POND_W - 44), randRange(60, POND_H - 60));
+    for (var i = 0; i < 8; i++) {
+      this.spawnEntity('blue', randRange(76, POND_W - 76), randRange(44, 96));
     }
-    this.spawnEntity('koi', 78, 86);
-    this.spawnEntity('koi', 278, 392);
+    for (var j = 0; j < 8; j++) {
+      this.spawnEntity('blue', randRange(76, POND_W - 76), randRange(384, 438));
+    }
+    this.spawnEntity('koi', 66, 76);
+    this.spawnEntity('koi', 292, 412);
+    this.titleDemoTimer = 0.45;
+    this.titleDemoCycle = 0;
     this.spawnRipple(180, 240, 88, 'rgba(247,251,255,0.35)', 1.5);
   };
 
@@ -281,14 +298,23 @@
     this.bannerText = '第 ' + waveNum + ' 波 · ' + def.name;
     this.bannerSub = def.hasBoss
       ? (waveNum === 6 ? '涡波震碎扩音环 · 破三甲夺金龙' : ('涡波震碎扩音环 · 破瓷甲夺活人'))
-      : ('清塘目标：捞起 ' + def.koiQuota + ' 条真活人');
+      : (waveNum === 1 && this.guide && this.guide.enabled
+        ? '①点水丢米 → ②划过搅涡 → ③点或划金环活人'
+        : ('清塘目标：捞起 ' + def.koiQuota + ' 条真活人'));
     this.bannerTimer = 1.6;
 
+    if (waveNum >= 3 && this.guide && this.guide.enabled) {
+      this.guide.enabled = false;
+    }
+
     if (waveNum === 1) {
+      var guided = this.guide && this.guide.enabled;
       for (var i = 0; i < 10; i++) {
-        this.spawnEntity('blue', randRange(50, POND_W - 50), randRange(86, POND_H - 80));
+        var bx = guided ? randRange(132, 238) : randRange(50, POND_W - 50);
+        var by = guided ? randRange(272, 352) : randRange(86, POND_H - 80);
+        this.spawnEntity('blue', bx, by);
       }
-      this.spawnEntity('koi', 74, 128);
+      this.spawnEntity('koi', 76, 132);
       this.waveKoiSpawned = 1;
     } else {
       var burst = def.hasBoss ? 6 : 5;
@@ -901,15 +927,61 @@
     return best;
   };
 
+  CyberPondSim.prototype._checkGuideComplete = function () {
+    if (this.guide && this.guide.enabled && this.guide.baited && this.guide.vortexed && this.guide.rescued) {
+      this.guide.enabled = false;
+      this.tutorialDone = true;
+      this.emit('guideComplete', {});
+    }
+  };
+
+  CyberPondSim.prototype._findSoloKoiNear = function (x, y) {
+    var best = null;
+    var bestD2 = 1e9;
+    for (var i = 0; i < this.entities.length; i++) {
+      var e = this.entities[i];
+      if (!e.alive || e.type !== 'koi' || e.diveTimer > 0) continue;
+      if (!(e.cleanSolo || e.shieldTimer > 0)) continue;
+      var pad = e.isDragonKoi ? 44 : 38;
+      var d2 = distSq(x, y, e.x, e.y);
+      if (d2 <= pad * pad && d2 < bestD2) {
+        bestD2 = d2;
+        best = e;
+      }
+    }
+    return best;
+  };
+
   CyberPondSim.prototype._executeTapAt = function (rawX, rawY) {
     var x = clamp(rawX, BAIT_MARGIN, POND_W - BAIT_MARGIN);
     var y = clamp(rawY, BAIT_MARGIN, POND_H - BAIT_MARGIN);
+
+    // Priority 0: Direct tap on an isolated Real Koi => scoop it cleanly (never dump rice onto it!)
+    var soloKoi = this._findSoloKoiNear(rawX, rawY);
+    if (soloKoi) {
+      this._rescueKoi(soloKoi);
+      return;
+    }
 
     // Priority 1: Tap on boiling bait => directly detonate vortex (never waste 2nd scoop!)
     var boiling = this._findBoilingBaitNear(rawX, rawY, 50);
     if (boiling) {
       this._detonateBait(boiling, 1, 0, -1, false);
       return;
+    }
+
+    // Gentle onboarding guard: if tapping directly on a crowded Real Koi, remind player to lure blue fish away first
+    if (this.guide && this.guide.enabled && !this.guide.rescued) {
+      for (var k = 0; k < this.entities.length; k++) {
+        var ck = this.entities[k];
+        if (ck.alive && ck.type === 'koi' && ck.diveTimer <= 0 && !ck.cleanSolo && ck.shieldTimer <= 0) {
+          if (distSq(rawX, rawY, ck.x, ck.y) <= 26 * 26) {
+            this.spawnFloatingText(ck.x, ck.y - 20, '蓝鱼太挤！点远处丢米引开', '#ff8e52', 0.98);
+            this.spawnRipple(ck.x, ck.y, 34, 'rgba(255, 130, 72, 0.7)', 1.8);
+            return;
+          }
+        }
+      }
     }
 
     // Priority 2: Tap on existing unboiled Lv.1 bait => upgrade to Lv.2 满汉大窝
@@ -926,6 +998,7 @@
         b.radius = this.hasSlip('S1') ? 190 * 1.4 : 190;
         b.life = 4.8;
         b.maxLife = 4.8;
+        if (this.guide && this.guide.enabled) this.guide.baited = true;
         this.spawnRipple(b.x, b.y, 74, 'rgba(255, 214, 102, 0.85)', 2.8);
         this.spawnFloatingText(b.x, b.y - 14, '满汉大窝！', '#ffd147', 1.05);
         this.emit('baitDrop', { level: 2 });
@@ -943,6 +1016,7 @@
     this.scoops--;
     var isGold = this.feverTimer > 0;
     this._createBait(x, y, isGold ? 2 : 1, 0, isGold, 0);
+    if (this.guide && this.guide.enabled) this.guide.baited = true;
     this.emit('baitDrop', { level: isGold ? 2 : 1, gold: isGold });
   };
 
@@ -1077,6 +1151,11 @@
       if (nearBots >= 5) {
         this._spawnVortex(mx, my, 82, 1, dirX, dirY, 0, false);
         st.strokeVortexed = true;
+        if (this.guide && this.guide.enabled) {
+          this.guide.baited = true;
+          this.guide.vortexed = true;
+          this._checkGuideComplete();
+        }
         this._checkDualClear(mx, my);
       }
     }
@@ -1137,6 +1216,11 @@
     }
 
     this._spawnVortex(bait.x, bait.y, blastR, effectiveTier, dirX, dirY, bait.echoGen, bait.isGold || this.feverTimer > 0);
+    if (this.guide && this.guide.enabled) {
+      this.guide.baited = true;
+      this.guide.vortexed = true;
+      this._checkGuideComplete();
+    }
     if (effectiveTier >= 2) {
       this.inputState.strokeClearCd = true;
       this.swipeCooldown = 0;
@@ -1280,6 +1364,11 @@
       this.spawnParticle(koi.x, koi.y, Math.cos(a) * randRange(45, 115), Math.sin(a) * randRange(45, 115), randRange(2.5, 4.8), i % 2 === 0 ? '#ffd147' : '#ff6b1a', 0.65, 'petal');
     }
     this.emit('koiRescue', { multiplier: this.multiplier, isDragon: !!koi.isDragonKoi });
+
+    if (this.guide && this.guide.enabled) {
+      this.guide.rescued = true;
+      this._checkGuideComplete();
+    }
 
     if (koi.isDragonKoi) {
       this.requestSnapshot(95, koi.x, koi.y, '满月封王 · 喜捞金龙活人！', 'victory');
@@ -1634,6 +1723,7 @@
     if (this.basketSplashTimer > 0) this.basketSplashTimer = Math.max(0, this.basketSplashTimer - dt);
     if (this.ladleShake > 0) this.ladleShake = Math.max(0, this.ladleShake - dt);
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+    if (this.guide && this.guide.fakeHintTimer > 0) this.guide.fakeHintTimer = Math.max(0, this.guide.fakeHintTimer - dt);
     if (this.swipeCooldown > 0) this.swipeCooldown = Math.max(0, this.swipeCooldown - dt);
     if (this.strokeFadeTimer > 0) {
       this.strokeFadeTimer = Math.max(0, this.strokeFadeTimer - dt);
@@ -1738,9 +1828,108 @@
   };
 
   CyberPondSim.prototype._stepTitleDemo = function (dt) {
+    if (this.strokeFadeTimer > 0) {
+      this.strokeFadeTimer = Math.max(0, this.strokeFadeTimer - dt);
+      if (this.strokeFadeTimer <= 0) this.strokeTrail = [];
+    }
+
+    // Silent live attract loop in the visible top/bottom pond margins around the title card:
+    // drop white rice -> blue bots swarm -> calligraphic swipe -> swirling whirlpool clears bots!
+    this.titleDemoTimer += dt;
+    var isBottom = (this.titleDemoCycle % 2) === 0;
+    var demoX = isBottom ? 204 : 156;
+    var demoY = isBottom ? 416 : 64;
+
+    if (this.titleDemoTimer >= 0.7 && this.titleDemoTimer < 2.25 && this.baits.length === 0 && this.vortices.length === 0) {
+      this._createBait(demoX, demoY, 1, 0, false, 0);
+    } else if (this.titleDemoTimer >= 2.25 && this.baits.length > 0) {
+      var db = this.baits[0];
+      db.alive = false;
+      this.baits = [];
+      this.strokeTrail = [];
+      for (var si = 0; si <= 6; si++) {
+        var st = si / 6;
+        var sx = db.x - 58 + st * 116;
+        var sy = db.y + 18 - st * 36 - Math.sin(st * Math.PI) * 12;
+        this.strokeTrail.push({ x: sx, y: sy });
+      }
+      this.strokeFadeTimer = 0.38;
+      this.vortices.push({
+        id: this.uid++,
+        x: db.x,
+        y: db.y,
+        vx: 0,
+        vy: 0,
+        radius: 76,
+        chainTier: 1,
+        life: 0.62,
+        maxLife: 0.62,
+        rot: 0,
+        swallowCount: 0,
+        echoGen: 0,
+        isGold: false,
+        refundedScoop: false,
+        echoSpawned: false,
+        midBladesSpawned: false,
+        hasTsunami: false,
+        hasCyclone: false,
+        alive: true
+      });
+      this.spawnRipple(db.x, db.y, 102, 'rgba(130, 245, 248, 0.88)', 3.2);
+      for (var fc = 0; fc < 10; fc++) {
+        var fa = (fc / 10) * Math.PI * 2;
+        this.spawnParticle(db.x + Math.cos(fa) * 12, db.y + Math.sin(fa) * 12, Math.cos(fa) * randRange(65, 125), Math.sin(fa) * randRange(65, 125), randRange(2.0, 3.6), '#e6ffff', 0.36, 'dot');
+      }
+    } else if (this.titleDemoTimer >= 4.2) {
+      this.titleDemoTimer = 0;
+      this.titleDemoCycle++;
+    }
+
+    // Silent bait & vortex simulation for attract background (zero score/audio side effects)
+    this._stepBaits(dt);
+    for (var vi = this.vortices.length - 1; vi >= 0; vi--) {
+      var v = this.vortices[vi];
+      v.life -= dt;
+      v.rot += dt * 14.0;
+      var pullR = v.radius * 1.15;
+      var pullR2 = pullR * pullR;
+      for (var ei = 0; ei < this.entities.length; ei++) {
+        var en = this.entities[ei];
+        if (!en.alive || en.type !== 'blue') continue;
+        var dx = v.x - en.x;
+        var dy = v.y - en.y;
+        var d2 = dx * dx + dy * dy;
+        if (d2 <= pullR2) {
+          var d = Math.sqrt(d2) || 1;
+          en.vx = (dx / d) * 380 - (dy / d) * 180;
+          en.vy = (dy / d) * 380 + (dx / d) * 180;
+          en.swallowBy = v.id;
+          en.vortexPull = clamp(1 - d / pullR, 0.14, 1.0);
+          if (d < 20) {
+            en.alive = false;
+            this.spawnParticle(v.x, v.y, randRange(-70, 70), randRange(-70, 70), 2.8, '#3d86ff', 0.32, 'dot');
+          }
+        }
+      }
+      if (v.life <= 0) {
+        this.vortices.splice(vi, 1);
+      }
+    }
+
+    // Keep demo blue school replenished in top/bottom bands
+    if (this._countType('blue') < 14 && this.vortices.length === 0) {
+      var topBand = Math.random() < 0.5;
+      var ex = Math.random() < 0.5 ? 16 : (POND_W - 16);
+      var ey = topBand ? randRange(40, 92) : randRange(388, 442);
+      var nb = this.spawnEntity('blue', ex, ey);
+      nb.vx = (POND_W * 0.5 - ex) * 0.35;
+      nb.vy = randRange(-14, 14);
+      nb.angle = Math.atan2(nb.vy, nb.vx);
+    }
+
     this._stepEntities(dt);
     this._stepFx(dt);
-    if (Math.random() < dt * 0.9) {
+    if (Math.random() < dt * 0.7) {
       this.spawnRipple(randRange(40, POND_W - 40), randRange(40, POND_H - 40), randRange(24, 52), 'rgba(247,251,255,0.28)', 1.3);
     }
   };
@@ -1768,6 +1957,7 @@
     if (this.wave === 4 && !this.waveFakeGuaranteedDone && this.waveTime >= 2.2) {
       this.waveFakeGuaranteedDone = true;
       this.spawnEntity('fake', POND_W - 62, 128);
+      if (this.guide) this.guide.fakeHintTimer = 4.2;
       this.spawnFloatingText(POND_W - 88, 108, '有假锦鲤混入！丢米验真', '#ffd147', 0.95);
     }
 
@@ -1988,7 +2178,7 @@
       if (!this.endlessMode) {
         this._spawnKoiQuietCorner(true);
         this.bannerText = '金龙大活人现身！';
-        this.bannerSub = '划过金龙大活人，即刻封王通关！';
+        this.bannerSub = '点或划过金龙大活人，即刻封王通关！';
         this.bannerTimer = 1.9;
       } else {
         this._spawnKoiQuietCorner(false);
