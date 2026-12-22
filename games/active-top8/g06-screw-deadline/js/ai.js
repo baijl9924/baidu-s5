@@ -530,8 +530,9 @@
     return score - stCnt * (8 + tier * 3);
   }
 
-  function pickNextBoxColor(state) {
+  function pickNextBoxColor(state, opts) {
     if (!state.colorDeck || state.colorDeck.length === 0) return null;
+    var preferStagingMagnet = !!(opts && opts.preferStagingMagnet && state.staging && state.staging.length > 0);
 
     var deckCount = {};
     var unique = [];
@@ -637,7 +638,9 @@
           score -= 70; // Keep opening two toolboxes distinct vibrant colors on cover & move 1!
         }
 
-        if (highTension) {
+        if (preferStagingMagnet && stCnt > 0) {
+          score += 120 * stCnt + Math.min(accCnt, 3) * 14;
+        } else if (highTension) {
           score += rCnt * 58 + stCnt * 50 + Math.min(accCnt, 3) * 16;
           if (avail >= 3 && (rCnt + stCnt) > 0) {
             score += 34;
@@ -675,7 +678,9 @@
     var chosenAvail = chosenR + chosenSt + chosenAcc;
     var reason = 'normal';
 
-    if (stagingLen >= 3 && chosenSt > 0) {
+    if (preferStagingMagnet && chosenSt > 0) {
+      reason = 'fever_magnet';
+    } else if (stagingLen >= 3 && chosenSt > 0) {
       reason = 'rescue_staging';
     } else if (reserveLen > 0 && chosenR > 0) {
       reason = 'rescue_reserve';
@@ -944,7 +949,7 @@
     return { staging: stagingMap, reserve: reserveMap };
   }
 
-  function sealBoxAtSlot(state, slotIndex, events) {
+  function sealBoxAtSlot(state, slotIndex, events, opts) {
     var box = state.activeBoxes[slotIndex];
     if (!box || box.filled < 3) return;
     var sealedColor = box.color;
@@ -965,7 +970,7 @@
     // Advisor Wax-Seal mechanic: every sealed box cracks all remaining board seals BEFORE next box pick!
     decrementSealHits(state, events, slotIndex);
 
-    var nextPick = pickNextBoxColor(state);
+    var nextPick = pickNextBoxColor(state, opts && opts.feverActive ? { preferStagingMagnet: true } : null);
     var nextColor = nextPick ? nextPick.color : null;
     var nextReason = nextPick ? nextPick.reason : null;
     if (nextColor) {
@@ -1152,8 +1157,9 @@
     return state;
   }
 
-  function unscrewBoardScrew(state, screwId) {
+  function unscrewBoardScrew(state, screwId, opts) {
     var events = [];
+    var feverActive = !!(opts && opts.feverActive);
     if (state.status !== 'playing') {
       return { ok: false, reason: 'not_playing', events: events };
     }
@@ -1205,8 +1211,22 @@
       updatePlateAfterScrewRemoval(state, screw.plateId, events, screw.id);
       revealNewlyExposedBlindScrews(state, events, screw.id);
       if (box.filled >= 3) {
-        sealBoxAtSlot(state, boxSlot, events);
+        sealBoxAtSlot(state, boxSlot, events, feverActive ? { feverActive: true } : null);
         autoPullIntoBoxes(state, events);
+        // Fever Overdrive Magnet Surge: if staging still holds a screw, safely lift 1 oldest screw to VIP reserve (100% Mod-3 safe!)
+        if (feverActive && state.staging.length > 0 && state.packedCount < state.totalScrews) {
+          var magScrew = state.staging.shift();
+          magScrew.state = 'reserve';
+          var toResIdx = state.reserve.length;
+          state.reserve.push(magScrew);
+          events.push({
+            type: 'feverMagnetReserve',
+            screwId: magScrew.id,
+            color: magScrew.color,
+            fromIndex: 0,
+            toIndex: toResIdx
+          });
+        }
       }
     } else {
       var stIndex = state.staging.length;
@@ -1469,150 +1489,7 @@
     return { ok: true, events: events, moved: moved };
   }
 
-  // ---- Beam Search Solver & Anti-Trivial Simulator ----
-  function cloneStateForSearch(state) {
-    var plates = [];
-    var screws = [];
-    var screwMap = {};
-    var i;
-    for (i = 0; i < state.plates.length; i++) {
-      var p = state.plates[i];
-      plates.push({
-        id: p.id,
-        layer: p.layer,
-        shape: p.shape,
-        cx: p.cx,
-        cy: p.cy,
-        w: p.w,
-        h: p.h,
-        radius: p.radius,
-        armW: p.armW,
-        armH: p.armH,
-        barH: p.barH,
-        stemW: p.stemW,
-        flipX: p.flipX,
-        angle: p.angle,
-        cornerR: p.cornerR,
-        state: p.state,
-        pivotX: p.pivotX,
-        pivotY: p.pivotY,
-        hingeAngle: p.hingeAngle,
-        hingeMin: p.hingeMin,
-        hingeMax: p.hingeMax
-      });
-    }
-    for (i = 0; i < state.screws.length; i++) {
-      var s = state.screws[i];
-      var sc = {
-        id: s.id,
-        plateId: s.plateId,
-        layer: s.layer,
-        x: s.x,
-        y: s.y,
-        color: s.color,
-        state: s.state,
-        removed: s.removed,
-        blind: s.blind,
-        linkedBy: s.linkedBy,
-        isChainKey: s.isChainKey,
-        sealHits: s.sealHits
-      };
-      screws.push(sc);
-      screwMap[sc.id] = sc;
-    }
-    var staging = [];
-    for (i = 0; i < state.staging.length; i++) {
-      staging.push(screwMap[state.staging[i].id]);
-    }
-    var reserve = [];
-    for (i = 0; i < state.reserve.length; i++) {
-      reserve.push(screwMap[state.reserve[i].id]);
-    }
-    var activeBoxes = [null, null, null];
-    for (i = 0; i < state.activeBoxes.length; i++) {
-      var b = state.activeBoxes[i];
-      if (b) {
-        activeBoxes[i] = {
-          slotIndex: b.slotIndex,
-          color: b.color,
-          filled: b.filled,
-          screwIds: b.screwIds.slice()
-        };
-      }
-    }
-    return {
-      levelIndex: state.levelIndex,
-      plates: plates,
-      screws: screws,
-      colorDeck: state.colorDeck.slice(),
-      maxActiveBoxes: state.maxActiveBoxes,
-      activeBoxes: activeBoxes,
-      staging: staging,
-      reserve: reserve,
-      totalScrews: state.totalScrews,
-      totalBoxes: state.totalBoxes,
-      packedCount: state.packedCount,
-      boxesPacked: state.boxesPacked,
-      moves: state.moves,
-      lastBoxReason: state.lastBoxReason || 'normal',
-      props: { openBox3: 0, packBox1: 0, clearStaging: 0 },
-      status: state.status
-    };
-  }
-
-  function stateSignature(st) {
-    var mask = '';
-    var sealSum = 0;
-    var chainCnt = 0;
-    for (var i = 0; i < st.screws.length; i++) {
-      var s = st.screws[i];
-      mask += s.removed ? '1' : '0';
-      if (!s.removed && s.state === 'board') {
-        if (s.sealHits > 0) sealSum += s.sealHits;
-        if (s.linkedBy) chainCnt++;
-      }
-    }
-    var boxSig = '';
-    for (var j = 0; j < st.maxActiveBoxes; j++) {
-      var b = st.activeBoxes[j];
-      boxSig += b ? (b.color[0] + b.filled) : '_';
-    }
-    return mask + '|' + boxSig + '|' + st.staging.length + '|' + sealSum + '|' + chainCnt;
-  }
-
-  function scoreSearchState(st) {
-    var boxFillSum = 0;
-    var activeColors = {};
-    var i;
-    for (i = 0; i < st.maxActiveBoxes; i++) {
-      var b = st.activeBoxes[i];
-      if (b) {
-        boxFillSum += b.filled;
-        activeColors[b.color] = true;
-      }
-    }
-    var freePlates = 0;
-    for (i = 0; i < st.plates.length; i++) {
-      if (st.plates[i].state !== 'fixed') freePlates++;
-    }
-    var playableMatch = 0;
-    var remChains = 0;
-    var remBlinds = 0;
-    var remSeals = 0;
-    for (i = 0; i < st.screws.length; i++) {
-      var s = st.screws[i];
-      if (s.removed || s.state !== 'board') continue;
-      if (s.linkedBy) remChains++;
-      if (s.blind) remBlinds++;
-      if (s.sealHits > 0) remSeals += s.sealHits;
-      if (activeColors[s.color] && isScrewPlayable(s, st)) {
-        playableMatch++;
-      }
-    }
-    return st.packedCount * 115 + boxFillSum * 26 - st.staging.length * 42 +
-      freePlates * 16 + playableMatch * 15 - remChains * 22 - remBlinds * 10 - remSeals * 18;
-  }
-
+  // ---- Bitmask Beam Search Solver & Anti-Trivial Simulator ----
   function lowestBitIndex(mask) {
     var idx = 0;
     while (mask > 1) {
@@ -3543,6 +3420,12 @@
       key = 'lose';
       mood = 'LOSE';
       statusLabel = DIRECTOR_STATUS.RESCUE || 'AI导演：救场配盒中';
+    } else if (key === 'fever_overdrive' || key === 'fever_magnet') {
+      mood = 'HYPE';
+      statusLabel = DIRECTOR_STATUS.FEVER || '⚡ 狂暴过载：×2得分 + 磁吸清仓';
+    } else if (key === 'rush_win' || key === 'rush_spawn') {
+      mood = 'HYPE';
+      statusLabel = DIRECTOR_STATUS.COMBO || 'AI导演：连击喂球中';
     } else if (key === 'rescue_saved') {
       mood = 'HYPE';
       statusLabel = DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中';

@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-20T17:02:49+0800",
+ "checked_at": "2026-12-21T15:49:13+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "d7bd44602b1d"
@@ -10,9 +10,9 @@
  "soft": 0,
  "issues": [],
  "package": {
-  "files": 8,
-  "bytes": 318606,
-  "digest": "06db8b95a2fdbb6ed572540b18f5f256"
+  "files": 7,
+  "bytes": 420862,
+  "digest": "2de203ddbaf675d539c060afeac5c629"
  },
  "orientation": {
   "value": "portrait",
@@ -39,11 +39,25 @@
    {
     "api": "localStorage",
     "file": "js/game.js",
-    "line": 42,
+    "line": 39,
     "kind": "storage",
     "rights": [
      4
     ]
+   },
+   {
+    "api": "caches",
+    "file": "js/game.js",
+    "line": 249,
+    "kind": "review_storage",
+    "rights": []
+   },
+   {
+    "api": "caches",
+    "file": "js/game.js",
+    "line": 565,
+    "kind": "review_storage",
+    "rights": []
    }
   ]
  },

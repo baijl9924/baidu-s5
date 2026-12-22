@@ -192,6 +192,10 @@
   var plateById = {};
   var feverIntensity = 0;
   var feverDomActive = false;
+  var feverMeter = 0; // 0..100 charge
+  var feverOverdriveTimer = 0; // 0..6.5s active Overdrive window
+  var FEVER_OVERDRIVE_DUR = 6.5;
+  var boxRushTimers = [null, null, null]; // { t, max, color, delay, announced }
   var resultRollup = null;
   var levelRunStats = {
     propsUsed: 0,
@@ -200,7 +204,10 @@
     rescueSaved: false,
     blindsRevealed: 0,
     chainsBroken: 0,
-    sealsShattered: 0
+    sealsShattered: 0,
+    feverCount: 0,
+    rushCleared: 0,
+    magnetPulled: 0
   };
 
   // Lifecycle state
@@ -474,6 +481,9 @@
     pendingResultKind = null;
     resultRollup = null;
     feverIntensity = 0;
+    feverMeter = 0;
+    feverOverdriveTimer = 0;
+    boxRushTimers = [null, null, null];
     if (feverDomActive && document.body) {
       document.body.classList.remove('is-fever');
     }
@@ -486,7 +496,10 @@
       rescueSaved: false,
       blindsRevealed: 0,
       chainsBroken: 0,
-      sealsShattered: 0
+      sealsShattered: 0,
+      feverCount: 0,
+      rushCleared: 0,
+      magnetPulled: 0
     };
     if (resStamp) {
       resStamp.classList.remove('stamp-slam', 'stamp-pending');
@@ -610,7 +623,8 @@
     btnPropOpen3.classList.toggle('pulse-rescue', urgent && !btnPropOpen3.disabled);
     btnPropPack1.classList.toggle('pulse-rescue', inRescue && !btnPropPack1.disabled);
 
-    titleBestStrip.textContent = '最高纪录：' + prefs.bestScore + '分 · 已解锁 ' + Math.min(LEVELS.length, prefs.unlockedLevel + 1) + '/5 关' + (prefs.unlockedLevel >= LEVELS.length ? ' + 无限死线' : '');
+    var endlessSuffix = prefs.endlessBest > 0 ? (' · 无限最高 #' + prefs.endlessBest + ' 轮') : '';
+    titleBestStrip.textContent = '最高纪录：' + prefs.bestScore + '分 · 已解锁 ' + Math.min(LEVELS.length, prefs.unlockedLevel + 1) + '/5 关' + (prefs.unlockedLevel >= LEVELS.length ? ' + 无限死线' : '') + endlessSuffix;
   }
 
   function renderLevelSelectors() {
@@ -671,6 +685,7 @@
   // ---- Processing Atomic Logic Events into Synced Juicy Visuals ----
   function enqueueFlight(opts) {
     inFlightIds[opts.screwId] = true;
+    var turbo = feverOverdriveTimer > 0 ? 0.68 : 1.0;
     var fa = {
       screwId: opts.screwId,
       color: opts.color,
@@ -680,8 +695,8 @@
       ty: opts.ty,
       delay: opts.delay || 0,
       t: 0,
-      unscrewDur: opts.skipUnscrew ? 0 : 0.14,
-      flyDur: opts.flyDur || 0.21,
+      unscrewDur: (opts.skipUnscrew ? 0 : 0.14) * turbo,
+      flyDur: (opts.flyDur || 0.21) * turbo,
       arcLift: opts.arcLift || 44,
       drillThrough: !!opts.drillThrough,
       originKind: opts.originKind || 'board',
@@ -799,6 +814,74 @@
     return { status: 'open' };
   }
 
+  function addFeverCharge(delta) {
+    if (!state || state.status === 'won' || state.status === 'lost') return false;
+    if (feverOverdriveTimer > 0) {
+      if (delta >= 25) {
+        feverOverdriveTimer = Math.min(FEVER_OVERDRIVE_DUR, feverOverdriveTimer + 1.15);
+      }
+      return false;
+    }
+    feverMeter = Math.max(0, Math.min(100, feverMeter + delta));
+    if (feverMeter >= 100) {
+      feverMeter = 100;
+      feverOverdriveTimer = FEVER_OVERDRIVE_DUR;
+      levelRunStats.feverCount++;
+      AudioSys.playFeverTrigger();
+      camera.add(0.26);
+      flasher.trigger('#FFE680', 0.18, Juice.nowMs());
+      particles.emitBurst(STAGE.W * 0.5, STAGE.BOX_Y + 32, 22, {
+        colors: ['#FFD43B', '#FFB703', '#FFF5B8', '#FFFFFF'],
+        speedMin: 75, speedMax: 220, shape: 'confetti', gravity: 280, lifeMin: 0.4, lifeMax: 0.8
+      });
+      floatTexts.emit(STAGE.W * 0.5, STAGE.STAGING_Y - 12, '⚡ 狂暴过载 ×2!', '#FFF3B0', 1.12, { vy: -28, maxLife: 1.05 });
+      return true;
+    }
+    return false;
+  }
+
+  function refillOnePropCharge() {
+    if (!state || !state.props) return null;
+    if (state.props.clearStaging <= 0) {
+      state.props.clearStaging += 1;
+      return '清空孔位';
+    }
+    if (state.props.packBox1 <= 0) {
+      state.props.packBox1 += 1;
+      return '强拆封箱';
+    }
+    if (state.props.openBox3 <= 0 && state.maxActiveBoxes < 3) {
+      state.props.openBox3 += 1;
+      return '加打一孔';
+    }
+    if (state.props.clearStaging < 2) {
+      state.props.clearStaging += 1;
+      return '清空孔位';
+    }
+    if (state.props.packBox1 < 2) {
+      state.props.packBox1 += 1;
+      return '强拆封箱';
+    }
+    return null;
+  }
+
+  function maybeArmRushBox(slotIndex, nextColor, delaySec) {
+    if (!state || !nextColor || state.status !== 'playing') return false;
+    if (state.boxesPacked < 1 || (state.totalBoxes - state.boxesPacked) < 2) return false;
+    if (state.boxesPacked % 2 !== 1) return false;
+    for (var s = 0; s < 3; s++) {
+      if (boxRushTimers[s]) return false;
+    }
+    boxRushTimers[slotIndex] = {
+      t: 14.0,
+      max: 14.0,
+      color: nextColor,
+      delay: Math.max(0.24, delaySec || 0.28),
+      announced: false
+    };
+    return true;
+  }
+
   function processActionEvents(events, actionType) {
     var slotAvailableAt = [0, 0, 0];
     var slotPullSeq = [0, 0, 0];
@@ -822,6 +905,10 @@
     var anyChainBreak = false;
     var anySealCrack = false;
     var anySealShatter = false;
+    var anyFeverTriggered = false;
+    var anyFeverMagnet = false;
+    var anyRushWin = false;
+    var anyRushSpawn = false;
     var lastFallLabel = null;
     var lastHingeLabel = null;
     var rescueEvent = null;
@@ -840,13 +927,15 @@
 
       if (ev.type === 'unscrewToBox') {
         var bPos = getBoxHolePos(ev.slotIndex, ev.holeIndex);
-        AudioSys.playUnscrew(comboTracker.combo, ev.holeIndex, ev.x);
-        particles.emitBurst(ev.x, ev.y, 6, {
-          colors: [COLORS[ev.color].main, '#FFFFFF', COLORS[ev.color].light],
-          speedMin: 40, speedMax: 120, shape: 'spark', gravity: 180, lifeMin: 0.2, lifeMax: 0.36
+        var isFev = feverOverdriveTimer > 0;
+        AudioSys.playUnscrew(comboTracker.combo, ev.holeIndex, ev.x, isFev);
+        particles.emitBurst(ev.x, ev.y, isFev ? 9 : 6, {
+          colors: isFev ? ['#FFD43B', COLORS[ev.color].main, '#FFFFFF'] : [COLORS[ev.color].main, '#FFFFFF', COLORS[ev.color].light],
+          speedMin: 40, speedMax: isFev ? 150 : 120, shape: 'spark', gravity: 180, lifeMin: 0.2, lifeMax: 0.36
         });
         camera.add(0.10);
-        score += 20;
+        score += isFev ? 40 : 20;
+        if (addFeverCharge(18)) anyFeverTriggered = true;
         var waitSlot = slotAvailableAt[ev.slotIndex] || 0;
         var flyDurBox = waitSlot > 0.14 ? Math.max(0.22, waitSlot - 0.10) : 0.21;
         var faBox = enqueueFlight({
@@ -867,13 +956,16 @@
         recordArrival(faBox);
       } else if (ev.type === 'unscrewToStaging') {
         var sPos = getStagingPos(ev.stagingIndex);
-        AudioSys.playUnscrew(0, -1, ev.x);
+        AudioSys.playUnscrew(0, -1, ev.x, feverOverdriveTimer > 0);
         particles.emitBurst(ev.x, ev.y, 4, {
           colors: [COLORS[ev.color].main, '#FFF3C4'],
           speedMin: 35, speedMax: 100, shape: 'spark', gravity: 180, lifeMin: 0.2, lifeMax: 0.34
         });
         camera.add(0.08);
         score += 10;
+        if (feverOverdriveTimer <= 0) {
+          feverMeter = Math.max(0, feverMeter - 8);
+        }
         var faSt = enqueueFlight({
           screwId: ev.screwId,
           color: ev.color,
@@ -951,7 +1043,8 @@
       } else if (ev.type === 'plateFall') {
         anyFall = true;
         if (ev.label) lastFallLabel = ev.label;
-        score += 60;
+        score += feverOverdriveTimer > 0 ? 120 : 60;
+        if (addFeverCharge(16)) anyFeverTriggered = true;
         var fallDelay = findFlightReleaseDelay(ev.screwId);
         var prevHold = plateVisualHolds[ev.plateId];
         var holdVisState = (prevHold && prevHold.holdPose)
@@ -1088,12 +1181,55 @@
           targetHole: ev.holeIndex
         });
         recordArrival(faPull);
+      } else if (ev.type === 'feverMagnetReserve') {
+        anyFeverMagnet = true;
+        levelRunStats.magnetPulled++;
+        var fromMag = getStagingPos(ev.fromIndex || 0);
+        var toMag = getReserveSlotPos(ev.toIndex || 0);
+        AudioSys.playFeverMagnet(fromMag.x);
+        var faMag = enqueueFlight({
+          screwId: ev.screwId,
+          color: ev.color,
+          sx: fromMag.x,
+          sy: fromMag.y,
+          tx: toMag.x,
+          ty: toMag.y,
+          delay: 0.08,
+          skipUnscrew: true,
+          flyDur: 0.20,
+          originKind: 'staging',
+          originSlot: ev.fromIndex || 0,
+          isAutoOrProp: true,
+          isRescuePull: true,
+          targetKind: 'reserve'
+        });
+        recordArrival(faMag);
+        floatTexts.emit(STAGE.W * 0.5, STAGE.STAGING_Y - 6, '⚡ 磁吸清暂存!', '#FFF3B0', 0.96, { vy: -24 });
       } else if (ev.type === 'seal') {
         sealedCount++;
         var curCombo = comboTracker.recordSeal();
         if (curCombo > levelRunStats.maxCombo) levelRunStats.maxCombo = curCombo;
-        var bonus = 100 + (curCombo - 1) * 40;
+        var fevMult = feverOverdriveTimer > 0 ? 2 : 1;
+        var bonus = (100 + (curCombo - 1) * 40) * fevMult;
         score += bonus;
+
+        var rushEarned = 0;
+        var rushPropGot = null;
+        var activeRushSlot = boxRushTimers[ev.slotIndex];
+        if (activeRushSlot && activeRushSlot.color === ev.color) {
+          boxRushTimers[ev.slotIndex] = null;
+          anyRushWin = true;
+          levelRunStats.rushCleared++;
+          rushEarned = 250 * fevMult;
+          score += rushEarned;
+          rushPropGot = refillOnePropCharge();
+          if (addFeverCharge(24)) anyFeverTriggered = true;
+        }
+        if (addFeverCharge(34 + Math.min(3, curCombo - 1) * 12)) anyFeverTriggered = true;
+        if (ev.nextReason === 'fever_magnet') {
+          anyFeverMagnet = true;
+          levelRunStats.magnetPulled++;
+        }
 
         var evIds = ev.screwIds || [];
         var matchingFlights = [];
@@ -1152,6 +1288,9 @@
           dur: 0.38,
           combo: curCombo,
           bonus: bonus,
+          feverMult: fevMult,
+          rushBonus: rushEarned,
+          rushPropName: rushPropGot,
           nextColor: ev.nextColor,
           nextReason: ev.nextReason || 'normal',
           triggered: false,
@@ -1177,6 +1316,9 @@
           slotRescueActive[ev.slotIndex] = null;
           if (ev.nextReason === 'pressure' || ev.nextReason === 'combo_feed') {
             directorReason = ev.nextReason;
+          }
+          if (ev.nextColor && maybeArmRushBox(ev.slotIndex, ev.nextColor, sealDelay + 0.29)) {
+            anyRushSpawn = true;
           }
         }
       } else if (ev.type === 'rescueWindow') {
@@ -1234,6 +1376,14 @@
         rescueColor: rescueEvent.color,
         rescueReason: rescueEvent.reason
       });
+    } else if (anyRushWin) {
+      setDirector('rush_win');
+    } else if (anyFeverTriggered) {
+      setDirector('fever_overdrive');
+    } else if (anyFeverMagnet) {
+      setDirector('fever_magnet');
+    } else if (anyRushSpawn) {
+      setDirector('rush_spawn');
     } else if (actionType === 'prop_openBox3' || actionType === 'prop_packBox1' || actionType === 'prop_clearStaging') {
       setDirector(actionType);
     } else if (directorReason === 'pressure') {
@@ -1311,7 +1461,9 @@
       propsUsed: levelRunStats.propsUsed,
       peakStaging: levelRunStats.peakStaging,
       maxCombo: levelRunStats.maxCombo,
-      rescueSaved: levelRunStats.rescueSaved
+      rescueSaved: levelRunStats.rescueSaved,
+      feverCount: levelRunStats.feverCount,
+      rushCleared: levelRunStats.rushCleared
     });
 
     if (resVerifyCode) {
@@ -1350,6 +1502,8 @@
     if (resMechRow) {
       resMechRow.innerHTML = '';
       var mechItems = [];
+      if (levelRunStats.feverCount > 0) mechItems.push('狂暴过载 ×' + levelRunStats.feverCount);
+      if (levelRunStats.rushCleared > 0) mechItems.push('加急金盒 ×' + levelRunStats.rushCleared);
       if (levelRunStats.blindsRevealed > 0) mechItems.push('盲审揭牌 ×' + levelRunStats.blindsRevealed);
       if (levelRunStats.chainsBroken > 0) mechItems.push('崩断锁链 ×' + levelRunStats.chainsBroken);
       if (levelRunStats.sealsShattered > 0) mechItems.push('震碎封条 ×' + levelRunStats.sealsShattered);
@@ -1401,9 +1555,13 @@
     }
 
     if (isWin) {
-      btnResultPrimary.textContent = currentLevelIndex < LEVELS.length - 1
-        ? ('挑战第' + (currentLevelIndex + 2) + '关')
-        : '进入无限死线模式 ∞';
+      if (currentLevelIndex < LEVELS.length - 1) {
+        btnResultPrimary.textContent = '挑战第' + (currentLevelIndex + 2) + '关';
+      } else if (currentLevelIndex === LEVELS.length - 1) {
+        btnResultPrimary.textContent = '进入无限死线模式 ∞';
+      } else {
+        btnResultPrimary.textContent = '挑战无限第 #' + (currentLevelIndex - LEVELS.length + 2) + ' 轮 ∞';
+      }
       btnResultRetry.textContent = '重玩本关';
     } else {
       btnResultPrimary.textContent = '0.1秒立即重开';
@@ -1551,7 +1709,7 @@
       return false;
     }
 
-    var res = AI.unscrewBoardScrew(state, screwId);
+    var res = AI.unscrewBoardScrew(state, screwId, { feverActive: feverOverdriveTimer > 0 });
     if (!res.ok) {
       if (res.reason === 'occluded') {
         feedbackLockedScrew(sc, res.blockers);
@@ -1959,6 +2117,7 @@
 
   btnSettings.addEventListener('click', function () {
     this.blur();
+    if (pendingResultKind !== null) return;
     AudioSys.init();
     AudioSys.playClick();
     renderLevelSelectors();
@@ -2028,11 +2187,25 @@
     flasher.update(dt);
 
     var frozen = hitStop.isFrozen(now);
-    var simDt = frozen ? 0 : dt;
+    var settingsOpenNow = settingsModal && !settingsModal.classList.contains('hidden');
+    var simDt = (frozen || settingsOpenNow) ? 0 : dt;
     comboTracker.update(simDt);
 
+    // Fever Overdrive countdown & gentle idle meter decay (pauses cleanly during hit-stop, settings & background)
+    if (screenMode === 'playing' && state && state.status === 'playing' && simDt > 0) {
+      if (feverOverdriveTimer > 0) {
+        feverOverdriveTimer = Math.max(0, feverOverdriveTimer - simDt);
+        feverMeter = (feverOverdriveTimer / FEVER_OVERDRIVE_DUR) * 100;
+        if (feverOverdriveTimer <= 0) {
+          feverMeter = 0;
+        }
+      } else if (feverMeter > 0) {
+        feverMeter = Math.max(0, feverMeter - simDt * 5.2);
+      }
+    }
+
     // Smooth Golden Fever intensity + zero-churn body class toggle
-    var isFeverNow = (screenMode === 'playing' && comboTracker.combo >= 2 && comboTracker.getRatio() > 0.05);
+    var isFeverNow = (screenMode === 'playing' && (feverOverdriveTimer > 0 || (comboTracker.combo >= 2 && comboTracker.getRatio() > 0.05)));
     if (isFeverNow) {
       feverIntensity = Math.min(1, feverIntensity + dt * 3.2);
     } else if (feverIntensity > 0) {
@@ -2100,6 +2273,32 @@
           rb.t += dt;
           if (rb.t >= rb.dur) {
             boxRescueBadges[i] = null;
+          }
+        }
+      }
+
+      // Advisor Rush Golden Box countdown (safely downgrades to normal box on timeout, 0 penalty / 0 deadlock!)
+      var rsh = boxRushTimers[i];
+      if (rsh) {
+        if (rsh.delay > 0) {
+          rsh.delay -= dt;
+        } else if (screenMode === 'playing' && state && state.status === 'playing' && simDt > 0) {
+          if (!rsh.announced) {
+            rsh.announced = true;
+            var rshr = getBoxRect(i);
+            floatTexts.emit(rshr.x + rshr.w * 0.5, rshr.y - 4, '⚡ 加急金盒!', '#FFE066', 0.94, { vy: -22 });
+          }
+          var curBoxR = state.activeBoxes[i];
+          if (!curBoxR || curBoxR.color !== rsh.color) {
+            boxRushTimers[i] = null;
+          } else {
+            rsh.t -= simDt;
+            if (rsh.t <= 0) {
+              boxRushTimers[i] = null;
+              AudioSys.playRushExpire();
+              var expR = getBoxRect(i);
+              floatTexts.emit(expR.x + expR.w * 0.5, expR.y - 4, '加急转常规', '#F7D9AA', 0.82, { vy: -18 });
+            }
           }
         }
       }
@@ -2332,7 +2531,7 @@
           curPose.x,
           curPose.y,
           (COLORS[fa.color] || COLORS.coral).main,
-          comboTracker.combo >= 2 || fa.isRescuePull
+          feverOverdriveTimer > 0 || comboTracker.combo >= 2 || fa.isRescuePull
         );
       }
       var total = fa.unscrewDur + fa.flyDur;
@@ -2384,18 +2583,23 @@
         hitStop.trigger(32 + tier * 11, now);
         flasher.trigger('#FFF6D6', 0.12 + tier * 0.03, now);
         AudioSys.playBoxSeal(sg.combo, bcx);
+        if (sg.rushBonus > 0) {
+          AudioSys.playRushSuccess(bcx);
+        }
         var col = COLORS[sg.color] || COLORS.coral;
-        particles.emitBurst(bcx, bcy, 16 + tier * 8, {
-          colors: [col.main, col.light, '#FFE066', '#FFFFFF'],
+        particles.emitBurst(bcx, bcy, 16 + tier * 8 + (sg.rushBonus > 0 ? 12 : 0), {
+          colors: sg.rushBonus > 0 ? ['#FFD43B', '#FFF5B8', col.main, '#FFFFFF'] : [col.main, col.light, '#FFE066', '#FFFFFF'],
           speedMin: 70, speedMax: 230 + tier * 20, shape: 'confetti', gravity: 340, lifeMin: 0.4, lifeMax: 0.82
         });
-        particles.emitRing(bcx, bcy, col.main, 48 + tier * 6);
-        var tag = sg.combo >= 2 ? ('连环封箱 ×' + sg.combo + '!') : ('封箱 +' + sg.bonus);
+        particles.emitRing(bcx, bcy, sg.rushBonus > 0 ? '#FFD43B' : col.main, 48 + tier * 6);
+        var tag = sg.rushBonus > 0
+          ? ('⚡加急 +' + sg.rushBonus + (sg.rushPropName ? ' +道具!' : '!'))
+          : (sg.feverMult > 1 ? ('⚡过载×2 +' + sg.bonus) : (sg.combo >= 2 ? ('连环封箱 ×' + sg.combo + '!') : ('封箱 +' + sg.bonus)));
         // Delayed 140ms & anchored cleanly above stamp pill so text NEVER collides with '已封箱 ✓'!
-        floatTexts.emit(bcx, br.y + 4, tag, '#FFE57F', sg.combo >= 2 ? 1.08 : 0.96, {
+        floatTexts.emit(bcx, br.y + 4, tag, sg.rushBonus > 0 ? '#FFF3B0' : '#FFE57F', (sg.rushBonus > 0 || sg.combo >= 2 || sg.feverMult > 1) ? 1.06 : 0.96, {
           delay: 0.14,
           vy: -26,
-          maxLife: 0.78
+          maxLife: 0.82
         });
       }
       sg.t += simDt;
@@ -4075,11 +4279,16 @@
     }
     var visResLen = resLen + waitingResCount;
 
+    var isFevBar = feverOverdriveTimer > 0 && visResLen === 0;
     drawRoundedRectPath(x, y, w, h, 12);
-    ctx.fillStyle = visResLen > 0 ? 'rgba(92, 46, 178, 0.90)' : 'rgba(92, 54, 24, 0.78)';
+    ctx.fillStyle = visResLen > 0
+      ? 'rgba(92, 46, 178, 0.90)'
+      : (isFevBar ? 'rgba(180, 96, 8, 0.94)' : 'rgba(92, 54, 24, 0.78)');
     ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = visResLen > 0 ? '#D0BCFF' : 'rgba(255, 232, 198, 0.45)';
+    ctx.lineWidth = isFevBar ? 2.0 : 1.6;
+    ctx.strokeStyle = visResLen > 0
+      ? '#D0BCFF'
+      : (isFevBar ? '#FFE066' : 'rgba(255, 232, 198, 0.45)');
     ctx.stroke();
 
     ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -4087,7 +4296,7 @@
     if (visResLen > 0) {
       ctx.fillStyle = '#FFF7D6';
       ctx.textAlign = 'left';
-      ctx.fillText('VIP托盘 ×' + visResLen, x + 10, y + h * 0.5);
+      ctx.fillText((feverOverdriveTimer > 0 ? '⚡过载 · VIP×' : 'VIP托盘 ×') + visResLen, x + 10, y + h * 0.5);
       var nextSlot = 0;
       for (var i = 0; i < resLen && nextSlot < 12; i++) {
         while (nextSlot < 12 && waitingResSlots[nextSlot]) {
@@ -4101,26 +4310,53 @@
         }
         nextSlot++;
       }
+    } else if (isFevBar) {
+      var fevFrac = Math.max(0, Math.min(1, feverOverdriveTimer / FEVER_OVERDRIVE_DUR));
+      ctx.fillStyle = '#FFF9DB';
+      ctx.textAlign = 'left';
+      ctx.fillText('⚡ 狂暴过载 ×2', x + 12, y + h * 0.5);
+
+      var fBarX = x + 114;
+      var fBarW = 108;
+      drawRoundedRectPath(fBarX, y + 7, fBarW, 9, 4.5);
+      ctx.fillStyle = 'rgba(56, 24, 4, 0.45)';
+      ctx.fill();
+      if (fevFrac > 0.01) {
+        drawRoundedRectPath(fBarX, y + 7, Math.max(8, fBarW * fevFrac), 9, 4.5);
+        ctx.fillStyle = '#FFF3B0';
+        ctx.fill();
+      }
+      ctx.fillStyle = '#FFF5B8';
+      ctx.textAlign = 'right';
+      ctx.fillText(feverOverdriveTimer.toFixed(1) + 's 磁吸', x + w - 10, y + h * 0.5);
     } else {
       var packed = state ? state.boxesPacked : 0;
       var total = state ? state.totalBoxes : 4;
       var remDeck = state ? state.colorDeck.length : 0;
       ctx.fillStyle = '#FFECC7';
       ctx.textAlign = 'left';
-      ctx.fillText('封箱进度 ' + packed + '/' + total, x + 12, y + h * 0.5);
+      ctx.fillText('封箱 ' + packed + '/' + total, x + 12, y + h * 0.5);
 
-      var barX = x + 114;
-      var barW = 90;
+      var barX = x + 82;
+      var barW = 108;
       drawRoundedRectPath(barX, y + 7, barW, 9, 4.5);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.fill();
-      if (total > 0 && packed > 0) {
+      if (feverMeter > 2) {
+        drawRoundedRectPath(barX, y + 7, Math.max(8, barW * (feverMeter / 100)), 9, 4.5);
+        ctx.fillStyle = feverMeter >= 75 ? '#FFF099' : '#FFB703';
+        ctx.fill();
+      } else if (total > 0 && packed > 0) {
         drawRoundedRectPath(barX, y + 7, Math.max(8, barW * (packed / total)), 9, 4.5);
-        ctx.fillStyle = '#FFB703';
+        ctx.fillStyle = '#E69F30';
         ctx.fill();
       }
 
-      if (comboTracker.combo >= 2 && comboTracker.getRatio() > 0) {
+      if (feverMeter >= 18) {
+        ctx.fillStyle = feverMeter >= 75 ? '#FFF3B0' : '#FFE066';
+        ctx.textAlign = 'right';
+        ctx.fillText('⚡能量 ' + Math.round(feverMeter) + '% · 余×' + remDeck, x + w - 10, y + h * 0.5);
+      } else if (comboTracker.combo >= 2 && comboTracker.getRatio() > 0) {
         ctx.fillStyle = comboTracker.combo >= 3 ? '#FFF3B0' : '#FFE047';
         ctx.textAlign = 'right';
         var comboLbl = comboTracker.combo >= 3 ? ('狂飙 ×' + comboTracker.combo) : ('连击 ×' + comboTracker.combo);
@@ -4128,17 +4364,19 @@
       } else {
         ctx.fillStyle = '#F7D9AA';
         ctx.textAlign = 'right';
-        ctx.fillText('待出场箱 ×' + remDeck, x + w - 10, y + h * 0.5);
+        ctx.fillText('⚡FEVER · 余×' + remDeck, x + w - 10, y + h * 0.5);
       }
     }
 
-    // Sleek 3px Golden Fever Combo Heat Gauge (strictly warm gold — red reserved 100% for 4/5 & 5/5 danger!)
-    var heatRatio = comboTracker.getRatio();
-    if (comboTracker.combo >= 1 && heatRatio > 0.01) {
+    // Sleek 3px Golden Fever Gauge along bottom rim
+    var gaugeRatio = feverOverdriveTimer > 0
+      ? Math.max(0, Math.min(1, feverOverdriveTimer / FEVER_OVERDRIVE_DUR))
+      : Math.max(comboTracker.getRatio(), feverMeter / 100);
+    if (gaugeRatio > 0.02) {
       var hPad = 10;
-      var heatW = (w - hPad * 2) * heatRatio;
+      var heatW = (w - hPad * 2) * gaugeRatio;
       ctx.save();
-      ctx.fillStyle = comboTracker.combo >= 3 ? '#FFF3B0' : '#FFB703';
+      ctx.fillStyle = (feverOverdriveTimer > 0 || comboTracker.combo >= 3) ? '#FFF3B0' : '#FFB703';
       drawRoundedRectPath(x + hPad, y + h - 3.2, Math.max(4, heatW), 2.6, 1.3);
       ctx.fill();
       ctx.restore();
@@ -4230,12 +4468,14 @@
 
       var rbCandidate = boxRescueBadges[slot];
       var activeRescue = (rbCandidate && rbCandidate.delay <= 0 && rbCandidate.color === box.color) ? rbCandidate : null;
+      var rshCandidate = boxRushTimers[slot];
+      var activeRush = (!activeRescue && !pendingSeal && rshCandidate && rshCandidate.delay <= 0 && rshCandidate.color === box.color) ? rshCandidate : null;
 
-      if (activeRescue || boxPulseTimers[slot] > 0) {
+      if (activeRescue || activeRush || boxPulseTimers[slot] > 0) {
         ctx.save();
         var rPulse = prefs.reduceFlash ? 0.85 : (0.65 + 0.35 * Math.sin(elapsedSec * 12));
         drawRoundedRectPath(rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 9, 16);
-        ctx.lineWidth = 3.2;
+        ctx.lineWidth = activeRush ? 3.0 : 3.2;
         ctx.strokeStyle = boxPulseTimers[slot] > 0
           ? ('rgba(255, 77, 94, ' + rPulse.toFixed(2) + ')')
           : ('rgba(255, 214, 64, ' + rPulse.toFixed(2) + ')');
@@ -4248,10 +4488,10 @@
       if (boxSp && boxSp.canvas) {
         ctx.drawImage(boxSp.canvas, rect.x - boxSp.padX, rect.y - boxSp.padTop, boxSp.logW, boxSp.logH);
       }
-      if (activeRescue) {
+      if (activeRescue || activeRush) {
         drawRoundedRectPath(rect.x, rect.y, rect.w, rect.h, 14);
         ctx.lineWidth = 2.4;
-        ctx.strokeStyle = '#D97706';
+        ctx.strokeStyle = activeRush ? '#FFE066' : '#D97706';
         ctx.stroke();
       }
 
@@ -4296,6 +4536,37 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('AI空投救场', cx, by + bh * 0.5 + 0.5);
+        ctx.restore();
+      } else if (activeRush) {
+        var rFrac = Math.max(0, Math.min(1, activeRush.t / activeRush.max));
+        ctx.save();
+        var rbw = 50;
+        var rbh = 13;
+        var rbx = rect.x + 23;
+        var rby = rect.y + 7;
+        drawRoundedRectPath(rbx, rby, rbw, rbh, 6.5);
+        ctx.fillStyle = activeRush.t <= 4.5 ? '#FFB703' : '#FFE066';
+        ctx.fill();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = '#6B2F06';
+        ctx.stroke();
+        ctx.fillStyle = '#3B1804';
+        ctx.font = '900 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚡加急' + Math.ceil(activeRush.t) + 's', rbx + rbw * 0.5, rby + rbh * 0.5 + 0.5);
+
+        /* Sleek countdown bar along bottom of golden box */
+        var barPad = 10;
+        var barFullW = rect.w - barPad * 2;
+        drawRoundedRectPath(rect.x + barPad, rect.y + rect.h - 6.5, barFullW, 3.6, 1.8);
+        ctx.fillStyle = 'rgba(42, 18, 4, 0.45)';
+        ctx.fill();
+        if (rFrac > 0.01) {
+          drawRoundedRectPath(rect.x + barPad, rect.y + rect.h - 6.5, Math.max(4, barFullW * rFrac), 3.6, 1.8);
+          ctx.fillStyle = '#FFF3B0';
+          ctx.fill();
+        }
         ctx.restore();
       }
 
@@ -4647,18 +4918,16 @@
       var rs = findScrewById(rk);
       if (!rs || rs.removed || rs.state !== 'board' || !rs._visOcc || rs.layer > staticMaxLayer) continue;
       var rT = screwRattleTimers[rk];
-      var rxOff = Math.sin(rT * 75) * 3.2 * (rT / 0.22);
-      var isVisBlindR = !!(rs.blind || blindVisualHidden[rs.id]);
-      var visWaxR = sealVisualHits[rs.id] !== undefined ? sealVisualHits[rs.id] : (rs.sealHits || 0);
-      drawScrewVisual(rs.x + rxOff, rs.y, STAGE.SCREW_R, rs.color, {
-        accessible: false,
-        blind: isVisBlindR,
-        waxHits: visWaxR,
-        chainCollar: !!chainVisualLocked[rs.id],
-        isKeyLug: !!rs.isChainKey,
-        showHalo: false,
-        focused: false
-      });
+      var rxOff = Math.sin(rT * 75) * 2.8 * (rT / 0.22);
+      // Draw crisp crimson vibration ring instead of redrawing a duplicate screw cap over boardStaticCanvas!
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (rT / 0.22) * 0.95);
+      ctx.strokeStyle = '#FF3850';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(rs.x + rxOff, rs.y, STAGE.SCREW_R + 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Dynamic upper layers [minHingedLayer .. maxLayer] in exact Z-order while a plate is actively swinging
@@ -5083,6 +5352,8 @@
   });
   window.addEventListener('pagehide', pauseLoop);
   window.addEventListener('pageshow', resumeLoop);
+  window.addEventListener('blur', pauseLoop);
+  window.addEventListener('focus', resumeLoop);
 
   // ---- Boot (single clean resize & bake inside loadLevel) ----
   applyPrefsToSystems();
