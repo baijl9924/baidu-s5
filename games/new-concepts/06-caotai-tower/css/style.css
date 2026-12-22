@@ -1,0 +1,1350 @@
+:root {
+  --paper: #f4ebd8;
+  --paper-warm: #e8d8ba;
+  --kraft: #e5d1ac;
+  --kraft-edge: #c79e6b;
+  --ink: #241b16;
+  --ink-soft: #5c4c3f;
+  --vermilion: #c43628;
+  --vermilion-deep: #962217;
+  --brass: #c9942d;
+  --brass-bright: #f0c457;
+  --brass-dark: #7d5613;
+  --ivory: #fbf6ec;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), 88px);
+  --dock-bottom: max(calc(env(safe-area-inset-bottom, 0px) + 94px), 94px);
+  --capsule-w: 116px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: #e9dec9;
+  color: var(--ink);
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", serif;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+/* 标题态隐去计分卡与暂停键，杜绝露边穿帮，静音钮轻巧泊于左上 */
+#stage.is-title .asset-card,
+#stage.is-title .is-title-hide {
+  display: none !important;
+}
+
+#stage.is-title .hud-top {
+  width: auto;
+  right: auto;
+}
+
+#stage.is-title .hud-tools {
+  width: auto;
+}
+
+#stage.is-title .tool-btn {
+  flex: 0 0 auto;
+  min-width: 48px;
+  padding: 4px 10px;
+}
+
+.lock-svg {
+  display: inline-block;
+  vertical-align: -1px;
+  flex-shrink: 0;
+}
+
+/* ======================== 顶部 HUD（严格避让右上 116x56 胶囊） ======================== */
+.hud-top {
+  position: fixed;
+  top: 8px;
+  top: calc(var(--safe-top) + 8px);
+  left: 10px;
+  right: 124px;
+  right: calc(var(--capsule-w) + 8px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.asset-card {
+  flex: 1;
+  min-width: 0;
+  max-width: 178px;
+  padding: 5px 9px 6px;
+  background: rgba(251, 246, 236, 0.94);
+  border: 1.5px solid var(--ink);
+  box-shadow: 2px 2px 0 rgba(36, 27, 22, 0.84);
+  pointer-events: auto;
+}
+
+.asset-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+
+.asset-sep {
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.asset-alt {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--vermilion-deep);
+}
+
+.tea-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.tea-tag {
+  flex-shrink: 0;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 4px;
+  border: 1px solid rgba(36, 27, 22, 0.45);
+  background: #f5e2b5;
+  color: #5e3808;
+}
+
+.tea-tag.is-urge {
+  background: #f3c46c;
+  color: #6e1c11;
+  border-color: #962217;
+  animation: teaPulse 0.75s ease-in-out infinite;
+}
+
+.tea-tag.is-cold {
+  background: #d2e7f4;
+  color: #194766;
+  border-color: #1d577d;
+  animation: teaPulse 0.55s ease-in-out infinite;
+}
+
+@keyframes teaPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+
+.tea-bar-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  background: rgba(36, 27, 22, 0.14);
+  border: 1px solid rgba(36, 27, 22, 0.4);
+  overflow: hidden;
+}
+
+.tea-bar-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #5da9d6 0%, #e8a838 52%, #d96a26 100%);
+  transform-origin: left center;
+  transform: scaleX(1);
+  will-change: transform;
+}
+
+.tea-bar-fill.is-cool {
+  background: linear-gradient(90deg, #3c86b8 0%, #7ec2e8 100%);
+}
+
+.desktop-meta {
+  display: none;
+}
+
+.hud-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.tool-btn {
+  min-width: 40px;
+  min-height: 36px;
+  padding: 4px 8px;
+  background: rgba(251, 246, 236, 0.94);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  box-shadow: 2px 2px 0 rgba(36, 27, 22, 0.82);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tool-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(36, 27, 22, 0.82);
+}
+
+.tool-btn.is-muted {
+  background: #dfd1b6;
+  color: var(--ink-soft);
+}
+
+/* ======================== 轻量黑金高度里程碑喜报（非阻塞，居中避让顶栏与胶囊） ======================== */
+.milestone-toast {
+  position: fixed;
+  top: 64px;
+  top: calc(var(--safe-top) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  pointer-events: none;
+  padding: 5px 14px;
+  background: #231914;
+  color: #ffe8a6;
+  border: 1.5px solid #f0be4a;
+  box-shadow: 3px 3px 0 rgba(36, 27, 22, 0.84);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  animation: toastPop 0.24s ease-out 1;
+}
+
+@keyframes toastPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+/* ======================== 开放式实景海报标题层 ======================== */
+.title-stage-layer {
+  position: fixed;
+  top: 56px;
+  top: calc(var(--safe-top) + 56px);
+  right: 14px;
+  bottom: 94px;
+  bottom: var(--dock-bottom);
+  left: 14px;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  padding: 2px 0 0;
+}
+
+.title-plaque {
+  position: relative;
+  width: 100%;
+  max-width: 326px;
+  padding: 10px 16px 11px;
+  text-align: center;
+  background: rgba(251, 246, 236, 0.93);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 rgba(36, 27, 22, 0.88);
+  pointer-events: none;
+}
+
+.title-plaque::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  bottom: 3px;
+  left: 3px;
+  border: 1px solid rgba(125, 86, 19, 0.34);
+  pointer-events: none;
+}
+
+.plaque-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.plaque-seal {
+  display: inline-block;
+  padding: 1.5px 7px;
+  background: var(--vermilion);
+  color: #fffaf0;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.plaque-edition {
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}
+
+.game-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.game-tagline {
+  margin: 5px 0 0;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.title-cta-wrap {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 284px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.seal-cta {
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 14px;
+  background: linear-gradient(180deg, #d64232 0%, #b52a1d 100%);
+  color: #fff9ef;
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.seal-cta:active {
+  background: var(--vermilion-deep);
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.title-start-btn {
+  min-height: 52px;
+  padding: 7px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.start-main {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", serif;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  line-height: 1.12;
+}
+
+.start-sub {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #ffe6be;
+  line-height: 1.1;
+}
+
+.title-craft-notes {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.craft-pill {
+  padding: 2px 7px;
+  background: rgba(251, 246, 236, 0.9);
+  border: 1px solid rgba(36, 27, 22, 0.42);
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.best-line {
+  margin: 0;
+  padding: 2px 9px;
+  background: rgba(244, 235, 216, 0.88);
+  border: 1px solid rgba(36, 27, 22, 0.3);
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+/* ======================== 双实体操作坞（底沿 <= H-94px） ======================== */
+.action-dock {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 94px;
+  bottom: var(--dock-bottom);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  z-index: 25;
+  pointer-events: none;
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.action-dock.is-disabled {
+  opacity: 0.45;
+  filter: saturate(0.45);
+}
+
+.action-dock.is-disabled .dock-btn {
+  pointer-events: none;
+}
+
+.dock-btn {
+  pointer-events: auto;
+  flex: 1;
+  max-width: 204px;
+  min-height: 54px;
+  height: 56px;
+  padding: 5px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.08s ease, background-color 0.12s ease;
+}
+
+.dock-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.dock-btn-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.dock-btn-title {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.dock-btn-sub {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.seal-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  background: rgba(150, 34, 23, 0.14);
+  border: 1px solid rgba(150, 34, 23, 0.6);
+  color: #821b11;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+/* 左侧：贴牌封顶（金箔缎带风格） */
+.seal-btn {
+  background: linear-gradient(180deg, #eae0cb 0%, #dcd0b5 100%);
+  color: #645544;
+}
+
+.seal-btn.is-ready {
+  background: linear-gradient(180deg, #fae298 0%, #dca636 100%);
+  color: #24170a;
+  animation: sealPulse 1.07s ease-in-out infinite;
+}
+
+.seal-btn.is-unstable {
+  background: linear-gradient(180deg, #efd7b0 0%, #cfa463 100%);
+  color: #5c2a12;
+}
+
+.seal-btn.is-shake {
+  animation: btnShake 0.28s linear 1;
+}
+
+/* 右侧：邪修重拍（拉丝黄铜质感 + 3格蒸汽灯支持半格充能） */
+.slam-btn {
+  background: linear-gradient(180deg, #e8c776 0%, #be8626 100%);
+  color: #211509;
+}
+
+.slam-btn.is-rescue {
+  background: linear-gradient(180deg, #e04d39 0%, #b52a1d 100%);
+  color: #fffaf0;
+}
+
+.slam-btn.is-rescue .dock-btn-sub {
+  color: #ffe7bf;
+}
+
+.slam-btn.is-empty {
+  background: linear-gradient(180deg, #cfc4b2 0%, #b8ab97 100%);
+  color: #5c5145;
+}
+
+.slam-btn.is-warn {
+  background: #d95a46;
+  color: #fff8ee;
+  animation: btnShake 0.26s linear 1;
+}
+
+.steam-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  background: rgba(36, 27, 22, 0.22);
+  border: 1px solid rgba(36, 27, 22, 0.5);
+}
+
+.pip {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  background: rgba(36, 27, 22, 0.34);
+}
+
+.pip.is-half {
+  background: linear-gradient(90deg, #fff0ad 50%, rgba(36, 27, 22, 0.34) 50%);
+}
+
+.pip.is-full {
+  background: #fff3bd;
+  box-shadow: inset -1px -1px 0 #c97f17;
+}
+
+.desktop-keys {
+  display: none;
+}
+
+@keyframes sealPulse {
+  0%, 100% {
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  50% {
+    box-shadow: 3px 3px 0 var(--ink), 0 0 0 3.5px rgba(240, 196, 87, 0.72);
+  }
+}
+
+@keyframes btnShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  55% { transform: translateX(5px); }
+  80% { transform: translateX(-3px); }
+}
+
+/* ======================== 弹层基础（严守顶部胶囊与底部安全区） ======================== */
+.overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 14px 94px 14px;
+  padding-top: calc(var(--safe-top) + 60px);
+  padding-bottom: var(--dock-bottom);
+  background: rgba(29, 22, 17, 0.48);
+}
+
+/* 警戒条装饰顶边 */
+.hazard-stripe {
+  height: 7px;
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--vermilion),
+    var(--vermilion) 8px,
+    #f6ebd5 8px,
+    #f6ebd5 16px
+  );
+  border-bottom: 1.5px solid var(--ink);
+  flex-shrink: 0;
+}
+
+.draft-card {
+  width: 100%;
+  max-width: 334px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  position: relative;
+  overflow: hidden;
+}
+
+.draft-body {
+  padding: 13px 16px 15px;
+}
+
+.draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.draft-stamp {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1.5px solid var(--vermilion);
+  color: var(--vermilion);
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.draft-code {
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.brass-ghost {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 14px;
+  background: var(--paper-warm);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.brass-ghost:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.panel-heading {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 900;
+}
+
+.panel-desc {
+  margin: 0 0 11px;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--ink-soft);
+}
+
+.pause-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.pstat {
+  background: var(--ivory);
+  border: 1px solid rgba(36, 27, 22, 0.35);
+  padding: 5px 6px;
+  text-align: center;
+}
+
+.pstat-k {
+  display: block;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+
+.pstat-v {
+  display: block;
+  margin-top: 2px;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pause-actions {
+  display: flex;
+  gap: 10px;
+}
+
+/* ======================== 牛皮纸《草台竣工验收单 2.0》 ======================== */
+.cert-card {
+  width: 100%;
+  max-width: 358px;
+  max-height: 100%;
+  background: #f1e3c6;
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 rgba(28, 20, 15, 0.92);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cert-inner {
+  padding: 10px 13px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  position: relative;
+}
+
+.cert-inner::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  bottom: 4px;
+  left: 4px;
+  border: 1px solid rgba(92, 76, 63, 0.36);
+  pointer-events: none;
+}
+
+.cert-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1.5px dashed rgba(36, 27, 22, 0.4);
+}
+
+.cert-serial {
+  display: block;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.cert-title {
+  margin: 1px 0 0;
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+}
+
+.vermilion-stamp {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border: 2px solid #b82d24;
+  color: #b82d24;
+  background: rgba(184, 45, 36, 0.08);
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  transform: rotate(-7deg);
+  box-shadow: inset 0 0 0 1px rgba(184, 45, 36, 0.42);
+}
+
+.vermilion-stamp.is-stamped {
+  animation: stampDrop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.15) 1;
+}
+
+@keyframes stampDrop {
+  0% { transform: scale(1.65) rotate(-14deg); opacity: 0.25; }
+  100% { transform: scale(1) rotate(-7deg); opacity: 1; }
+}
+
+.cert-body {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.cert-cutaway-pane {
+  width: 112px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #e6d6b4;
+  border: 1.5px solid rgba(36, 27, 22, 0.6);
+  padding: 4px;
+}
+
+#certificate-canvas {
+  width: 100%;
+  height: 214px;
+  display: block;
+}
+
+.cutaway-caption {
+  margin-top: 3px;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.cert-report-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cert-price-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cert-price-label {
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.cert-price-val {
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 21px;
+  font-weight: 900;
+  color: var(--vermilion-deep);
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.cert-new-best {
+  padding: 1px 5px;
+  background: #c43628;
+  color: #fffaf0;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.cert-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.cert-cell {
+  background: rgba(251, 246, 236, 0.78);
+  border: 1px solid rgba(36, 27, 22, 0.32);
+  padding: 3px 6px;
+}
+
+.cert-cell dt {
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+
+.cert-cell dd {
+  margin: 1px 0 0;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cert-verdict {
+  padding: 5px 7px;
+  background: rgba(196, 54, 40, 0.08);
+  border-left: 3px solid var(--vermilion);
+}
+
+.verdict-label {
+  display: block;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--vermilion-deep);
+}
+
+.verdict-main {
+  margin: 2px 0 0;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.32;
+  color: var(--ink);
+}
+
+.verdict-sub {
+  margin: 2px 0 0;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.cert-restart-btn {
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 15px;
+}
+
+/* ======================== 矮屏手机 375x667 紧凑精调 ======================== */
+@media (max-height: 700px) and (max-width: 899px) {
+  .title-stage-layer {
+    top: 52px;
+    top: calc(var(--safe-top) + 52px);
+  }
+
+  .title-plaque {
+    padding: 8px 14px 8px;
+  }
+
+  .game-title {
+    font-size: 26px;
+  }
+
+  .title-start-btn {
+    min-height: 46px;
+    padding: 5px 12px;
+  }
+
+  .dock-btn {
+    min-height: 50px;
+    height: 52px;
+  }
+
+  .cert-inner {
+    padding: 8px 11px 10px;
+    gap: 6px;
+  }
+
+  #certificate-canvas {
+    height: 174px;
+  }
+
+  .cert-price-val {
+    font-size: 18px;
+  }
+}
+
+/* ======================== 桌面双翼布局（1280x720 & 1280x500 无损自适应） ======================== */
+@media (min-width: 900px) {
+  .hud-top {
+    top: 16px;
+    left: 24px;
+    right: auto;
+    width: 264px;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .asset-card {
+    width: 100%;
+    max-width: none;
+    padding: 11px 14px 12px;
+  }
+
+  .asset-val {
+    font-size: 20px;
+  }
+
+  .asset-alt {
+    font-size: 14px;
+  }
+
+  .tea-row {
+    margin-top: 7px;
+  }
+
+  .tea-bar-wrap {
+    height: 7px;
+  }
+
+  .desktop-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px dashed rgba(36, 27, 22, 0.25);
+  }
+
+  .meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 7px;
+    background: var(--paper-warm);
+    border: 1px solid rgba(36, 27, 22, 0.35);
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .meta-mult {
+    background: #f5df9f;
+    border-color: #9e7018;
+  }
+
+  .meta-mult.is-locked {
+    background: #f5d3c9;
+    border-color: #a62b1f;
+    color: #7c180f;
+  }
+
+  .hud-tools {
+    width: 100%;
+  }
+
+  .tool-btn {
+    flex: 1;
+    min-height: 36px;
+    font-size: 13px;
+  }
+
+  .milestone-toast {
+    top: 18px;
+    padding: 6px 18px;
+    font-size: 13px;
+  }
+
+  /* 桌面宽屏标题：顶部居中精致窄匾，开工大印泊在右翼，中央舞台 100% 无遮挡 */
+  .title-stage-layer {
+    top: 16px;
+    bottom: 98px;
+    justify-content: flex-start;
+  }
+
+  .title-plaque {
+    max-width: 372px;
+    padding: 10px 20px 11px;
+  }
+
+  .title-cta-wrap {
+    position: fixed;
+    right: 24px;
+    bottom: 98px;
+    width: 264px;
+    max-width: 264px;
+    gap: 8px;
+  }
+
+  .title-craft-notes {
+    display: flex;
+  }
+
+  /* 桌面右翼操作坞（底沿严格 <= H-96px，顶沿远离右上 116x56 胶囊） */
+  .action-dock {
+    left: auto;
+    right: 24px;
+    bottom: 98px;
+    width: 264px;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .dock-btn {
+    max-width: none;
+    width: 100%;
+    height: 62px;
+  }
+
+  .desktop-keys {
+    display: block;
+    margin: 2px 0 0;
+    padding: 6px 8px;
+    background: rgba(251, 246, 236, 0.9);
+    border: 1px solid rgba(36, 27, 22, 0.35);
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* 桌面横排《验收单 2.0》 */
+  .cert-card {
+    max-width: 628px;
+  }
+
+  .cert-inner {
+    padding: 13px 18px 15px;
+    gap: 10px;
+  }
+
+  .cert-cutaway-pane {
+    width: 206px;
+    padding: 6px;
+  }
+
+  #certificate-canvas {
+    height: 264px;
+  }
+
+  .cert-report-pane {
+    gap: 9px;
+  }
+
+  .cert-price-val {
+    font-size: 27px;
+  }
+
+  .cert-cell dd {
+    font-size: 15px;
+  }
+
+  .verdict-main {
+    font-size: 13px;
+  }
+
+  .verdict-sub {
+    font-size: 12px;
+  }
+}
+
+/* 桌面矮窗极限精调 1280x500（零裁切、零溢出、底部 88px 清晰留白） */
+@media (min-width: 900px) and (max-height: 560px) {
+  .hud-top {
+    top: 12px;
+    left: 20px;
+    width: 252px;
+    gap: 7px;
+  }
+
+  .asset-card {
+    padding: 8px 11px 9px;
+  }
+
+  .asset-val {
+    font-size: 17px;
+  }
+
+  .desktop-meta {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  .title-stage-layer {
+    top: 12px;
+    bottom: 94px;
+  }
+
+  .milestone-toast {
+    top: 12px;
+    padding: 4px 14px;
+    font-size: 12px;
+  }
+
+  .title-plaque {
+    max-width: 344px;
+    padding: 7px 16px 8px;
+  }
+
+  .game-title {
+    font-size: 24px;
+  }
+
+  .game-tagline {
+    margin-top: 3px;
+    font-size: 11px;
+  }
+
+  .title-cta-wrap {
+    right: 20px;
+    bottom: 96px;
+    width: 252px;
+    max-width: 252px;
+    gap: 6px;
+  }
+
+  .title-start-btn {
+    min-height: 46px;
+    padding: 5px 12px;
+  }
+
+  .action-dock {
+    right: 20px;
+    bottom: 96px;
+    width: 252px;
+    gap: 8px;
+  }
+
+  .dock-btn {
+    height: 54px;
+    min-height: 52px;
+  }
+
+  .overlay {
+    padding-top: 60px;
+    padding-bottom: 94px;
+  }
+
+  .cert-card {
+    max-width: 604px;
+  }
+
+  .cert-inner {
+    padding: 9px 14px 10px;
+    gap: 6px;
+  }
+
+  .cert-title {
+    font-size: 17px;
+  }
+
+  .cert-cutaway-pane {
+    width: 178px;
+  }
+
+  #certificate-canvas {
+    height: 200px;
+  }
+
+  .cert-report-pane {
+    gap: 5px;
+  }
+
+  .cert-price-val {
+    font-size: 21px;
+  }
+
+  .cert-grid {
+    gap: 4px;
+  }
+
+  .cert-cell {
+    padding: 2px 6px;
+  }
+
+  .cert-restart-btn {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+}
+
+/* ======================== 仅真机粗指针横屏矮窗旋转守卫 ======================== */
+.rotate-guard {
+  display: none;
+}
+
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 460px) {
+  .rotate-guard {
+    display: flex;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: var(--paper);
+  }
+}
