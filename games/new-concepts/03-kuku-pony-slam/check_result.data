@@ -1,0 +1,172 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-22T15:11:01+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "d7bd44602b1d"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 8,
+  "bytes": 306291,
+  "digest": "c4fabe0ac92083255378de36a24166df"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "canvas-size",
+    "file": "index.html",
+    "snippet": "<canvas id=\"hoop-canvas\" width=\"124\" height=\"124"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 6,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 12,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 13,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 14,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 25,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 37,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 47,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "哭哭马弹飞了！",
+  "intro": "拉弹软糯哭哭马，滞空连砸把缝反嘴弹笑！",
+  "source_mode": "scratch",
+  "confirmed_by_author": false
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.jpg",
+   "ratio": "1:1",
+   "mime": "image/jpeg",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 762929,
+   "md5": "f1c190822b8b7e2302044eb61cc9d267",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.jpg",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/jpeg",
+   "width": 756,
+   "height": 1344,
+   "bytes": 755277,
+   "md5": "227452dff6a55a6ec2e8461ad6b89a99",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.jpg",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/jpeg",
+   "width": 1344,
+   "height": 756,
+   "bytes": 778566,
+   "md5": "7be4ada0aa6b38f047866102f80cde6d",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 419559,
+   "md5": "2d81ec653d6b3d6cbf42e13877c79b5a",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 301853,
+   "md5": "dd691eb37386a012bc5b4869a099b269",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}
