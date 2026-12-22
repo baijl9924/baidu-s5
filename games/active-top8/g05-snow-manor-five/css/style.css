@@ -451,7 +451,7 @@ button:active {
 }
 
 .hud-pill {
-  height: 28px;
+  height: 32px;
   padding: 0 7px;
   border-radius: 99px;
   background: rgba(20, 7, 11, 0.72);
@@ -510,7 +510,7 @@ button:active {
 }
 
 .hud-btn {
-  height: 28px;
+  height: 32px;
   padding: 0 9px;
   border-radius: 6px;
   background: rgba(200, 148, 56, 0.16);
@@ -523,8 +523,8 @@ button:active {
 }
 
 .hud-icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 6px;
   background: rgba(200, 148, 56, 0.14);
   border: 1px solid rgba(200, 148, 56, 0.52);
@@ -595,6 +595,12 @@ button:active {
   background: rgba(185, 44, 44, 0.88);
   border-color: #f0c271;
   color: #fff3da;
+}
+
+@media (max-width: 719px) {
+  .plaque-status {
+    display: none;
+  }
 }
 
 .frame-dots {
@@ -1063,6 +1069,66 @@ button:active {
   will-change: transform, opacity;
 }
 
+.wax-stamp-overlay.is-gold-seal .wax-stamp-disc {
+  background:
+    radial-gradient(circle at 30% 26%, #fff1b8 0%, #e6b446 44%, #a87114 82%, #6e4508 100%);
+  border: 2.5px solid #fff7d6;
+  box-shadow:
+    0 12px 28px rgba(110, 69, 8, 0.58),
+    0 0 0 4px rgba(230, 180, 70, 0.42),
+    inset 0 2px 6px rgba(255, 250, 224, 0.7),
+    inset 0 -4px 8px rgba(78, 46, 4, 0.65);
+}
+
+.wax-stamp-overlay.is-gold-seal .wax-stamp-inner {
+  border-color: rgba(110, 32, 16, 0.75);
+  background: radial-gradient(circle at 35% 32%, rgba(255, 252, 232, 0.35), rgba(145, 92, 12, 0.22));
+  color: #5c1610;
+  text-shadow: 0 1px 0 rgba(255, 245, 200, 0.75);
+}
+
+.plaque-streak {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(200, 148, 56, 0.55);
+  background: rgba(255, 246, 219, 0.14);
+  color: #f3d286;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.3px;
+}
+
+.plaque-streak.is-hot {
+  border-color: #f5cf7a;
+  background: linear-gradient(180deg, rgba(242, 198, 102, 0.30) 0%, rgba(181, 126, 28, 0.26) 100%);
+  color: #fff2c2;
+  box-shadow: 0 0 8px rgba(245, 207, 122, 0.28);
+}
+
+.plaque-streak.is-broken {
+  border-color: rgba(180, 165, 148, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 214, 196, 0.65);
+}
+
+.ending-merit-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(181, 126, 28, 0.55);
+  background: #fdf2d0;
+  color: #704407;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ending-merit-pill:empty {
+  display: none;
+}
+
 .wax-stamp-overlay.is-dropping .wax-stamp-disc,
 .ending-wax-seal.is-dropping {
   animation: waxStampDrop 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -1390,6 +1456,21 @@ button:active {
   background: #fdf6e3;
   border-color: #a86c16;
   color: #6b430b;
+}
+
+.blank-slot.is-filled.is-active {
+  box-shadow: 0 0 0 2.5px rgba(200, 148, 56, 0.72), 0 2px 8px rgba(154, 43, 43, 0.22);
+  border-color: var(--wax);
+  animation: activeSlotBreath 1.6s ease-in-out infinite;
+}
+
+.blank-slot.is-contradicted {
+  border-color: #c9302c !important;
+  background: #fdeae8 !important;
+  color: #821717 !important;
+  text-decoration: underline wavy #c9302c;
+  text-underline-offset: 2px;
+  box-shadow: 0 0 0 2px rgba(201, 48, 44, 0.28);
 }
 
 /* 木活字按压嵌槽动效 + 暖金墨晕 */

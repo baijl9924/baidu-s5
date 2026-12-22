@@ -95,6 +95,7 @@
           <div class="frame-plaque">
             <div class="plaque-title-row">
               <span id="plaqueTitle" class="plaque-title">第一帧 · 1998 冬夜雪崖</span>
+              <span id="plaqueStreak" class="plaque-streak" title="零误判零提示一勘即破可获神探金印">初勘无误</span>
               <span id="plaqueStatus" class="plaque-status">勘察中</span>
             </div>
             <div id="frameDots" class="frame-dots" aria-label="五帧进度"></div>
@@ -164,7 +165,7 @@
                 <div id="solvedTeaserCard" class="solved-teaser-card is-hidden"></div>
 
                 <div id="trayDivider" class="tray-divider">
-                  <span class="tray-divider-label">点选下方词卡填入高亮空槽（点已填槽可卸回）</span>
+                  <span id="trayDividerLabel" class="tray-divider-label">点选词卡填入空槽 · 点已填槽可直替/互换/再点卸回</span>
                 </div>
                 <div id="dossierTray" class="dossier-tray"></div>
               </div>
@@ -249,6 +250,7 @@
         <div id="endingText" class="ending-text"></div>
         <div class="ending-collection-bar">
           已收录结局图鉴：<strong id="endingProgressText">1 / 4</strong>
+          <span id="endingMeritText" class="ending-merit-pill"></span>
         </div>
         <div class="ending-actions">
           <button id="btnRetryVerdict" class="btn-wax-cta" type="button">重审零点裁决</button>

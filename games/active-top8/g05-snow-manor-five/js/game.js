@@ -14,6 +14,8 @@
   var guidePulseTimer = null;
   var toastTimer = null;
   var recentWordIds = [];
+  var contradictedSlotIds = [];
+  var windowBlurred = false;
 
   /* 手感微动效与盖印仪式状态 */
   var lastPlacedSlotId = null;
@@ -192,6 +194,11 @@
       collectedWords: collected,
       slotAssignments: slots,
       solvedFrames: {},
+      goldSealFrames: {},
+      frameWrongTries: {},
+      frameUsedHint: {},
+      detectiveStreak: 0,
+      bestStreak: 0,
       unlockedEndings: [],
       lastEndingId: null,
       settings: {
@@ -259,6 +266,21 @@
         if (parsed.solvedFrames && parsed.solvedFrames[fid]) {
           base.solvedFrames[fid] = true;
         }
+        if (parsed.goldSealFrames && parsed.goldSealFrames[fid]) {
+          base.goldSealFrames[fid] = true;
+        }
+        if (parsed.frameWrongTries && typeof parsed.frameWrongTries[fid] === 'number') {
+          base.frameWrongTries[fid] = parsed.frameWrongTries[fid];
+        }
+        if (parsed.frameUsedHint && parsed.frameUsedHint[fid]) {
+          base.frameUsedHint[fid] = true;
+        }
+      }
+      if (typeof parsed.detectiveStreak === 'number' && parsed.detectiveStreak >= 0) {
+        base.detectiveStreak = parsed.detectiveStreak;
+      }
+      if (typeof parsed.bestStreak === 'number' && parsed.bestStreak >= 0) {
+        base.bestStreak = parsed.bestStreak;
       }
       if (parsed.unlockedEndings && parsed.unlockedEndings.length) {
         base.unlockedEndings = parsed.unlockedEndings.slice(0);
@@ -626,6 +648,7 @@
       dom.waxStampOverlay.classList.add('is-hidden');
       dom.waxStampOverlay.classList.remove('is-dropping');
       dom.waxStampOverlay.classList.remove('is-fading');
+      dom.waxStampOverlay.classList.remove('is-gold-seal');
     }
     if (dom.trayDivider) {
       dom.trayDivider.classList.remove('is-collapsing');
@@ -998,7 +1021,7 @@
   }
 
   function startAnimationLoop() {
-    if (!rafId && !document.hidden && global.requestAnimationFrame) {
+    if (!rafId && !document.hidden && !windowBlurred && global.requestAnimationFrame) {
       lastFrameTime = 0;
       rafId = global.requestAnimationFrame(tickAnimation);
     }
@@ -1013,7 +1036,7 @@
   }
 
   function tickAnimation(ts) {
-    if (document.hidden) {
+    if (document.hidden || windowBlurred) {
       rafId = null;
       lastFrameTime = 0;
       return;
@@ -1032,14 +1055,20 @@
     }
 
     updateShake(realDt);
-    resizeCanvasToDisplay(dom.fxCanvas);
+    if (dom.fxCanvas && !dom.fxCanvas._cssW) {
+      resizeCanvasToDisplay(dom.fxCanvas);
+    }
     updateFxCanvas(simDt);
 
     if (!dom.titleScreen.classList.contains('is-hidden')) {
-      resizeCanvasToDisplay(dom.titleSnowCanvas);
+      if (dom.titleSnowCanvas && (!dom.titleSnowCanvas._cssW || dom.titleSnowCanvas._cssW <= 2)) {
+        resizeCanvasToDisplay(dom.titleSnowCanvas);
+      }
       updateWeatherCanvas(dom.titleSnowCanvas, titleSnowParticles, simDt, 'snow', 42);
     } else if (!dom.gameScreen.classList.contains('is-hidden')) {
-      resizeCanvasToDisplay(dom.snowCanvas);
+      if (dom.snowCanvas && (!dom.snowCanvas._cssW || dom.snowCanvas._cssW <= 2)) {
+        resizeCanvasToDisplay(dom.snowCanvas);
+      }
       var frame = getCurrentFrame();
       updateWeatherCanvas(dom.snowCanvas, snowParticles, simDt, frame.weather || 'snow', 34);
     }
@@ -1103,6 +1132,27 @@
     dom.plaqueTitle.textContent = '第' + ['一', '二', '三', '四', '五'][frame.index] + '帧 · ' + frame.title;
     dom.plaqueStatus.textContent = solved ? '已盖印结案' : '勘察中';
     setClass(dom.plaqueStatus, 'is-solved', solved);
+
+    if (dom.plaqueStreak) {
+      var wrongTries = (state.frameWrongTries && state.frameWrongTries[frame.id]) || 0;
+      var usedHint = !!(state.frameUsedHint && state.frameUsedHint[frame.id]);
+      var hasGold = !!(state.goldSealFrames && state.goldSealFrames[frame.id]);
+      if (solved) {
+        dom.plaqueStreak.textContent = hasGold ? '一勘金印 ★' : '已复核结案';
+        setClass(dom.plaqueStreak, 'is-hot', hasGold);
+        setClass(dom.plaqueStreak, 'is-broken', !hasGold);
+      } else if (wrongTries === 0 && !usedHint) {
+        dom.plaqueStreak.textContent = state.detectiveStreak > 0
+          ? ('神探直觉 ×' + state.detectiveStreak)
+          : '初勘无误';
+        setClass(dom.plaqueStreak, 'is-hot', state.detectiveStreak > 0);
+        setClass(dom.plaqueStreak, 'is-broken', false);
+      } else {
+        dom.plaqueStreak.textContent = wrongTries > 0 ? ('已驳斥 ' + wrongTries + ' 次') : '已用提示';
+        setClass(dom.plaqueStreak, 'is-hot', false);
+        setClass(dom.plaqueStreak, 'is-broken', true);
+      }
+    }
 
     setClass(dom.solvedStampRibbon, 'is-hidden', !solved);
     dom.solvedStampText.textContent = frame.verdictStamp;
@@ -1342,18 +1392,19 @@
       for (j = 0; j < groupTokens.length; j++) {
         tok = groupTokens[j];
         var isGot = hasItem(collected, tok.id);
-        chip = document.createElement('button');
-        chip.type = 'button';
         if (isGot) {
+          chip = document.createElement('button');
+          chip.type = 'button';
           chip.className = 'word-chip cat-' + tok.category + (!clueModalOpen && hasItem(recentWordIds, tok.id) ? ' is-newly-added' : '');
           chip.textContent = tok.text;
           chip.setAttribute('data-hs-id', tok.hotspotId);
           chip.title = '来自物证：' + tok.hotspotTitle;
           chip.addEventListener('click', onBankWordClick, false);
         } else {
+          chip = document.createElement('span');
           chip.className = 'word-chip is-missing';
           chip.textContent = '？ 未拾词卡';
-          chip.disabled = true;
+          chip.setAttribute('aria-hidden', 'true');
         }
         listEl.appendChild(chip);
       }
@@ -1424,6 +1475,7 @@
           (solved ? ' is-locked' : '') +
           (applyLockWave ? ' is-lock-wave' : '') +
           (!solved && activeSlotId === seg.id ? ' is-active' : '') +
+          (!solved && hasItem(contradictedSlotIds, seg.id) ? ' is-contradicted' : '') +
           (tok ? (' is-filled cat-' + tok.category) : '') +
           (!solved && lastPlacedSlotId === seg.id && !isMotionReduced() ? ' is-woodblock-snap' : '');
         if (applyLockWave) {
@@ -1467,6 +1519,13 @@
     setClass(dom.dossierTray, 'is-hidden', hideTrayNow);
     if (!hideTrayNow && !solved) {
       dom.dossierTray.classList.remove('is-collapsing');
+    }
+    if (dom.trayDividerLabel && !hideTrayNow) {
+      if (activeSlotId && assign[activeSlotId]) {
+        dom.trayDividerLabel.textContent = '已选已填槽：点词卡直替 · 点另一已填槽互换 · 再点本槽卸回';
+      } else {
+        dom.trayDividerLabel.textContent = '点选词卡填入空槽 · 点已填槽可直替/互换/再点卸回';
+      }
     }
     dom.dossierTray.innerHTML = '';
 
@@ -1515,9 +1574,13 @@
     lastPlacedSlotId = null;
     lastReturnedWordId = null;
 
-    /* 结案态展示绿色封卷横幅 + 下帧悬念引子 / 终审案语 */
+    /* 结案态展示绿色封卷横幅（一勘无误则标金印） + 下帧悬念引子 / 终审案语 */
     if (solved) {
-      setFeedback('火漆已封卷！' + frame.verdictStamp + '。', 'tone-ok');
+      var goldSolved = !!(state.goldSealFrames && state.goldSealFrames[frame.id]);
+      setFeedback(
+        (goldSolved ? '★ 神探金印一勘即破！' : '火漆已封卷！') + frame.verdictStamp + '。',
+        'tone-ok'
+      );
       if (dom.solvedTeaserCard && frame.solvedTeaser) {
         dom.solvedTeaserCard.innerHTML = '';
         var kicker = document.createElement('span');
@@ -1554,12 +1617,49 @@
     }
     var slotId = e.currentTarget.getAttribute('data-slot-id');
     var assign = state.slotAssignments[frame.id];
+    contradictedSlotIds = [];
 
     if (assign[slotId]) {
-      lastReturnedWordId = assign[slotId];
-      delete assign[slotId];
-      activeSlotId = slotId;
-      Audio.playRemoveWord();
+      if (activeSlotId === slotId) {
+        /* 再次点按当前已选槽位 -> 卸回托盘 */
+        lastReturnedWordId = assign[slotId];
+        delete assign[slotId];
+        activeSlotId = slotId;
+        Audio.playRemoveWord();
+        setFeedback('', '');
+        saveState();
+        renderDossierPanel();
+        renderTabsAndCounts();
+      } else if (activeSlotId && assign[activeSlotId]) {
+        /* 点按另一个已填槽 -> 直接手感互换两张词卡！ */
+        var swappedA = assign[activeSlotId];
+        assign[activeSlotId] = assign[slotId];
+        assign[slotId] = swappedA;
+        lastPlacedSlotId = slotId;
+        activeSlotId = pickFirstEmptySlot(frame);
+        if (typeof Audio.playSwapWords === 'function') {
+          Audio.playSwapWords();
+        } else {
+          Audio.playPlaceWord(countFilledSlots(frame), Cases.getFrameSlots(frame).length);
+        }
+        setFeedback('', '');
+        showToast('已对调两处词卡');
+        saveState();
+        renderDossierPanel();
+        renderTabsAndCounts();
+      } else {
+        /* 首次点按已填槽 -> 选中它，支持点托盘直替 / 点另一已填槽互换 / 再点卸回 */
+        activeSlotId = slotId;
+        Audio.playUiClick();
+        renderDossierPanel();
+      }
+    } else if (activeSlotId && activeSlotId !== slotId && assign[activeSlotId]) {
+      /* 已选定一个已填槽，再点空槽 -> 直接移入空槽 */
+      assign[slotId] = assign[activeSlotId];
+      delete assign[activeSlotId];
+      lastPlacedSlotId = slotId;
+      activeSlotId = pickFirstEmptySlot(frame);
+      Audio.playPlaceWord(countFilledSlots(frame), Cases.getFrameSlots(frame).length);
       setFeedback('', '');
       saveState();
       renderDossierPanel();
@@ -1580,6 +1680,7 @@
     var wordId = e.currentTarget.getAttribute('data-word-id');
     var assign = state.slotAssignments[frame.id];
     var usedMap = getUsedWordsMap(frame.id);
+    contradictedSlotIds = [];
 
     /* 若词卡已在别的槽中，且当前未选定新槽或就是该槽，则先卸下 */
     if (usedMap[wordId]) {
@@ -1595,7 +1696,12 @@
         renderTabsAndCounts();
         return;
       }
-      delete assign[oldSlot];
+      /* 若目标槽位原本已有另一张词卡，则自动与原槽对调，否则移入目标槽 */
+      if (assign[activeSlotId]) {
+        assign[oldSlot] = assign[activeSlotId];
+      } else {
+        delete assign[oldSlot];
+      }
     }
 
     if (!activeSlotId || !isSlotInFrame(frame, activeSlotId)) {
@@ -1604,7 +1710,7 @@
     if (!activeSlotId) {
       Audio.playSlotFullBounce();
       pulseSealVerifyButton();
-      showToast('全部空槽已填满，请直接盖印验证，或点选某槽位替换');
+      showToast('全部空槽已填满，可盖印验证，或点任意已填槽直替/互换');
       return;
     }
 
@@ -1617,8 +1723,12 @@
     }
 
     var placedSlotId = activeSlotId;
+    var displacedWordId = assign[placedSlotId] || null;
     var placedTok = findTokenById(frame, wordId);
     assign[placedSlotId] = wordId;
+    if (displacedWordId && displacedWordId !== wordId && !usedMap[wordId]) {
+      lastReturnedWordId = displacedWordId;
+    }
     lastPlacedSlotId = srcRect ? null : placedSlotId;
 
     var slots = Cases.getFrameSlots(frame);
@@ -1662,6 +1772,7 @@
     focusedPinId = null;
     quickGuidedPinId = null;
     recentWordIds = [];
+    contradictedSlotIds = [];
     var frame = getCurrentFrame();
     activeSlotId = pickFirstEmptySlot(frame);
     setFeedback('', '');
@@ -1969,11 +2080,19 @@
     return null;
   }
 
-  /* ==================== 火漆盖印验证（三段重印仪式）与侦探灵光提示 ==================== */
-  function startWaxSealCeremony(frame) {
+  /* ==================== 火漆盖印验证（三段重印仪式）与朱批逻辑驳斥 ==================== */
+  function startWaxSealCeremony(frame, isGoldSeal) {
     cancelSealCeremony();
+    var innerEl = dom.waxStampOverlay ? dom.waxStampOverlay.querySelector('.wax-stamp-inner') : null;
+    if (innerEl) {
+      innerEl.textContent = isGoldSeal ? '金印' : '封卷';
+    }
     if (isMotionReduced()) {
-      Audio.playWaxSealSuccess();
+      if (isGoldSeal && typeof Audio.playGoldSealSuccess === 'function') {
+        Audio.playGoldSealSuccess();
+      } else {
+        Audio.playWaxSealSuccess();
+      }
       renderAllGame();
       var reducedPos = getCenterInAppShell(dom.ledgerCard);
       if (reducedPos) {
@@ -1988,19 +2107,24 @@
     lockWaveFrameId = frame.id;
     renderAllGame();
 
-    /* Stage ① (0-140ms): 110ms 急坠风声 + 74px 立体火漆印自空中重砸右下落款角 */
+    /* Stage ① (0-140ms): 110ms 急坠风声 + 74px 立体火漆/金漆印自空中重砸右下落款角 */
     Audio.playWaxDropWhoosh();
     if (dom.waxStampOverlay) {
       dom.waxStampOverlay.classList.remove('is-hidden');
       dom.waxStampOverlay.classList.remove('is-fading');
       dom.waxStampOverlay.classList.remove('is-dropping');
+      setClass(dom.waxStampOverlay, 'is-gold-seal', !!isGoldSeal);
       void dom.waxStampOverlay.offsetWidth;
       dom.waxStampOverlay.classList.add('is-dropping');
     }
 
     /* Stage ② (140ms): 帧精确对齐火漆重击音效 + 70ms 顿帧 + 手账回弹 + 0.32 共振微颤 + 火漆印正下方粒子齐爆 */
     sealCeremonyTimers.push(global.setTimeout(function () {
-      Audio.playWaxSealSuccess();
+      if (isGoldSeal && typeof Audio.playGoldSealSuccess === 'function') {
+        Audio.playGoldSealSuccess();
+      } else {
+        Audio.playWaxSealSuccess();
+      }
       triggerHitStop(70);
       addTrauma(0.32);
       recoilLedgerCard();
@@ -2052,6 +2176,36 @@
     }, 880));
   }
 
+  function findLogicalContradiction(frame, assign, wrongSlots) {
+    var list = (frame.dossier && frame.dossier.contradictions) ? frame.dossier.contradictions : [];
+    var i, c;
+    for (i = 0; i < list.length; i++) {
+      c = list[i];
+      if (assign[c.slotId] === c.wrongId) {
+        return { slotId: c.slotId, note: c.note };
+      }
+    }
+    if (wrongSlots && wrongSlots.length > 0) {
+      var s0 = wrongSlots[0];
+      var chosenTok = findTokenById(frame, assign[s0.id]);
+      var ansTok = findTokenById(frame, s0.answerId);
+      if (chosenTok && ansTok) {
+        if (chosenTok.category !== ansTok.category) {
+          var catLabel = Cases.CATEGORIES[chosenTok.category] ? Cases.CATEGORIES[chosenTok.category].label : '其他词类';
+          return {
+            slotId: s0.id,
+            note: '「' + chosenTok.text + '」属于' + catLabel + '，与此处「' + s0.hintType + '」卷宗语境不符。'
+          };
+        }
+        return {
+          slotId: s0.id,
+          note: '「' + chosenTok.text + '」与 №' + ansTok.hotspotNum + ' 物证「' + ansTok.hotspotTitle + '」所见事实存在矛盾，请复核该处细节！'
+        };
+      }
+    }
+    return null;
+  }
+
   function verifyCurrentDossier() {
     Audio.unlock();
     var frame = getCurrentFrame();
@@ -2060,7 +2214,7 @@
     }
     var slots = Cases.getFrameSlots(frame);
     var assign = state.slotAssignments[frame.id] || {};
-    var i, emptySlot = null, wrongCount = 0;
+    var i, emptySlot = null, wrongSlots = [];
 
     for (i = 0; i < slots.length; i++) {
       if (!assign[slots[i].id]) {
@@ -2068,9 +2222,10 @@
           emptySlot = slots[i];
         }
       } else if (assign[slots[i].id] !== slots[i].answerId) {
-        wrongCount++;
+        wrongSlots.push(slots[i]);
       }
     }
+    var wrongCount = wrongSlots.length;
 
     if (emptySlot) {
       activeSlotId = emptySlot.id;
@@ -2086,25 +2241,58 @@
     }
 
     if (wrongCount === 0) {
+      contradictedSlotIds = [];
       state.solvedFrames[frame.id] = true;
+      var isGoldSeal = !((state.frameWrongTries && state.frameWrongTries[frame.id]) > 0) &&
+        !(state.frameUsedHint && state.frameUsedHint[frame.id]);
+      if (isGoldSeal) {
+        state.goldSealFrames[frame.id] = true;
+        state.detectiveStreak = (state.detectiveStreak || 0) + 1;
+        if (state.detectiveStreak > (state.bestStreak || 0)) {
+          state.bestStreak = state.detectiveStreak;
+        }
+      }
       if (frame.index + 1 < Cases.FRAMES.length && state.unlockedFrameIndex < frame.index + 1) {
         state.unlockedFrameIndex = frame.index + 1;
       }
       saveState();
-      startWaxSealCeremony(frame);
-      return { status: 'solved', wrongCount: 0 };
+      startWaxSealCeremony(frame, isGoldSeal);
+      return { status: 'solved', wrongCount: 0, goldSeal: isGoldSeal };
     }
+
+    state.frameWrongTries[frame.id] = ((state.frameWrongTries && state.frameWrongTries[frame.id]) || 0) + 1;
+    state.detectiveStreak = 0;
+    saveState();
+
+    var contra = findLogicalContradiction(frame, assign, wrongSlots);
+    contradictedSlotIds = contra ? [contra.slotId] : [];
+    activeSlotId = contra ? contra.slotId : wrongSlots[0].id;
+    renderHudAndPlaque();
+    renderDossierPanel();
+    var badBtn = dom.dossierSentence.querySelector('[data-slot-id="' + activeSlotId + '"]');
+    if (badBtn) {
+      badBtn.classList.add('is-wiggle');
+    }
+
+    var prefix = wrongCount <= 2
+      ? ('朱批驳斥（仅 ' + wrongCount + ' 处矛盾）：')
+      : ('朱批驳斥（' + wrongCount + ' 处供词存疑）：');
+    var msg = contra
+      ? (prefix + contra.note)
+      : (wrongCount <= 2
+        ? '案情极度接近！仅差 1–2 处词卡有误，请细查人物与物证逻辑。'
+        : '尚有 3 处及以上出入，可点击画中铜镜复核物证，或使用左下「灵光提示」。');
 
     if (wrongCount <= 2) {
       Audio.playWrong(true);
       shakeLedgerCard(false);
-      setFeedback('案情极度接近！仅差 1–2 处词卡有误，请细查人物与物证逻辑。', 'tone-close');
+      setFeedback(msg, 'tone-close');
       return { status: 'close', wrongCount: wrongCount };
     }
 
     Audio.playWrong(false);
     shakeLedgerCard(true);
-    setFeedback('尚有 3 处及以上出入，可点击画中铜镜复核物证，或使用左下「灵光提示」。', 'tone-far');
+    setFeedback(msg, 'tone-far');
     return { status: 'far', wrongCount: wrongCount };
   }
 
@@ -2114,6 +2302,10 @@
     if (state.solvedFrames[frame.id]) {
       return;
     }
+    state.frameUsedHint[frame.id] = true;
+    state.detectiveStreak = 0;
+    saveState();
+    renderHudAndPlaque();
     var slots = Cases.getFrameSlots(frame);
     var assign = state.slotAssignments[frame.id] || {};
     var collected = state.collectedWords[frame.id] || [];
@@ -2212,6 +2404,16 @@
     }
 
     dom.endingProgressText.textContent = state.unlockedEndings.length + ' / ' + Cases.ENDING_ORDER.length;
+    if (dom.endingMeritText) {
+      var goldCount = getKeys(state.goldSealFrames || {}).length;
+      if (goldCount === Cases.FRAMES.length) {
+        dom.endingMeritText.textContent = '★ 白桦神探 · 五帧全金印';
+      } else if (goldCount > 0) {
+        dom.endingMeritText.textContent = '一勘金印 ' + goldCount + '/5 · 最高连断 ×' + (state.bestStreak || goldCount);
+      } else {
+        dom.endingMeritText.textContent = '';
+      }
+    }
 
     /* 若第五帧尚未结案（中途草率结案），重审按钮文字改为「返回继续详查」 */
     var frame5Solved = !!state.solvedFrames[Cases.FRAMES[4].id];
@@ -2293,7 +2495,9 @@
       card = document.createElement('div');
       card.className = 'archive-card' + (unlocked ? '' : ' is-locked');
 
-      statusText = solved ? '已火漆结案' : (unlocked ? '勘察中' : '尚未解锁');
+      statusText = solved
+        ? ((state.goldSealFrames && state.goldSealFrames[frame.id]) ? '一勘金印 ★' : '已火漆结案')
+        : (unlocked ? '勘察中' : '尚未解锁');
       top = document.createElement('div');
       top.className = 'archive-card-top';
       top.innerHTML =
@@ -2861,6 +3065,9 @@
 
     global.addEventListener('keydown', onKeyDown, false);
     global.addEventListener('resize', syncCanvasSizes, false);
+    global.addEventListener('orientationchange', function () {
+      global.setTimeout(syncCanvasSizes, 80);
+    }, false);
     if (document.addEventListener) {
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
@@ -2872,6 +3079,14 @@
     }
     global.addEventListener('pagehide', stopAnimationLoop, false);
     global.addEventListener('pageshow', startAnimationLoop, false);
+    global.addEventListener('blur', function () {
+      windowBlurred = true;
+      stopAnimationLoop();
+    }, false);
+    global.addEventListener('focus', function () {
+      windowBlurred = false;
+      startAnimationLoop();
+    }, false);
   }
 
   /* ==================== 启动初始化 ==================== */
@@ -2883,7 +3098,7 @@
       'btnTitleGallery', 'titleEndingCount', 'btnTitleSound',
       'gameScreen', 'btnFrameSelector', 'hudRoman', 'hudYear', 'hudClueProgress',
       'btnOpenArchive', 'btnToggleSound', 'btnOpenSettings',
-      'plaqueTitle', 'plaqueStatus', 'frameDots',
+      'plaqueTitle', 'plaqueStreak', 'plaqueStatus', 'frameDots',
       'paintingFrameOuter', 'paintingStage', 'paintingTransform',
       'sceneImage', 'snowCanvas', 'hotspotLayer', 'stageCurtain', 'fxCanvas',
       'solvedStampRibbon', 'solvedStampText',
@@ -2891,14 +3106,14 @@
       'tabWords', 'tabWordsCount', 'tabDossier', 'tabDossierCount',
       'ledgerBody', 'panelWords', 'frameBrief', 'wordBankGroups',
       'panelDossier', 'dossierTitle', 'btnReviewArchiveInline',
-      'dossierSentence', 'feedbackBanner', 'solvedTeaserCard', 'trayDivider', 'dossierTray',
+      'dossierSentence', 'feedbackBanner', 'solvedTeaserCard', 'trayDivider', 'trayDividerLabel', 'dossierTray',
       'footerWords', 'btnQuickInspectNext', 'btnGoDossier',
       'footerDossier', 'btnHint', 'btnRashInline', 'btnSealVerify', 'btnNextFrame',
       'clueModal', 'clueIndexBadge', 'clueTitle', 'btnCloseClue',
       'clueLoupe', 'clueLoupeImg', 'clueLoupeCrosshair', 'clueSummary', 'clueTokensList', 'btnCollectAllTokens', 'btnClueDone',
       'verdictModal', 'btnCloseVerdict', 'verdictChoices',
       'endingModal', 'endingSeal', 'endingBadge', 'endingTitle', 'endingText',
-      'endingProgressText', 'btnRetryVerdict', 'btnEndingGallery', 'btnEndingBackTitle',
+      'endingProgressText', 'endingMeritText', 'btnRetryVerdict', 'btnEndingGallery', 'btnEndingBackTitle',
       'archiveModal', 'btnCloseArchive', 'subtabFrames', 'subtabEndings',
       'archiveFramesList', 'archiveEndingsList',
       'settingsModal', 'btnCloseSettings', 'btnSettingSound', 'btnSettingAmbience',

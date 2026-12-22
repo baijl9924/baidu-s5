@@ -27,10 +27,11 @@
           x: 16,
           y: 86,
           title: '掉落的金怀表',
-          summary: '雪地里躺着表链崩断、摔开盖子的家族金壳怀表，显然是在剧烈拉扯中坠落的；指针定格在 11:15，表盖内侧刻着兄长名讳「赠明远」。',
+          summary: '雪地里躺着表链崩断、摔开盖子的家族金壳怀表，显然是在剧烈拉扯中坠落的；指针定格在十一点一刻，远早于庄园晚钟报时的子夜零点，表盖内侧刻着兄长名讳「赠明远」。',
           tokens: [
             { id: 'f1_w_mingyuan', text: '沈明远', category: 'person' },
             { id: 'f1_w_1115', text: '十一点一刻', category: 'evidence' },
+            { id: 'f1_w_0000', text: '子夜零点', category: 'evidence' },
             { id: 'f1_w_watch', text: '家族怀表', category: 'evidence' }
           ]
         },
@@ -43,7 +44,7 @@
           summary: '石桌两只高脚杯看似共饮残酒、似要伪装醉酒失足之象，但右侧杯底沉着尚未化尽的白色粉末。',
           tokens: [
             { id: 'f1_w_powder', text: '安眠药粉', category: 'evidence' },
-            { id: 'f1_w_drunkfall', text: '醉酒失足', category: 'action' }
+            { id: 'f1_w_drunkfall', text: '伪装醉酒失足', category: 'action' }
           ]
         },
         {
@@ -52,9 +53,10 @@
           x: 15,
           y: 44,
           title: '松林雪地脚印',
-          summary: '上崖积雪并排两行深印，唯独松林折返处早被清出一条退路——事后勘察证实当夜仅有一人独行归宅。',
+          summary: '上崖积雪并排两行深印，唯独松林折返处早被清出一条退路——仆从起初误以为是管家周伯深夜巡山，事后勘察才证实当夜仅有一人独行归宅。',
           tokens: [
-            { id: 'f1_w_footprints', text: '单行雪印', category: 'evidence' }
+            { id: 'f1_w_footprints', text: '单行雪印', category: 'evidence' },
+            { id: 'f1_w_zhou', text: '周伯', category: 'person' }
           ]
         },
         {
@@ -75,9 +77,10 @@
           x: 82,
           y: 55,
           title: '栏杆绯红围巾',
-          summary: '石栏缺口挂着扯断的绯红羊绒围巾，断口呈剧烈撕扯痕——绝非失足滑落，而是被人自背后狠力推落断崖。',
+          summary: '石栏缺口挂着扯断的绯红羊绒围巾，断口呈剧烈撕扯痕——绝非失足滑落，而是被人自背后狠力推落断崖；凶手事后却未急于毁尸灭迹，反倒急着折返庄园。',
           tokens: [
-            { id: 'f1_w_push', text: '推落断崖', category: 'action' }
+            { id: 'f1_w_push', text: '推落断崖', category: 'action' },
+            { id: 'f1_w_coverup', text: '毁尸灭迹', category: 'action' }
           ]
         },
         {
@@ -94,6 +97,14 @@
       ],
       dossier: {
         title: '第一帧卷宗 · 雪崖真凶还原',
+        contradictions: [
+          { slotId: 'f1_s1', wrongId: 'f1_w_0000', note: '雪地摔裂的金怀表指针明明停驻在十一点一刻，并非晚钟报时的子夜零点。' },
+          { slotId: 'f1_s2', wrongId: 'f1_w_mingzhao', note: '佩戴银戒与左腕月牙旧疤的正是坠崖者沈明昭，他不可能是推人独返的行凶者！' },
+          { slotId: 'f1_s2', wrongId: 'f1_w_zhou', note: '松林巡山只是仆从误猜；怀表刻字「赠明远」与撕碎名片均指向失势长兄，而非周伯。' },
+          { slotId: 'f1_s5', wrongId: 'f1_w_mingyuan', note: '高举左手的坠崖者戴着次子银戒且腕留旧疤，受害者并非长兄沈明远。' },
+          { slotId: 'f1_s6', wrongId: 'f1_w_drunkfall', note: '石栏缺口绯红围巾呈剧烈撕扯断口，绝非失足滑落，而是遭人狠力加害。' },
+          { slotId: 'f1_s7', wrongId: 'f1_w_coverup', note: '雪地里连金怀表与药瓶都未清走，凶手撕碎「沈明远」旧名片是为了冒名归宅，而非毁尸灭迹。' }
+        ],
         segments: [
           { type: 'text', text: '1998年雪夜' },
           {
@@ -173,9 +184,10 @@
           x: 12,
           y: 56,
           title: '窗外单行雪印',
-          summary: '尖拱窗外今晨新雪上早先踩出的深印，径直通向后院高耸的大自鸣钟塔楼；窗沿积雪还粘着一星深绿火漆屑，显是有人趁破晓前抢先去钟楼藏妥了密件。',
+          summary: '尖拱窗外今晨新雪上早先踩出的深印，径直通向后院高耸的大自鸣钟塔楼，而非众人猜疑的阁楼暗柜；窗沿积雪还粘着一星深绿火漆屑，显是有人趁破晓前抢先去钟楼藏妥了密件。',
           tokens: [
-            { id: 'f2_w_clock', text: '大自鸣钟', category: 'evidence' }
+            { id: 'f2_w_clock', text: '大自鸣钟', category: 'evidence' },
+            { id: 'f2_w_attic_safe', text: '阁楼暗柜', category: 'evidence' }
           ]
         },
         {
@@ -197,10 +209,11 @@
           x: 50,
           y: 65,
           title: '病床火漆遗嘱',
-          summary: '病榻上的沈怀山正签署明面遗嘱，羊皮纸背面却以细针密刺齿轮暗码，指向另一份秘密藏匿的第二份加密遗嘱。',
+          summary: '病榻上的沈怀山正签署只写常规条款的明面遗嘱，羊皮纸背面却以细针密刺齿轮暗码，指向另一份秘密藏匿的第二份加密遗嘱。',
           tokens: [
             { id: 'f2_w_huaishan', text: '沈怀山', category: 'person' },
-            { id: 'f2_w_will2', text: '第二份加密遗嘱', category: 'evidence' }
+            { id: 'f2_w_will2', text: '第二份加密遗嘱', category: 'evidence' },
+            { id: 'f2_w_publicwill', text: '明面遗嘱', category: 'evidence' }
           ]
         },
         {
@@ -220,9 +233,10 @@
           x: 67,
           y: 69,
           title: '床尾青年背藏的左手',
-          summary: '床尾青年以次子「明昭」自居，神情却紧绷得近乎僵硬，将光滑无疤的左手死死背在身后；对照床底相册里「左腕旧疤」的批注，这位庄园继承人的真实来历顿时令人生疑。',
+          summary: '床尾青年以次子「明昭」自居，神情却紧绷得近乎僵硬，将光滑无疤的左手死死背在身后；若非旧相册戳破身份，外人几乎看不出这场立嘱暗藏合谋下毒谋产之祸。',
           tokens: [
-            { id: 'f2_w_mingyuan', text: '沈明远', category: 'person' }
+            { id: 'f2_w_mingyuan', text: '沈明远', category: 'person' },
+            { id: 'f2_w_poison', text: '合谋下毒谋产', category: 'action' }
           ]
         },
         {
@@ -240,6 +254,13 @@
       ],
       dossier: {
         title: '第二帧卷宗 · 阁楼遗嘱密局',
+        contradictions: [
+          { slotId: 'f2_s1', wrongId: 'f2_w_mingyuan', note: '床尾青年背藏光滑无疤的左手，本身就是被识破的冒牌替身，绝非暗中护主之人！' },
+          { slotId: 'f2_s1', wrongId: 'f2_w_qinglan', note: '许清岚袖口泛着苦杏仁气味、冷眼默数秒针，她是待签「正常病逝」的局中嫌疑人，并非救主者。' },
+          { slotId: 'f2_s3', wrongId: 'f2_w_poison', note: '老仆正把带银匙划痕的苦杏仁毒茶旋离病榻，是在救主而非合谋下毒。' },
+          { slotId: 'f2_s5', wrongId: 'f2_w_publicwill', note: '明面遗嘱已在病榻公开签署，需要趁雪夜秘藏的是背面针码指向的另一份遗嘱！' },
+          { slotId: 'f2_s6', wrongId: 'f2_w_attic_safe', note: '尖拱窗外单行雪印连着绿火漆屑一路通向后院塔楼，密件绝不在阁楼暗柜中。' }
+        ],
         segments: [
           { type: 'text', text: '八年后，' },
           {
@@ -312,9 +333,10 @@
           x: 50,
           y: 25,
           title: '大自鸣钟面',
-          summary: '巨大钟面的指针死死卡在十一点五十分，下方主轴齿轮内侧空出一个刚刚被取空的藏匿暗格。',
+          summary: '巨大钟面的指针死死卡在十一点五十分，比救火钟敲响的午夜十二点整整早了十分钟；下方主轴齿轮内侧空出一个刚刚被取空的藏匿暗格。',
           tokens: [
-            { id: 'f3_w_1150', text: '十一点五十分', category: 'evidence' }
+            { id: 'f3_w_1150', text: '十一点五十分', category: 'evidence' },
+            { id: 'f3_w_1200', text: '午夜十二点', category: 'evidence' }
           ]
         },
         {
@@ -360,9 +382,10 @@
           x: 58,
           y: 91,
           title: '烧焦的齿轮蓝图',
-          summary: '石地上边缘过火的蓝晒图纸，精细描绘着白桦庄园镇馆之宝「双擒纵轮专利」的核心机械构造。',
+          summary: '石地上仅边缘过火的蓝晒图纸，精细描绘着白桦庄园镇馆之宝「双擒纵轮专利」的核心机械构造——显见凶手并非专为烧毁专利蓝图而来。',
           tokens: [
-            { id: 'f3_w_patent', text: '双擒纵轮专利', category: 'evidence' }
+            { id: 'f3_w_patent', text: '双擒纵轮专利', category: 'evidence' },
+            { id: 'f3_w_burnpatent', text: '烧毁专利蓝图', category: 'action' }
           ]
         },
         {
@@ -371,15 +394,24 @@
           x: 85,
           y: 64,
           title: '女画师怀中焦黑钟芯',
-          summary: '当年弟弟的旧日未婚妻林知夏冒着浓烟冲出右侧拱门，怀中紧抱着刚刚拆下的黄铜钟芯。',
+          summary: '浓烟里有人恍惚疑是女医生许清岚，实则是当年弟弟的旧日未婚妻林知夏冒火冲出右侧拱门，怀中紧抱着刚刚拆下的黄铜钟芯。',
           tokens: [
             { id: 'f3_w_zhixia', text: '林知夏', category: 'person' },
+            { id: 'f3_w_qinglan', text: '许清岚', category: 'person' },
             { id: 'f3_w_grabcore', text: '抢出黄铜钟芯', category: 'action' }
           ]
         }
       ],
       dossier: {
         title: '第三帧卷宗 · 钟楼火夜真相',
+        contradictions: [
+          { slotId: 'f3_s1', wrongId: 'f3_w_zhixia', note: '松节油瓶虽出自画室，瓶盖却粘着假庄园主的深红火漆碎屑，画师反而是被嫁祸者！' },
+          { slotId: 'f3_s2', wrongId: 'f3_w_1200', note: '大自鸣钟巨大钟面被浓烟卡死的指针指向十一点五十分，而非救火时的午夜十二点。' },
+          { slotId: 'f3_s3', wrongId: 'f3_w_studiofire', note: '瓶盖边缘的深红火漆屑推翻了意外失火说，这是蓄意纵火与嫁祸！' },
+          { slotId: 'f3_s3', wrongId: 'f3_w_burnpatent', note: '石地专利蓝图仅边缘微焦，假庄园主真正的目标并非蓝图，而是连人带密嘱一并灭口。' },
+          { slotId: 'f3_s4', wrongId: 'f3_w_qinglan', note: '冒火冲出右侧拱门抢下黄铜钟芯的是女画师林知夏，并非医生许清岚。' },
+          { slotId: 'f3_s8', wrongId: 'f3_w_lockedmurder', note: '倒卧门边的周伯呼吸平稳、衣衫泼湿且怀揣长封轮廓，他并未遇害！' }
+        ],
         segments: [
           {
             type: 'slot',
@@ -490,9 +522,10 @@
           x: 33,
           y: 52,
           title: '墙上星夜油画与女画师',
-          summary: '林知夏紧盯着来客摘下手套的左手神色微震；她身后的星夜油画画框一角微翘，隐约露出夹在画布后的星图密码纸角，上面标着与黄铜钟芯吻合的刻度。',
+          summary: '林知夏紧盯着来客摘下手套的左手神色微震；宴席流言险些落入「嫁祸归客复仇」的障眼法，而她身后星夜油画一角微翘，隐约露出与黄铜钟芯吻合的星图密码纸角。',
           tokens: [
-            { id: 'f4_w_zhixia', text: '林知夏', category: 'person' }
+            { id: 'f4_w_zhixia', text: '林知夏', category: 'person' },
+            { id: 'f4_w_frame', text: '嫁祸归客复仇', category: 'action' }
           ]
         },
         {
@@ -536,14 +569,23 @@
           x: 64,
           y: 89,
           title: '地毯座次卡与滚落铜印',
-          summary: '地毯上滚落一枚刻着「许」字的旧商号铜印，旁侧座次卡背面写着「许氏钟表行 · 1986 诉讼案卷号」，揭开一段积怨逾三十年的旧日专利血仇。',
+          summary: '地毯上滚落一枚刻着「许」字的旧商号铜印，旁侧座次卡背面写着「许氏钟表行 · 1986 诉讼案卷号」，彻底戳破「争夺庄园继承权」的烟雾弹，揭开一段积怨逾三十年的旧日专利血仇。',
           tokens: [
-            { id: 'f4_w_grudge', text: '旧日专利血仇', category: 'action' }
+            { id: 'f4_w_grudge', text: '旧日专利血仇', category: 'action' },
+            { id: 'f4_w_inherit', text: '争夺庄园继承权', category: 'action' }
           ]
         }
       ],
       dossier: {
         title: '第四帧卷宗 · 晚宴毒杀拆解',
+        contradictions: [
+          { slotId: 'f4_s2', wrongId: 'f4_w_guchen', note: '「顾沉」只是来客化名；左手月牙旧疤对照 1998 年雪崖旧档，直指真次子本名！' },
+          { slotId: 'f4_s3', wrongId: 'f4_w_wine', note: '若只是普通红酒怎会瞬间令主位窒息？倾倒的银杯壁厚异常，夹层暗藏精密按压机关。' },
+          { slotId: 'f4_s5', wrongId: 'f4_w_inherit', note: '女医生外姓「许」，与沈家继承顺位无涉；地毯座次卡 1986 诉讼案直指另一段深仇！' },
+          { slotId: 'f4_s7', wrongId: 'f4_w_guchen', note: '假庄园主临危死死望向身侧而非长桌左端来客，且医药皮袋里正藏着毒素与解药！' },
+          { slotId: 'f4_s7', wrongId: 'f4_w_mingzhao', note: '沈明昭刚坐于长桌左端摘下手套，临危目光与医药皮袋解毒剂均指向身侧的真正下毒者。' },
+          { slotId: 'f4_s7', wrongId: 'f4_w_zhixia', note: '林知夏正惊愕于归客左腕旧疤，并未携带苦杏仁毒素与解毒剂，与外姓「许」案卷亦无涉。' }
+        ],
         segments: [
           { type: 'text', text: '神秘来客实为' },
           {
@@ -624,9 +666,10 @@
           x: 31,
           y: 57,
           title: '系绯红围巾的沈明昭',
-          summary: '当年断崖扯断的绯红羊绒围巾重新系在沈明昭颈间，撕裂处留着林知夏新近细密缝补的针脚；他提灯立于巨钟左侧，神情冷峻而克制。',
+          summary: '当年断崖扯断的绯红羊绒围巾重新系在沈明昭颈间，撕裂处留着林知夏新近细密缝补的针脚；假冒他二十年的沈明远已于晚宴殒命，而他提灯立于巨钟左侧，神情冷峻而克制。',
           tokens: [
-            { id: 'f5_w_mingzhao', text: '沈明昭', category: 'person' }
+            { id: 'f5_w_mingzhao', text: '沈明昭', category: 'person' },
+            { id: 'f5_w_mingyuan', text: '沈明远', category: 'person' }
           ]
         },
         {
@@ -658,10 +701,11 @@
           x: 73,
           y: 66,
           title: '手揣大衣口袋的许清岚',
-          summary: '许清岚左手按在口袋里的双层毒瓶上——她正是 1986 年专利案中家破人亡的合伙人之女，自 2006 年潜入庄园隐忍十二年，只为清算逾三十年的旧仇。',
+          summary: '许清岚左手按在口袋里的双层毒瓶上——她绝非为掩盖钟房纵火案而来，而是 1986 年专利案中家破人亡的合伙人之女，自 2006 年潜入庄园隐忍十二年，只为清算逾三十年的旧仇。',
           tokens: [
             { id: 'f5_w_qinglan', text: '许清岚', category: 'person' },
-            { id: 'f5_w_revenge', text: '合伙人之女复仇', category: 'action' }
+            { id: 'f5_w_revenge', text: '合伙人之女复仇', category: 'action' },
+            { id: 'f5_w_coverfire', text: '掩盖钟房纵火案', category: 'action' }
           ]
         },
         {
@@ -670,10 +714,11 @@
           x: 14,
           y: 80,
           title: '橡木讲台上的专利原稿',
-          summary: '讲台泛黄蓝图署名栏被刀刮去原姓「许」，改签了「沈怀山」——正是 1986 年专利案这场夺取专利原稿的旧恶，埋下了两代悲剧的祸根。',
+          summary: '讲台泛黄的双擒纵轮蓝图署名栏被刀刮去原姓「许」，改签了「沈怀山」——正是 1986 年专利案这场夺取专利原稿的旧恶，埋下了两代悲剧的祸根。',
           tokens: [
             { id: 'f5_w_huaishan', text: '沈怀山', category: 'person' },
-            { id: 'f5_w_stealpatent', text: '夺取专利原稿', category: 'action' }
+            { id: 'f5_w_stealpatent', text: '夺取专利原稿', category: 'action' },
+            { id: 'f5_w_patent', text: '双擒纵轮蓝图', category: 'evidence' }
           ]
         },
         {
@@ -691,6 +736,14 @@
       ],
       dossier: {
         title: '终审总卷宗 · 二十年因果全貌',
+        contradictions: [
+          { slotId: 'f5_s1', wrongId: 'f5_w_embezzle', note: '橡木讲台泛黄蓝图上被刀刮去的「许」字署名，说明 1986 年祸根远不止私吞家产！' },
+          { slotId: 'f5_s2', wrongId: 'f5_w_coverfire', note: '2014 钟房纵火系假庄园主所为；许清岚早在 2006 年便已潜入阁楼，她的执念来自 1986 血仇！' },
+          { slotId: 'f5_s3', wrongId: 'f5_w_mingyuan', note: '假庄园主沈明远已在第四帧晚宴中毒倒座，真正潜伏十二年复仇的另有其人。' },
+          { slotId: 'f5_s4', wrongId: 'f5_w_mingyuan', note: '对照第一、二帧旧档：沈明远左手光滑无疤，留有幼时烫伤月牙旧疤的归客是真次子沈明昭！' },
+          { slotId: 'f5_s6', wrongId: 'f5_w_silverkeys', note: '双生银钥正静躺于右侧石阶，而非封存在老管家自 2014 火场护出的完好火漆长封内。' },
+          { slotId: 'f5_s7', wrongId: 'f5_w_patent', note: '双擒纵轮蓝图早已摊在左下角讲台，女画师用星图从黄铜钟芯夹层取出的另有老主遗言！' }
+        ],
         segments: [
           { type: 'text', text: '一切悲剧始于1986年专利案中旧主' },
           {
