@@ -118,8 +118,12 @@
   var directorMood = document.getElementById('directorMood');
   var directorQuip = document.getElementById('directorQuip');
   var directorStatus = document.getElementById('directorStatus');
+  var directorMeta = document.getElementById('directorMeta');
+  var hudClock = document.getElementById('hudClock');
+  var hudRescue = document.getElementById('hudRescue');
   var btnRescueGiveUp = document.getElementById('btnRescueGiveUp');
   var titleOverlay = document.getElementById('titleOverlay');
+  var openingCoach = document.getElementById('openingCoach');
   var btnStart = document.getElementById('btnStart');
   var titleLevelStrip = document.getElementById('titleLevelStrip');
   var titleBestStrip = document.getElementById('titleBestStrip');
@@ -149,7 +153,9 @@
   var btnResultPrimary = document.getElementById('btnResultPrimary');
   var btnResultRetry = document.getElementById('btnResultRetry');
   var settingsModal = document.getElementById('settingsModal');
+  var settingsHeading = document.getElementById('settingsHeading');
   var btnCloseSettings = document.getElementById('btnCloseSettings');
+  var btnResumePlay = document.getElementById('btnResumePlay');
   var toggleMute = document.getElementById('toggleMute');
   var toggleShake = document.getElementById('toggleShake');
   var toggleFlash = document.getElementById('toggleFlash');
@@ -179,16 +185,22 @@
   var currentLevelData = null;
   var state = null;
   var score = 0;
+  var levelScore = 0;
   var lastDisplayedScore = 0;
   var levelStartScore = 0;
   var quipSeq = 0;
   var hoverScrewId = null;
+  var pressedScrewId = null;
   var keyboardFocusId = null;
+  var activePointer = null;
+  var pendingTapBuffer = null;
   var canvasScale = 1;
   var canvasDpr = 1;
   var renderScale = 1;
   var lastFrameMs = Juice.nowMs();
   var elapsedSec = 0;
+  var levelElapsedSec = 0;
+  var lastClockSec = -1;
   var pendingResultTimer = 0;
   var pendingResultKind = null;
   var directorInfo = { mood: 'CHILL', text: '', statusLabel: 'AI导演：心流控局中' };
@@ -212,6 +224,8 @@
     sealsShattered: 0,
     feverCount: 0,
     rushCleared: 0,
+    rushExpired: 0,
+    rushDebtCleared: 0,
     magnetPulled: 0
   };
 
@@ -220,6 +234,7 @@
   var loopPaused = false;
   var resizeRaf = null;
   var scorePopTimer = null;
+  var coachHideTimer = null;
 
   // Presentation overlays (never mutate logical Mod-3 state!)
   var flightAnims = [];
@@ -459,9 +474,94 @@
     }
   }
 
+  function addScore(points) {
+    if (!points) return;
+    levelScore += points;
+    score += points;
+  }
+
+  function formatClock(sec) {
+    var total = Math.max(0, Math.floor(sec || 0));
+    var mm = Math.floor(total / 60);
+    var ss = total % 60;
+    return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+
+  function syncClockDisplay(force) {
+    if (!hudClock) return;
+    var secInt = Math.max(0, Math.floor(levelElapsedSec));
+    if (!force && secInt === lastClockSec) return;
+    lastClockSec = secInt;
+    hudClock.textContent = formatClock(secInt);
+  }
+
+  function showOpeningCoach() {
+    if (!openingCoach) return;
+    if (coachHideTimer !== null) {
+      clearTimeout(coachHideTimer);
+      coachHideTimer = null;
+    }
+    openingCoach.classList.remove('coach-fading', 'hidden');
+  }
+
+  function dismissOpeningCoach(immediate) {
+    if (!openingCoach) return;
+    if (coachHideTimer !== null) {
+      clearTimeout(coachHideTimer);
+      coachHideTimer = null;
+    }
+    if (immediate) {
+      openingCoach.classList.remove('coach-fading');
+      openingCoach.classList.add('hidden');
+      return;
+    }
+    if (openingCoach.classList.contains('hidden')) return;
+    openingCoach.classList.add('coach-fading');
+    coachHideTimer = setTimeout(function () {
+      coachHideTimer = null;
+      if (openingCoach) {
+        openingCoach.classList.add('hidden');
+        openingCoach.classList.remove('coach-fading');
+      }
+    }, 360);
+  }
+
+  function clearInputInteraction() {
+    activePointer = null;
+    pressedScrewId = null;
+    pendingTapBuffer = null;
+  }
+
+  function openSettingsModal() {
+    if (pendingResultKind !== null) return;
+    clearInputInteraction();
+    if (restartModal) restartModal.classList.add('hidden');
+    AudioSys.init();
+    AudioSys.playClick();
+    AudioSys.resetTension();
+    if (settingsHeading) {
+      settingsHeading.textContent = screenMode === 'playing' ? '已暂停 · 工坊设置 & 选关' : '工坊设置 & 选关';
+    }
+    if (btnResumePlay) {
+      btnResumePlay.classList.toggle('hidden', screenMode !== 'playing');
+    }
+    renderLevelSelectors();
+    settingsModal.classList.remove('hidden');
+  }
+
+  function closeSettingsModal() {
+    if (!settingsModal) return;
+    settingsModal.classList.add('hidden');
+    blurActiveElement();
+    var now = Juice.nowMs();
+    lastFrameMs = now;
+    camera.lastTime = now;
+  }
+
   // ---- Level Loading & Reset ----
   function loadLevel(levelIdx, startPlaying, scoreMode) {
     currentLevelIndex = Math.max(0, levelIdx);
+    levelScore = 0;
 
     if (currentLevelIndex === 0 || scoreMode === 'fresh') {
       levelStartScore = 0;
@@ -471,8 +571,14 @@
     } else {
       score = levelStartScore;
     }
-    lastDisplayedScore = score;
+    lastDisplayedScore = 0;
 
+    if (scorePopTimer !== null) {
+      clearTimeout(scorePopTimer);
+      scorePopTimer = null;
+      if (hudScore) hudScore.classList.remove('pop');
+    }
+    clearInputInteraction();
     releasePlateSprites();
 
     currentLevelData = AI.generateLevel(currentLevelIndex);
@@ -482,6 +588,8 @@
     lv1GuideStepsLeft = currentLevelIndex === 0 ? 3 : 0;
     hoverScrewId = null;
     keyboardFocusId = null;
+    levelElapsedSec = 0;
+    lastClockSec = -1;
     pendingResultTimer = 0;
     pendingResultKind = null;
     resultRollup = null;
@@ -504,6 +612,8 @@
       sealsShattered: 0,
       feverCount: 0,
       rushCleared: 0,
+      rushExpired: 0,
+      rushDebtCleared: 0,
       magnetPulled: 0
     };
     if (resStamp) {
@@ -564,9 +674,18 @@
     } else {
       titleOverlay.classList.remove('hidden');
     }
+    if (startPlaying && currentLevelIndex === 0) {
+      showOpeningCoach();
+    } else {
+      dismissOpeningCoach(true);
+    }
     resultModal.classList.add('hidden');
     settingsModal.classList.add('hidden');
     if (restartModal) restartModal.classList.add('hidden');
+
+    var resetNow = Juice.nowMs();
+    lastFrameMs = resetNow;
+    camera.lastTime = resetNow;
 
     // Only bake level plates if resizeCanvas did NOT already rebuild all caches (eliminates double-bake!)
     if (!resizeCanvas()) {
@@ -575,6 +694,7 @@
     invalidateBoardVisualCache();
 
     setDirector('start');
+    syncClockDisplay(true);
     syncHudAndButtons();
     renderLevelSelectors();
   }
@@ -586,12 +706,13 @@
       ? (isNarrow ? ('Lv' + (currentLevelIndex + 1) + ' ') : ('第' + (currentLevelIndex + 1) + '关 · '))
       : '';
     hudLevel.textContent = prefix + state.levelName;
-    hudScore.textContent = score + '分';
-    if (score !== lastDisplayedScore) {
-      lastDisplayedScore = score;
+    hudScore.textContent = levelScore + '分';
+    if (levelScore !== lastDisplayedScore) {
+      lastDisplayedScore = levelScore;
       hudScore.classList.add('pop');
       if (scorePopTimer) clearTimeout(scorePopTimer);
       scorePopTimer = setTimeout(function () {
+        scorePopTimer = null;
         hudScore.classList.remove('pop');
       }, 150);
     }
@@ -602,9 +723,21 @@
 
     var inRescue = (screenMode === 'playing' && state.status === 'rescue');
     var canUseProps = (screenMode === 'playing' && (state.status === 'playing' || state.status === 'rescue'));
+    var effectiveMax = AI.getEffectiveStagingMax(state);
+
+    var rLeft = state.directorRescueLeft !== undefined ? state.directorRescueLeft : 1;
+    var rMax = state.directorRescueMax !== undefined ? state.directorRescueMax : 1;
+    if (hudRescue) {
+      hudRescue.textContent = '救场 ' + rLeft + '/' + rMax;
+      hudRescue.classList.toggle('depleted', rLeft <= 0);
+    }
+    if (hudClock) {
+      hudClock.classList.toggle('hidden', inRescue);
+    }
 
     var hasDeck = state.colorDeck && state.colorDeck.length > 0;
     btnPropOpen3.disabled = !canUseProps || state.props.openBox3 <= 0 || state.maxActiveBoxes >= 3 || !hasDeck;
+    btnPropOpen3.title = state.maxActiveBoxes >= 3 ? '第3盒已开启' : (state.props.openBox3 <= 0 ? '道具已用完' : '加打一孔：解锁第3工具盒 (1)');
 
     var hasOpenBox = false;
     for (var i = 0; i < state.maxActiveBoxes; i++) {
@@ -614,7 +747,10 @@
       }
     }
     btnPropPack1.disabled = !canUseProps || state.props.packBox1 <= 0 || !hasOpenBox;
+    btnPropPack1.title = state.props.packBox1 <= 0 ? '道具已用完' : '强拆封箱：秒封1号工具盒 (2)';
+
     btnPropClear.disabled = !canUseProps || state.props.clearStaging <= 0 || state.staging.length === 0;
+    btnPropClear.title = state.props.clearStaging <= 0 ? '道具已用完' : (state.staging.length === 0 ? '暂存孔为空时不可用' : '清空孔位：将暂存螺丝移入VIP托盘 (3)');
 
     if (btnRescueGiveUp) {
       if (inRescue) {
@@ -624,7 +760,7 @@
       }
     }
 
-    var urgent = canUseProps && (state.staging.length >= 4 || inRescue);
+    var urgent = canUseProps && (state.staging.length >= Math.max(1, effectiveMax - 1) || inRescue);
     btnPropClear.classList.toggle('pulse-rescue', urgent && !btnPropClear.disabled);
     btnPropOpen3.classList.toggle('pulse-rescue', urgent && !btnPropOpen3.disabled);
     btnPropPack1.classList.toggle('pulse-rescue', inRescue && !btnPropPack1.disabled);
@@ -849,32 +985,30 @@
   function refillOnePropCharge() {
     if (!state || !state.props) return null;
     if (state.props.clearStaging <= 0) {
-      state.props.clearStaging += 1;
+      state.props.clearStaging = 1;
       return '清空孔位';
     }
     if (state.props.packBox1 <= 0) {
-      state.props.packBox1 += 1;
+      state.props.packBox1 = 1;
       return '强拆封箱';
     }
     if (state.props.openBox3 <= 0 && state.maxActiveBoxes < 3) {
-      state.props.openBox3 += 1;
+      state.props.openBox3 = 1;
       return '加打一孔';
-    }
-    if (state.props.clearStaging < 2) {
-      state.props.clearStaging += 1;
-      return '清空孔位';
-    }
-    if (state.props.packBox1 < 2) {
-      state.props.packBox1 += 1;
-      return '强拆封箱';
     }
     return null;
   }
 
   function maybeArmRushBox(slotIndex, nextColor, delaySec) {
     if (!state || !nextColor || state.status !== 'playing') return false;
-    if (state.boxesPacked < 1 || (state.totalBoxes - state.boxesPacked) < 2) return false;
-    if (state.boxesPacked % 2 !== 1) return false;
+    var hasDebt = (state.rushDebtSlots || 0) > 0;
+    var remBoxes = state.totalBoxes - state.boxesPacked;
+    if (hasDebt) {
+      if (remBoxes < 1) return false;
+    } else {
+      if (state.boxesPacked < 1 || remBoxes < 2) return false;
+      if (state.boxesPacked % 2 !== 1) return false;
+    }
     for (var s = 0; s < 3; s++) {
       if (boxRushTimers[s]) return false;
     }
@@ -886,6 +1020,53 @@
       announced: false
     };
     return true;
+  }
+
+  function applyRushBoxTimeout(slotIndex) {
+    if (!state || state.status !== 'playing') return;
+    boxRushTimers[slotIndex] = null;
+    levelRunStats.rushExpired++;
+
+    // Reset FEVER meter & combo streak as immediate tactical consequence
+    feverOverdriveTimer = 0;
+    feverMeter = 0;
+    comboTracker.reset();
+
+    var maxDebt = STAGE.MAX_RUSH_DEBT !== undefined ? STAGE.MAX_RUSH_DEBT : 2;
+    var curDebt = state.rushDebtSlots || 0;
+    var nextEffMax = STAGE.STAGING_MAX - (curDebt + 1);
+    var expR = getBoxRect(slotIndex);
+
+    if (curDebt < maxDebt && nextEffMax >= 2 && state.staging.length <= nextEffMax) {
+      state.rushDebtSlots = curDebt + 1;
+      var lockedSlot = STAGE.STAGING_MAX - state.rushDebtSlots;
+      var lockPos = getStagingPos(lockedSlot);
+      if (stagingSprings[lockedSlot]) {
+        stagingSprings[lockedSlot].impulse(1.28, 0.76);
+      }
+      particles.emitBurst(lockPos.x, lockPos.y, 12, {
+        colors: ['#FF4D5E', '#B51A30', '#FFE066', '#FFFFFF'],
+        speedMin: 55, speedMax: 175, shape: 'shard', gravity: 340, sizeMin: 3, sizeMax: 6.5
+      });
+      particles.emitRing(lockPos.x, lockPos.y, '#FF4D5E', 34);
+      floatTexts.emit(lockPos.x, lockPos.y - 16, '死线债! 槽位-1', '#FF8A96', 0.96, { vy: -22, maxLife: 1.05 });
+      floatTexts.emit(expR.x + expR.w * 0.5, expR.y - 4, '加急超时 · 记债!', '#FF9BA6', 0.88, { vy: -18 });
+    } else {
+      floatTexts.emit(expR.x + expR.w * 0.5, expR.y - 4, '加急超时 · 过载清零', '#FF9BA6', 0.88, { vy: -18 });
+    }
+
+    AudioSys.playRushExpire();
+    camera.add(0.24);
+    flasher.trigger('#FF4D5E', 0.14, Juice.nowMs());
+
+    var expEvents = [];
+    AI.finalizeStatus(state, expEvents);
+    if (expEvents.length > 0) {
+      processActionEvents(expEvents, 'rush_expire');
+    } else {
+      setDirector('rush_expire', { debt: state.rushDebtSlots });
+      syncHudAndButtons();
+    }
   }
 
   function processActionEvents(events, actionType) {
@@ -914,6 +1095,7 @@
     var anyFeverTriggered = false;
     var anyFeverMagnet = false;
     var anyRushWin = false;
+    var anyRushDebtClear = false;
     var anyRushSpawn = false;
     var lastFallLabel = null;
     var lastHingeLabel = null;
@@ -940,7 +1122,7 @@
           speedMin: 40, speedMax: isFev ? 150 : 120, shape: 'spark', gravity: 180, lifeMin: 0.2, lifeMax: 0.36
         });
         camera.add(0.10);
-        score += isFev ? 40 : 20;
+        addScore(isFev ? 40 : 20);
         if (addFeverCharge(18)) anyFeverTriggered = true;
         var waitSlot = slotAvailableAt[ev.slotIndex] || 0;
         var flyDurBox = waitSlot > 0.14 ? Math.max(0.22, waitSlot - 0.10) : 0.21;
@@ -968,7 +1150,7 @@
           speedMin: 35, speedMax: 100, shape: 'spark', gravity: 180, lifeMin: 0.2, lifeMax: 0.34
         });
         camera.add(0.08);
-        score += 10;
+        addScore(10);
         if (feverOverdriveTimer <= 0) {
           feverMeter = Math.max(0, feverMeter - 8);
         }
@@ -1049,7 +1231,7 @@
       } else if (ev.type === 'plateFall') {
         anyFall = true;
         if (ev.label) lastFallLabel = ev.label;
-        score += feverOverdriveTimer > 0 ? 120 : 60;
+        addScore(feverOverdriveTimer > 0 ? 120 : 60);
         if (addFeverCharge(16)) anyFeverTriggered = true;
         var fallDelay = findFlightReleaseDelay(ev.screwId);
         var prevHold = plateVisualHolds[ev.plateId];
@@ -1213,22 +1395,47 @@
         floatTexts.emit(STAGE.W * 0.5, STAGE.STAGING_Y - 6, '⚡ 磁吸清暂存!', '#FFF3B0', 0.96, { vy: -24 });
       } else if (ev.type === 'seal') {
         sealedCount++;
+        if (currentLevelIndex === 0 && state.boxesPacked >= 1) {
+          dismissOpeningCoach(false);
+        }
         var curCombo = comboTracker.recordSeal();
         if (curCombo > levelRunStats.maxCombo) levelRunStats.maxCombo = curCombo;
         var fevMult = feverOverdriveTimer > 0 ? 2 : 1;
         var bonus = (100 + (curCombo - 1) * 40) * fevMult;
-        score += bonus;
+        addScore(bonus);
 
         var rushEarned = 0;
         var rushPropGot = null;
+        var rushDebtClearedNow = false;
         var activeRushSlot = boxRushTimers[ev.slotIndex];
         if (activeRushSlot && activeRushSlot.color === ev.color) {
           boxRushTimers[ev.slotIndex] = null;
           anyRushWin = true;
           levelRunStats.rushCleared++;
           rushEarned = 250 * fevMult;
-          score += rushEarned;
           rushPropGot = refillOnePropCharge();
+          if (!rushPropGot) {
+            rushEarned += 100 * fevMult;
+          }
+          addScore(rushEarned);
+          if ((state.rushDebtSlots || 0) > 0) {
+            var unlockIdx = STAGE.STAGING_MAX - state.rushDebtSlots;
+            state.rushDebtSlots -= 1;
+            levelRunStats.rushDebtCleared++;
+            anyRushDebtClear = true;
+            rushDebtClearedNow = true;
+            var uPos = getStagingPos(unlockIdx);
+            if (stagingSprings[unlockIdx]) {
+              stagingSprings[unlockIdx].impulse(1.24, 0.80);
+            }
+            AudioSys.playDebtClear(uPos.x);
+            particles.emitRing(uPos.x, uPos.y, '#8EF4D0', 34);
+            particles.emitBurst(uPos.x, uPos.y, 12, {
+              colors: ['#8EF4D0', '#FFE066', '#FFFFFF'],
+              speedMin: 55, speedMax: 165, shape: 'confetti', gravity: 240
+            });
+            floatTexts.emit(uPos.x, uPos.y - 16, '⚡清债! 槽位恢复', '#8EF4D0', 0.96, { vy: -24, maxLife: 1.05 });
+          }
           if (addFeverCharge(24)) anyFeverTriggered = true;
         }
         if (addFeverCharge(34 + Math.min(3, curCombo - 1) * 12)) anyFeverTriggered = true;
@@ -1297,6 +1504,7 @@
           feverMult: fevMult,
           rushBonus: rushEarned,
           rushPropName: rushPropGot,
+          rushDebtCleared: rushDebtClearedNow,
           nextColor: ev.nextColor,
           nextReason: ev.nextReason || 'normal',
           triggered: false,
@@ -1331,8 +1539,9 @@
         anyRescueWindow = true;
         AudioSys.playRescueAlarm();
         camera.add(0.24);
+        var effCap = ev.effectiveMax || AI.getEffectiveStagingMax(state);
         floatTexts.shiftOutOfBand(STAGE.BOARD_Y - 6, STAGE.BOARD_Y + 52, STAGE.BOARD_Y + 62);
-        floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 66, '5/5 满仓！快点道具急救！', '#FFE066', 0.98, {
+        floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 66, effCap + '/' + effCap + ' 满仓！主管救场(1/1)快点道具！', '#FFE066', 0.94, {
           vy: -14,
           minY: STAGE.BOARD_Y + 56
         });
@@ -1340,13 +1549,16 @@
         anyRescueSaved = true;
         levelRunStats.rescueSaved = true;
         AudioSys.playRescueSaved();
-        floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 26, '急救脱险!', '#8EF4D0', 1.06);
+        var rRem = ev.rescueLeft !== undefined ? ev.rescueLeft : (state.directorRescueLeft || 0);
+        floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 26, '救场脱险! (剩余 ' + rRem + '/1)', '#8EF4D0', 1.02);
       } else if (ev.type === 'win') {
+        dismissOpeningCoach(true);
         pendingResultKind = 'won';
-        pendingResultTimer = Math.max(0.68, maxSealTrigger + 0.48);
+        pendingResultTimer = Math.min(0.76, Math.max(0.46, maxSealTrigger + 0.30));
       } else if (ev.type === 'lose') {
+        dismissOpeningCoach(true);
         pendingResultKind = 'lost';
-        pendingResultTimer = Math.max(0.44, maxFlightArrive + 0.16);
+        pendingResultTimer = Math.max(0.42, maxFlightArrive + 0.14);
       }
     }
 
@@ -1386,6 +1598,8 @@
         rescueColor: rescueEvent.color,
         rescueReason: rescueEvent.reason
       });
+    } else if (anyRushDebtClear) {
+      setDirector('rush_debt_clear');
     } else if (anyRushWin) {
       setDirector('rush_win');
     } else if (anyFeverTriggered) {
@@ -1462,9 +1676,11 @@
       camera.add(0.36);
     }
 
+    var isRescueExhausted = !isWin && state && (state.directorRescueLeft !== undefined && state.directorRescueLeft <= 0);
     var transcript = Data.evaluateTranscript({
       isWin: isWin,
       score: score,
+      levelScore: levelScore,
       levelIndex: currentLevelIndex,
       boxesPacked: state.boxesPacked,
       totalBoxes: state.totalBoxes,
@@ -1472,6 +1688,7 @@
       peakStaging: levelRunStats.peakStaging,
       maxCombo: levelRunStats.maxCombo,
       rescueSaved: levelRunStats.rescueSaved,
+      rescueExhausted: isRescueExhausted,
       feverCount: levelRunStats.feverCount,
       rushCleared: levelRunStats.rushCleared
     });
@@ -1482,11 +1699,11 @@
         : ('ENDLESS #' + (currentLevelIndex - LEVELS.length + 1));
     }
 
-    resultBadge.textContent = isWin ? '满绩通关' : '暂存孔爆仓';
+    resultBadge.textContent = isWin ? '满绩通关' : (isRescueExhausted ? '救场耗尽 · 爆仓' : '暂存孔爆仓');
     resultBadge.className = 'result-badge' + (isWin ? '' : ' is-lose');
     resultTitle.textContent = isWin
       ? (currentLevelIndex < LEVELS.length - 1 ? '死线全拧爆！' : '终极死线全清空！')
-      : '暂存孔塞满啦！';
+      : (isRescueExhausted ? '本关救场已用尽！' : '暂存孔塞满啦！');
     resultQuip.textContent = transcript.remark || directorInfo.text;
 
     if (resGpaNum) resGpaNum.textContent = transcript.gpaNum;
@@ -1512,8 +1729,10 @@
     if (resMechRow) {
       resMechRow.innerHTML = '';
       var mechItems = [];
+      mechItems.push('用时 ' + formatClock(levelElapsedSec));
       if (levelRunStats.feverCount > 0) mechItems.push('狂暴过载 ×' + levelRunStats.feverCount);
       if (levelRunStats.rushCleared > 0) mechItems.push('加急金盒 ×' + levelRunStats.rushCleared);
+      if (levelRunStats.rushDebtCleared > 0) mechItems.push('清债 ×' + levelRunStats.rushDebtCleared);
       if (levelRunStats.blindsRevealed > 0) mechItems.push('盲审揭牌 ×' + levelRunStats.blindsRevealed);
       if (levelRunStats.chainsBroken > 0) mechItems.push('崩断锁链 ×' + levelRunStats.chainsBroken);
       if (levelRunStats.sealsShattered > 0) mechItems.push('震碎封条 ×' + levelRunStats.sealsShattered);
@@ -1536,28 +1755,28 @@
     if (resNextTitle && resNextPct && resNextBar) {
       var tp = transcript.titleProgress;
       if (tp.nextTitle) {
-        resNextTitle.textContent = '距「' + tp.nextTitle + '」还差 ' + tp.diff + ' 分';
+        resNextTitle.textContent = '累计 ' + score + '分 · 距「' + tp.nextTitle + '」差 ' + tp.diff + '分';
         resNextPct.textContent = tp.pct + '%';
         resNextBar.style.width = tp.pct + '%';
       } else {
-        resNextTitle.textContent = '已登顶最高荣誉称号';
+        resNextTitle.textContent = '累计 ' + score + '分 · 已登顶最高称号';
         resNextPct.textContent = 'MAX';
         resNextBar.style.width = '100%';
       }
     }
 
-    var instantReveal = prefs.reduceShake || prefs.reduceFlash || score <= 0;
+    var instantReveal = prefs.reduceShake || prefs.reduceFlash || levelScore <= 0;
     if (instantReveal) {
       resultRollup = null;
-      resScore.textContent = String(score);
+      resScore.textContent = String(levelScore);
     } else {
       resScore.textContent = '0';
       if (resStamp) resStamp.classList.add('stamp-pending');
       resultRollup = {
         active: true,
         t: 0,
-        dur: 0.56,
-        to: score,
+        dur: 0.52,
+        to: levelScore,
         tickAcc: 0,
         stamped: false,
         isWin: isWin
@@ -1578,7 +1797,10 @@
       btnResultRetry.textContent = '回到选关首页';
     }
 
+    clearInputInteraction();
     resultModal.classList.remove('hidden');
+    resultModal.scrollTop = 0;
+    if (resultPanel) resultPanel.scrollTop = 0;
     blurActiveElement();
     syncHudAndButtons();
   }
@@ -1778,16 +2000,55 @@
     return null;
   }
 
-  function findNearestScrew(lx, ly, isTouch) {
+  function hasActiveMovingPlates() {
+    if (!state) return false;
+    var k;
+    for (k in plateVisualHolds) {
+      if (Object.prototype.hasOwnProperty.call(plateVisualHolds, k)) return true;
+    }
+    for (k in blindReveals) {
+      if (Object.prototype.hasOwnProperty.call(blindReveals, k)) return true;
+    }
+    if (chainShatters.length > 0 || hitStop.isFrozen(Juice.nowMs())) return true;
+    for (var i = 0; i < state.plates.length; i++) {
+      var p = state.plates[i];
+      if ((p.state === 'hinged' && !p._hingeSettled) || p.state === 'falling') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isTransitionallyBlocked(screw) {
+    if (!screw || screw.removed || screw.state !== 'board') return false;
+    var vLock = getScrewVisualLock(screw);
+    if (vLock.status === 'revealing') return true;
+    if (vLock.status === 'occluded' && vLock.blockers && vLock.blockers.length > 0) {
+      for (var i = 0; i < vLock.blockers.length; i++) {
+        if (!plateVisualHolds[vLock.blockers[i]]) return false;
+      }
+      return true;
+    }
+    if (vLock.status === 'chained') {
+      for (var c = 0; c < chainShatters.length; c++) {
+        if (chainShatters[c].targetScrewId === screw.id) return true;
+      }
+    }
+    return false;
+  }
+
+  function findNearestScrew(lx, ly, isTouch, movingBoost) {
     if (!state) return null;
     var testX = lx;
     var testY = isTouch ? (ly + STAGE.TOUCH_OFFSET_Y) : ly;
-    var hitR = STAGE.SCREW_R + (isTouch ? STAGE.TOUCH_EXTRA_R : 6);
+    var extra = (isTouch ? 13.5 : 11.5) + (movingBoost ? 3.0 : 0);
+    var hitR = STAGE.SCREW_R + extra;
     var bestOpen = null;
     var bestOpenD2 = hitR * hitR;
 
+    var lockedR = STAGE.SCREW_R + (isTouch ? 5 : 4.5);
     var bestLocked = null;
-    var bestLockedD2 = (STAGE.SCREW_R + 4) * (STAGE.SCREW_R + 4);
+    var bestLockedD2 = lockedR * lockedR;
 
     for (var i = 0; i < state.screws.length; i++) {
       var s = state.screws[i];
@@ -1807,21 +2068,95 @@
       }
     }
 
-    // True distance arbitration: direct tap on a locked/chained/sealed cap gives its bespoke hint!
-    if (bestLocked && bestLockedD2 <= STAGE.SCREW_R * STAGE.SCREW_R && (!bestOpen || bestLockedD2 < bestOpenD2)) {
+    // Direct tap on a locked/chained/sealed cap gives its bespoke hint; nearby taps strongly favor open screws!
+    var directLockedR = STAGE.SCREW_R + 1.5;
+    if (bestLocked && bestLockedD2 <= directLockedR * directLockedR && (!bestOpen || bestLockedD2 < bestOpenD2)) {
       return bestLocked;
     }
     return bestOpen || bestLocked;
   }
 
-  // ---- Responsive Exact 9:13 Canvas Sizing ----
+  function isPointInPegboard(pt) {
+    return pt.x >= STAGE.BOARD_X && pt.x <= STAGE.BOARD_X + STAGE.BOARD_W &&
+      pt.y >= STAGE.BOARD_Y && pt.y <= STAGE.BOARD_Y + STAGE.BOARD_H;
+  }
+
+  function handleTapCommit(pt, isTouch, downTargetId) {
+    if (screenMode !== 'playing' || !state) return;
+    if (state.status === 'rescue') {
+      AudioSys.playLocked(STAGE.W * 0.5);
+      floatTexts.emit(STAGE.W * 0.5, STAGE.BOARD_Y + 66, '先点高亮道具救场!', '#FFE066', 0.94, {
+        vy: -14,
+        minY: STAGE.BOARD_Y + 56
+      });
+      return;
+    }
+    if (state.status !== 'playing') return;
+
+    var moving = hasActiveMovingPlates();
+    var target = null;
+    if (downTargetId) {
+      var downSc = findScrewById(downTargetId);
+      if (downSc && !downSc.removed && downSc.state === 'board') {
+        var ddx = downSc.x - pt.x;
+        var ddy = downSc.y - (isTouch ? (pt.y + STAGE.TOUCH_OFFSET_Y) : pt.y);
+        var maxHoldR = STAGE.SCREW_R + (isTouch ? 16.5 : 14.5);
+        if (ddx * ddx + ddy * ddy <= maxHoldR * maxHoldR) {
+          target = downSc;
+        }
+      }
+    }
+    if (!target) {
+      target = findNearestScrew(pt.x, pt.y, isTouch, moving);
+    }
+
+    if (target && getScrewVisualLock(target).status === 'open') {
+      pendingTapBuffer = null;
+      tryUnscrew(target.id);
+      return;
+    }
+
+    // ~130ms moving-plate hit buffer: catch taps landing just as an upper plate hinges/falls or blind/chain finishes!
+    if ((target && isTransitionallyBlocked(target)) || (moving && isPointInPegboard(pt))) {
+      pendingTapBuffer = {
+        x: pt.x,
+        y: pt.y,
+        isTouch: isTouch,
+        ttl: 0.13,
+        targetId: target ? target.id : null
+      };
+      return;
+    }
+
+    if (target) {
+      tryUnscrew(target.id);
+    } else if (isPointInPegboard(pt)) {
+      particles.emitRing(pt.x, pt.y, 'rgba(92, 54, 24, 0.34)', 16);
+    }
+  }
+
+  // ---- Responsive Exact 9:13 Canvas Sizing (Enlarged Desktop Stage, distortion <= 1.005) ----
   function resizeCanvas() {
     var rect = stageWrap.getBoundingClientRect();
-    var availW = Math.max(180, rect.width);
-    var availH = Math.max(260, rect.height);
-    var unit = Math.max(18, Math.floor(Math.min(availW / 9, availH / 13)));
-    var cssW = unit * 9;
-    var cssH = unit * 13;
+    var availW = Math.max(180, Math.floor(rect.width));
+    var availH = Math.max(260, Math.floor(rect.height));
+    var aspect = STAGE.W / STAGE.H;
+    var cssW, cssH;
+    if (availW / availH <= aspect) {
+      cssW = availW;
+      cssH = Math.round(cssW / aspect);
+      if (cssH > availH) {
+        cssH = availH;
+        cssW = Math.round(cssH * aspect);
+      }
+    } else {
+      cssH = availH;
+      cssW = Math.round(cssH * aspect);
+      if (cssW > availW) {
+        cssW = availW;
+        cssH = Math.round(cssW / aspect);
+      }
+    }
     canvasScale = cssW / STAGE.W;
     canvasDpr = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -1831,6 +2166,10 @@
 
     canvas.style.width = cssW + 'px';
     canvas.style.height = cssH + 'px';
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.style.setProperty('--stage-w', cssW + 'px');
+      document.documentElement.style.setProperty('--stage-half-w', Math.ceil(cssW * 0.5) + 'px');
+    }
     if (changed) {
       canvas.width = targetBufW;
       canvas.height = targetBufH;
@@ -1860,7 +2199,9 @@
     };
   }
 
-  // ---- Pointer & Keyboard Input ----
+  // ---- Pointer & Keyboard Input (with Cancel-on-Drag-Out & Moving-Plate Buffer) ----
+  var DRAG_CANCEL_LOGICAL = 26;
+
   canvas.addEventListener('contextmenu', function (e) {
     e.preventDefault();
   });
@@ -1868,37 +2209,120 @@
   canvas.addEventListener('pointerdown', function (e) {
     if (screenMode !== 'playing') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((settingsModal && !settingsModal.classList.contains('hidden')) ||
+        (restartModal && !restartModal.classList.contains('hidden')) ||
+        (resultModal && !resultModal.classList.contains('hidden'))) {
+      return;
+    }
     AudioSys.init();
+    pendingTapBuffer = null;
     var pt = clientToLogical(e.clientX, e.clientY);
+    var isTouch = e.pointerType === 'touch';
 
+    var targetSlot3 = false;
     if (state && state.maxActiveBoxes < 3 && state.props.openBox3 > 0 && state.colorDeck.length > 0) {
       var r2 = getBoxRect(2);
       if (pt.x >= r2.x && pt.x <= r2.x + r2.w && pt.y >= r2.y && pt.y <= r2.y + r2.h) {
-        triggerPropOpenBox3();
-        return;
+        targetSlot3 = true;
       }
     }
 
-    var isTouch = e.pointerType === 'touch';
-    var target = findNearestScrew(pt.x, pt.y, isTouch);
-    if (target) {
-      tryUnscrew(target.id);
-    }
+    var target = targetSlot3 ? null : findNearestScrew(pt.x, pt.y, isTouch, hasActiveMovingPlates());
+    activePointer = {
+      id: e.pointerId,
+      downPt: pt,
+      isTouch: isTouch,
+      targetScrewId: target ? target.id : null,
+      targetSlot3: targetSlot3,
+      cancelled: false
+    };
+    pressedScrewId = (target && getScrewVisualLock(target).status === 'open') ? target.id : null;
+    try {
+      if (typeof canvas.setPointerCapture === 'function') {
+        canvas.setPointerCapture(e.pointerId);
+      }
+    } catch (capErr) {}
   });
 
   canvas.addEventListener('pointermove', function (e) {
+    var pt = clientToLogical(e.clientX, e.clientY);
+    if (activePointer && e.pointerId === activePointer.id) {
+      if (!activePointer.cancelled) {
+        var dDown = Math.sqrt(
+          (pt.x - activePointer.downPt.x) * (pt.x - activePointer.downPt.x) +
+          (pt.y - activePointer.downPt.y) * (pt.y - activePointer.downPt.y)
+        );
+        var draggedOut = dDown > DRAG_CANCEL_LOGICAL;
+        if (!draggedOut && activePointer.targetScrewId) {
+          var tSc = findScrewById(activePointer.targetScrewId);
+          if (tSc) {
+            var dSc = Math.sqrt((pt.x - tSc.x) * (pt.x - tSc.x) + (pt.y - tSc.y) * (pt.y - tSc.y));
+            if (dSc > DRAG_CANCEL_LOGICAL + 4) draggedOut = true;
+          }
+        } else if (!draggedOut && activePointer.targetSlot3) {
+          var r2m = getBoxRect(2);
+          if (pt.x < r2m.x - 10 || pt.x > r2m.x + r2m.w + 10 || pt.y < r2m.y - 10 || pt.y > r2m.y + r2m.h + 10) {
+            draggedOut = true;
+          }
+        }
+        if (draggedOut) {
+          activePointer.cancelled = true;
+          pressedScrewId = null;
+        }
+      }
+      return;
+    }
+
     if (screenMode !== 'playing' || e.pointerType === 'touch' || !state || state.status !== 'playing') {
       hoverScrewId = null;
       return;
     }
-    var pt = clientToLogical(e.clientX, e.clientY);
-    var near = findNearestScrew(pt.x, pt.y, false);
+    var near = findNearestScrew(pt.x, pt.y, false, false);
     if (near && getScrewVisualLock(near).status === 'open') {
       hoverScrewId = near.id;
       canvas.style.cursor = 'pointer';
     } else {
       hoverScrewId = null;
       canvas.style.cursor = 'default';
+    }
+  });
+
+  canvas.addEventListener('pointerup', function (e) {
+    if (!activePointer || e.pointerId !== activePointer.id) return;
+    var ap = activePointer;
+    activePointer = null;
+    pressedScrewId = null;
+    try {
+      if (typeof canvas.releasePointerCapture === 'function' && canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) {
+        canvas.releasePointerCapture(e.pointerId);
+      }
+    } catch (relErr) {}
+
+    if (ap.cancelled || screenMode !== 'playing') return;
+    var upPt = clientToLogical(e.clientX, e.clientY);
+    var dUp = Math.sqrt(
+      (upPt.x - ap.downPt.x) * (upPt.x - ap.downPt.x) +
+      (upPt.y - ap.downPt.y) * (upPt.y - ap.downPt.y)
+    );
+    if (dUp > DRAG_CANCEL_LOGICAL) {
+      return;
+    }
+
+    if (ap.targetSlot3) {
+      var r2u = getBoxRect(2);
+      if (upPt.x >= r2u.x - 10 && upPt.x <= r2u.x + r2u.w + 10 && upPt.y >= r2u.y - 10 && upPt.y <= r2u.y + r2u.h + 10) {
+        triggerPropOpenBox3();
+      }
+      return;
+    }
+
+    handleTapCommit(upPt, ap.isTouch, ap.targetScrewId);
+  });
+
+  canvas.addEventListener('pointercancel', function (e) {
+    if (activePointer && e.pointerId === activePointer.id) {
+      activePointer = null;
+      pressedScrewId = null;
     }
   });
 
@@ -2012,10 +2436,15 @@
   function closeRestartConfirm() {
     if (restartModal) restartModal.classList.add('hidden');
     blurActiveElement();
+    var now = Juice.nowMs();
+    lastFrameMs = now;
+    camera.lastTime = now;
   }
 
   function openRestartConfirm() {
     if (pendingResultKind !== null) return;
+    clearInputInteraction();
+    AudioSys.resetTension();
     if (screenMode !== 'playing' || !restartModal) {
       loadLevel(currentLevelIndex, true, 'retry');
       return;
@@ -2026,11 +2455,12 @@
       state.boxesPacked > 0 ||
       levelRunStats.propsUsed > 0 ||
       state.staging.length > 0 ||
-      state.reserve.length > 0
+      state.reserve.length > 0 ||
+      (state.rushDebtSlots || 0) > 0
     );
     if (restartConfirmDesc) {
       if (hasProg) {
-        restartConfirmDesc.textContent = '当前已封箱 ' + state.boxesPacked + '/' + state.totalBoxes + ' · 得分 ' + score + '分，确定清空本关进度并重新开始吗？';
+        restartConfirmDesc.textContent = '当前已封箱 ' + state.boxesPacked + '/' + state.totalBoxes + ' · 本关得分 ' + levelScore + '分，确定清空本关全部状态并重新开始吗？';
       } else {
         restartConfirmDesc.textContent = '确定重置当前关卡并重新开始吗？';
       }
@@ -2057,7 +2487,7 @@
       if (key === 'Escape') {
         AudioSys.playClick();
         closeRestartConfirm();
-      } else if (key === 'Enter') {
+      } else if (key === 'Enter' || key === 'r' || key === 'R') {
         closeRestartConfirm();
         AudioSys.init();
         AudioSys.playClick();
@@ -2067,9 +2497,9 @@
     }
 
     if (settingsOpen) {
-      if (key === 'Escape') {
-        settingsModal.classList.add('hidden');
-        blurActiveElement();
+      if (key === 'Escape' || key === 'p' || key === 'P') {
+        AudioSys.playClick();
+        closeSettingsModal();
       }
       return;
     }
@@ -2102,7 +2532,9 @@
     }
 
     if (screenMode === 'playing') {
-      if (key === '1') {
+      if (key === 'p' || key === 'P' || key === 'Escape') {
+        openSettingsModal();
+      } else if (key === '1') {
         triggerPropOpenBox3();
       } else if (key === '2') {
         triggerPropPackBox1();
@@ -2209,24 +2641,26 @@
 
   btnSettings.addEventListener('click', function () {
     this.blur();
-    if (pendingResultKind !== null) return;
-    if (restartModal) restartModal.classList.add('hidden');
-    AudioSys.init();
-    AudioSys.playClick();
-    renderLevelSelectors();
-    settingsModal.classList.remove('hidden');
+    openSettingsModal();
   });
 
   btnCloseSettings.addEventListener('click', function () {
     this.blur();
     AudioSys.playClick();
-    settingsModal.classList.add('hidden');
+    closeSettingsModal();
   });
+
+  if (btnResumePlay) {
+    btnResumePlay.addEventListener('click', function () {
+      this.blur();
+      AudioSys.playClick();
+      closeSettingsModal();
+    });
+  }
 
   settingsModal.addEventListener('click', function (e) {
     if (e.target === settingsModal) {
-      settingsModal.classList.add('hidden');
-      blurActiveElement();
+      closeSettingsModal();
     }
   });
 
@@ -2273,20 +2707,95 @@
     window.visualViewport.addEventListener('resize', scheduleResize);
   }
 
-  // ---- Simulation Tick ----
+  // ---- Simulation Tick (Strictly Freezes ALL Timers & Animations When Paused or Modal Open!) ----
   function updateSimulation(dt, now) {
+    var settingsOpenNow = settingsModal && !settingsModal.classList.contains('hidden');
+    var restartOpenNow = restartModal && !restartModal.classList.contains('hidden');
+    var resultOpenNow = resultModal && !resultModal.classList.contains('hidden');
+
+    // Hard freeze when Pause/Settings or Restart modal is open
+    if (settingsOpenNow || restartOpenNow) {
+      AudioSys.resetTension();
+      camera.lastTime = now;
+      return;
+    }
+
+    // When Win/Lose modal is open: freeze ALL gameplay timers & board animations; advance only modal score rollup
+    if (resultOpenNow) {
+      AudioSys.resetTension();
+      camera.lastTime = now;
+      if (resultRollup && resultRollup.active) {
+        resultRollup.t += dt;
+        var ruR = Math.min(1, resultRollup.t / resultRollup.dur);
+        var easedR = 1 - Math.pow(1 - ruR, 3);
+        resScore.textContent = String(Math.round(resultRollup.to * easedR));
+        resultRollup.tickAcc += dt;
+        if (ruR < 1 && resultRollup.tickAcc >= 0.068) {
+          resultRollup.tickAcc = 0;
+          AudioSys.playScoreTick(ruR);
+        }
+        if (ruR >= 1 && !resultRollup.stamped) {
+          resultRollup.stamped = true;
+          resultRollup.active = false;
+          resScore.textContent = String(resultRollup.to);
+          if (resStamp) {
+            resStamp.classList.remove('stamp-pending');
+            resStamp.classList.add('stamp-slam');
+          }
+          if (resultPanel) {
+            resultPanel.classList.add('panel-thud');
+          }
+          AudioSys.playStampSlam(resultRollup.isWin);
+        }
+      }
+      return;
+    }
+
     elapsedSec += dt;
     camera.update(now);
     flasher.update(dt);
 
     var frozen = hitStop.isFrozen(now);
-    var settingsOpenNow = settingsModal && !settingsModal.classList.contains('hidden');
-    var restartOpenNow = restartModal && !restartModal.classList.contains('hidden');
-    var simDt = (frozen || settingsOpenNow || restartOpenNow) ? 0 : dt;
-    comboTracker.update(simDt);
+    var simDt = frozen ? 0 : dt;
+    var activeGameplayTick = (screenMode === 'playing' && state && state.status === 'playing' && pendingResultKind === null && simDt > 0);
 
-    // Fever Overdrive countdown & gentle idle meter decay (pauses cleanly during hit-stop, settings & background)
-    if (screenMode === 'playing' && state && state.status === 'playing' && simDt > 0) {
+    if (activeGameplayTick) {
+      levelElapsedSec += simDt;
+      syncClockDisplay(false);
+      comboTracker.update(simDt);
+
+      // Process ~130ms moving-plate input buffer as soon as target screw unlocks
+      if (pendingTapBuffer) {
+        pendingTapBuffer.ttl -= simDt;
+        var bufSc = null;
+        if (pendingTapBuffer.targetId) {
+          var candBuf = findScrewById(pendingTapBuffer.targetId);
+          if (candBuf && !candBuf.removed && candBuf.state === 'board' && getScrewVisualLock(candBuf).status === 'open') {
+            bufSc = candBuf;
+          }
+        }
+        if (!bufSc) {
+          var nearBuf = findNearestScrew(pendingTapBuffer.x, pendingTapBuffer.y, pendingTapBuffer.isTouch, true);
+          if (nearBuf && getScrewVisualLock(nearBuf).status === 'open') {
+            bufSc = nearBuf;
+          }
+        }
+        if (bufSc) {
+          pendingTapBuffer = null;
+          tryUnscrew(bufSc.id);
+        } else if (pendingTapBuffer.ttl <= 0) {
+          var expiredBuf = pendingTapBuffer;
+          pendingTapBuffer = null;
+          var fallbackLocked = findNearestScrew(expiredBuf.x, expiredBuf.y, expiredBuf.isTouch, false);
+          if (fallbackLocked && getScrewVisualLock(fallbackLocked).status !== 'open' && getScrewVisualLock(fallbackLocked).status !== 'revealing') {
+            tryUnscrew(fallbackLocked.id);
+          } else if (isPointInPegboard(expiredBuf)) {
+            particles.emitRing(expiredBuf.x, expiredBuf.y, 'rgba(92, 54, 24, 0.34)', 16);
+          }
+        }
+      }
+
+      // Fever Overdrive countdown & gentle idle meter decay (strictly frozen when paused/modal/win-pending)
       if (feverOverdriveTimer > 0) {
         feverOverdriveTimer = Math.max(0, feverOverdriveTimer - simDt);
         feverMeter = (feverOverdriveTimer / FEVER_OVERDRIVE_DUR) * 100;
@@ -2312,39 +2821,14 @@
       }
     }
 
-    // RAF-driven zero-leak adaptive tension bed (4/5 escapement -> 5/5 rescue heartbeat)
+    // RAF-driven zero-leak adaptive tension bed (danger escapement -> rescue heartbeat)
     var tensionLevel = 0;
-    if (screenMode === 'playing' && state) {
+    if (screenMode === 'playing' && state && pendingResultKind === null) {
+      var effMaxT = AI.getEffectiveStagingMax(state);
       if (state.status === 'rescue') tensionLevel = 2;
-      else if (state.status === 'playing' && state.staging.length >= 4) tensionLevel = 1;
+      else if (state.status === 'playing' && state.staging.length >= Math.max(1, effMaxT - 1)) tensionLevel = 1;
     }
     AudioSys.tickTension(dt, tensionLevel);
-
-    // Transcript GPA score rollup + academic stamp slam ceremony
-    if (resultRollup && resultRollup.active) {
-      resultRollup.t += dt;
-      var ru = Math.min(1, resultRollup.t / resultRollup.dur);
-      var eased = 1 - Math.pow(1 - ru, 3);
-      resScore.textContent = String(Math.round(resultRollup.to * eased));
-      resultRollup.tickAcc += dt;
-      if (ru < 1 && resultRollup.tickAcc >= 0.068) {
-        resultRollup.tickAcc = 0;
-        AudioSys.playScoreTick(ru);
-      }
-      if (ru >= 1 && !resultRollup.stamped) {
-        resultRollup.stamped = true;
-        resultRollup.active = false;
-        resScore.textContent = String(resultRollup.to);
-        if (resStamp) {
-          resStamp.classList.remove('stamp-pending');
-          resStamp.classList.add('stamp-slam');
-        }
-        if (resultPanel) {
-          resultPanel.classList.add('panel-thud');
-        }
-        AudioSys.playStampSlam(resultRollup.isWin);
-      }
-    }
 
     var i, k;
     for (i = 0; i < 3; i++) {
@@ -2361,8 +2845,7 @@
             rb.announced = true;
             AudioSys.playRescueAirdrop();
             var rbr = getBoxRect(i);
-            // Float strictly above box header so it NEVER collides with embedded rescue ribbon!
-            floatTexts.emit(rbr.x + rbr.w * 0.5, rbr.y - 4, 'AI空投救场!', '#FFE066', 0.92, { vy: -22 });
+            floatTexts.emit(rbr.x + rbr.w * 0.5, rbr.y - 4, 'AI配盒支援!', '#FFE066', 0.92, { vy: -22 });
           }
           rb.t += dt;
           if (rb.t >= rb.dur) {
@@ -2371,12 +2854,12 @@
         }
       }
 
-      // Advisor Rush Golden Box countdown (safely downgrades to normal box on timeout, 0 penalty / 0 deadlock!)
+      // Golden Rush Box countdown -> triggers real 死线债 (Rush Debt) on expiration!
       var rsh = boxRushTimers[i];
-      if (rsh) {
+      if (rsh && activeGameplayTick) {
         if (rsh.delay > 0) {
-          rsh.delay -= dt;
-        } else if (screenMode === 'playing' && state && state.status === 'playing' && simDt > 0) {
+          rsh.delay -= simDt;
+        } else {
           if (!rsh.announced) {
             rsh.announced = true;
             var rshr = getBoxRect(i);
@@ -2388,10 +2871,7 @@
           } else {
             rsh.t -= simDt;
             if (rsh.t <= 0) {
-              boxRushTimers[i] = null;
-              AudioSys.playRushExpire();
-              var expR = getBoxRect(i);
-              floatTexts.emit(expR.x + expR.w * 0.5, expR.y - 4, '加急转常规', '#F7D9AA', 0.82, { vy: -18 });
+              applyRushBoxTimeout(i);
             }
           }
         }
@@ -3391,70 +3871,114 @@
       };
     }
 
-    // 4. Chain-Locked Antique Brass Collar (chain_collar) & Master Key Hex Lug (key_lug)
+    // 4. Chain-Locked Iron-Steel Collar (chain_collar) & Unmistakable Crimson-Gold Master Key Ring (key_lug)
     var ccCanvas = makeOffscreen(waxPix, waxPix);
     var cc = ccCanvas.getContext('2d');
     cc.setTransform(scale, 0, 0, scale, waxHalf * scale, waxHalf * scale);
-    cc.strokeStyle = '#4E2C06';
-    cc.lineWidth = 4.6;
+    cc.strokeStyle = '#1E242B';
+    cc.lineWidth = 5.0;
     cc.beginPath();
-    cc.arc(0, 0, baseR + 2.4, 0, Math.PI * 2);
+    cc.arc(0, 0, baseR + 2.5, 0, Math.PI * 2);
     cc.stroke();
-    cc.strokeStyle = '#EAB949';
+    cc.strokeStyle = '#788494';
     cc.lineWidth = 2.4;
     cc.beginPath();
-    cc.arc(0, 0, baseR + 2.4, 0, Math.PI * 2);
+    cc.arc(0, 0, baseR + 2.5, 0, Math.PI * 2);
     cc.stroke();
-    // 4 brass collar rivets
+    // 4 dark-iron collar rivets
     for (var rv = 0; rv < 4; rv++) {
       var ra = rv * Math.PI * 0.5 + Math.PI * 0.25;
-      cc.fillStyle = '#FFF3B0';
+      cc.fillStyle = '#D2DAE2';
       cc.beginPath();
-      cc.arc(Math.cos(ra) * (baseR + 2.4), Math.sin(ra) * (baseR + 2.4), 1.3, 0, Math.PI * 2);
+      cc.arc(Math.cos(ra) * (baseR + 2.5), Math.sin(ra) * (baseR + 2.5), 1.35, 0, Math.PI * 2);
       cc.fill();
     }
-    // Miniature brass keyhole badge at bottom-right
-    cc.fillStyle = '#4E2C06';
+    // Crisp dark-crimson padlock emblem at bottom-right (unmistakably LOCKED)
+    var lx = baseR - 0.5;
+    var ly = baseR - 0.5;
+    cc.fillStyle = '#2B0912';
     cc.beginPath();
-    cc.arc(baseR - 1, baseR - 1, 5.8, 0, Math.PI * 2);
+    cc.arc(lx, ly, 6.4, 0, Math.PI * 2);
     cc.fill();
-    cc.fillStyle = '#F7CA57';
+    cc.lineWidth = 1.3;
+    cc.strokeStyle = '#FF6B7A';
+    cc.stroke();
+    cc.strokeStyle = '#FFE8B6';
+    cc.lineWidth = 1.4;
     cc.beginPath();
-    cc.arc(baseR - 1, baseR - 1, 4.5, 0, Math.PI * 2);
+    cc.arc(lx, ly - 1.6, 2.0, Math.PI, 0, false);
+    cc.stroke();
+    cc.fillStyle = '#FF4D5E';
+    drawRoundedRectPathOn(cc, lx - 3.1, ly - 1.2, 6.2, 4.8, 1.2);
     cc.fill();
-    cc.fillStyle = '#3B1E04';
+    cc.fillStyle = '#FFF5C0';
     cc.beginPath();
-    cc.arc(baseR - 1, baseR - 2.1, 1.4, 0, Math.PI * 2);
+    cc.arc(lx, ly + 1.0, 1.0, 0, Math.PI * 2);
     cc.fill();
-    cc.fillRect(baseR - 1.8, baseR - 1.6, 1.6, 3.0);
     screwSpriteCache.chain_collar = { canvas: ccCanvas, halfLog: waxHalf };
 
-    // Master Key Ring Lug (identifies which screw snaps the brass chain!)
+    // Unmistakable Crimson + Bright Gold Master Keycap Ring (distinguishes Level 3+ key-screws instantly!)
     var klCanvas = makeOffscreen(waxPix, waxPix);
     var kl = klCanvas.getContext('2d');
     kl.setTransform(scale, 0, 0, scale, waxHalf * scale, waxHalf * scale);
-    kl.strokeStyle = 'rgba(246, 198, 72, 0.90)';
-    kl.lineWidth = 2.1;
+    // Deep crimson outer rim + vivid crimson bezel
+    kl.strokeStyle = '#560814';
+    kl.lineWidth = 6.2;
     kl.beginPath();
-    kl.arc(0, 0, baseR + 2.6, 0, Math.PI * 2);
+    kl.arc(0, 0, baseR + 3.0, 0, Math.PI * 2);
     kl.stroke();
-    // Bright gold key-tag emblem at top-left
-    var kx = -baseR + 1.5;
-    var ky = -baseR + 1.5;
-    kl.fillStyle = '#4E2C06';
+    kl.strokeStyle = '#E0243C';
+    kl.lineWidth = 4.0;
     kl.beginPath();
-    kl.arc(kx, ky, 5.8, 0, Math.PI * 2);
+    kl.arc(0, 0, baseR + 3.0, 0, Math.PI * 2);
+    kl.stroke();
+    // Bright gold inner keycap crown ring
+    kl.strokeStyle = '#FFE047';
+    kl.lineWidth = 2.0;
+    kl.beginPath();
+    kl.arc(0, 0, baseR + 3.0, 0, Math.PI * 2);
+    kl.stroke();
+    // 4 cardinal bright-gold keycap teeth tabs
+    for (var kt = 0; kt < 4; kt++) {
+      var ka = kt * Math.PI * 0.5;
+      var tx0 = Math.cos(ka) * (baseR + 1.4);
+      var ty0 = Math.sin(ka) * (baseR + 1.4);
+      var tx1 = Math.cos(ka) * (baseR + 6.4);
+      var ty1 = Math.sin(ka) * (baseR + 6.4);
+      kl.strokeStyle = '#560814';
+      kl.lineWidth = 3.8;
+      kl.lineCap = 'round';
+      kl.beginPath();
+      kl.moveTo(tx0, ty0);
+      kl.lineTo(tx1, ty1);
+      kl.stroke();
+      kl.strokeStyle = '#FFF066';
+      kl.lineWidth = 2.0;
+      kl.beginPath();
+      kl.moveTo(tx0, ty0);
+      kl.lineTo(tx1, ty1);
+      kl.stroke();
+    }
+    // Bold crimson-backed gold KEY emblem at top-right
+    var kx = baseR - 0.5;
+    var ky = -baseR + 0.5;
+    kl.fillStyle = '#B5142C';
+    kl.beginPath();
+    kl.arc(kx, ky, 6.8, 0, Math.PI * 2);
     kl.fill();
-    kl.fillStyle = '#FFE066';
+    kl.lineWidth = 1.6;
+    kl.strokeStyle = '#FFE566';
+    kl.stroke();
+    // Crisp high-contrast gold key silhouette
+    kl.strokeStyle = '#FFF8CC';
+    kl.lineWidth = 1.7;
+    kl.lineCap = 'round';
     kl.beginPath();
-    kl.arc(kx, ky, 4.5, 0, Math.PI * 2);
-    kl.fill();
-    kl.strokeStyle = '#5C3408';
-    kl.lineWidth = 1.5;
-    kl.beginPath();
-    kl.arc(kx - 1.1, ky - 0.6, 1.6, 0, Math.PI * 2);
-    kl.moveTo(kx + 0.4, ky + 0.4);
-    kl.lineTo(kx + 2.6, ky + 2.2);
+    kl.arc(kx - 1.6, ky - 0.8, 2.0, 0, Math.PI * 2);
+    kl.moveTo(kx + 0.2, ky + 0.4);
+    kl.lineTo(kx + 3.5, ky + 2.8);
+    kl.moveTo(kx + 2.2, ky + 1.9);
+    kl.lineTo(kx + 1.2, ky + 3.2);
     kl.stroke();
     screwSpriteCache.key_lug = { canvas: klCanvas, halfLog: waxHalf };
 
@@ -3678,7 +4202,7 @@
         } else {
           continue;
         }
-        var extraR = sc.sealHits > 0 ? 6.5 : ((sc.linkedBy || sc.isChainKey) ? 4.6 : 2.2);
+        var extraR = sc.sealHits > 0 ? 6.5 : (sc.isChainKey ? 8.2 : (sc.linkedBy ? 5.2 : 2.2));
         hazards.push({ x: lx, y: ly, r: STAGE.SCREW_R + extraR });
       }
     }
@@ -4300,6 +4824,28 @@
       }
       c.restore();
     }
+
+    // Crisp gold-crimson directional chevron at chain midpoint pointing Key -> Locked Target
+    if (shatterProg <= 0) {
+      var midX = 0.25 * x0 + 0.5 * mx + 0.25 * x1;
+      var midY = 0.25 * y0 + 0.5 * my + 0.25 * y1;
+      var mAng = Math.atan2(y1 - y0, x1 - x0);
+      c.save();
+      c.translate(midX, midY);
+      c.rotate(mAng);
+      c.fillStyle = '#C81E36';
+      c.strokeStyle = '#FFE566';
+      c.lineWidth = 1.3;
+      c.beginPath();
+      c.moveTo(5.6, 0);
+      c.lineTo(-3.8, -4.4);
+      c.lineTo(-1.8, 0);
+      c.lineTo(-3.8, 4.4);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
     c.restore();
   }
 
@@ -4438,7 +4984,7 @@
         ctx.fillStyle = feverMeter >= 75 ? '#FFF3B0' : '#FFE066';
         ctx.textAlign = 'right';
         ctx.fillText(
-          hasVip ? ('⚡' + Math.round(feverMeter) + '%') : ('⚡能量 ' + Math.round(feverMeter) + '% · 余×' + remDeck),
+          hasVip ? ('⚡' + Math.round(feverMeter) + '%') : ('⚡能量 ' + Math.round(feverMeter) + '% · 余' + remDeck + '盒'),
           x + progW - rPad,
           y + h * 0.5
         );
@@ -4447,7 +4993,7 @@
         ctx.textAlign = 'right';
         var comboLbl = comboTracker.combo >= 3 ? ('狂飙 ×' + comboTracker.combo) : ('连击 ×' + comboTracker.combo);
         ctx.fillText(
-          hasVip ? ('×' + comboTracker.combo + ' 余' + remDeck) : (comboLbl + ' · 余×' + remDeck),
+          hasVip ? ('×' + comboTracker.combo + ' 余' + remDeck) : (comboLbl + ' · 余' + remDeck + '盒'),
           x + progW - rPad,
           y + h * 0.5
         );
@@ -4455,7 +5001,7 @@
         ctx.fillStyle = '#F7D9AA';
         ctx.textAlign = 'right';
         ctx.fillText(
-          hasVip ? ('⚡余×' + remDeck) : ('⚡FEVER · 余×' + remDeck),
+          hasVip ? ('⚡' + Math.round(feverMeter) + '% 余' + remDeck) : ('⚡能量 ' + Math.round(feverMeter) + '% · 余' + remDeck + '盒'),
           x + progW - rPad,
           y + h * 0.5
         );
@@ -4667,7 +5213,7 @@
         ctx.font = '900 9px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('AI空投救场', cx, by + bh * 0.5 + 0.5);
+        ctx.fillText('AI配盒支援', cx, by + bh * 0.5 + 0.5);
         ctx.restore();
       } else if (activeRush) {
         var rFrac = Math.max(0, Math.min(1, activeRush.t / activeRush.max));
@@ -4775,11 +5321,12 @@
     var w = STAGE.W - 40;
     var h = STAGE.STAGING_H;
     var used = state ? state.staging.length : 0;
+    var effectiveMax = AI.getEffectiveStagingMax(state);
     var inRescue = state && state.status === 'rescue';
-    var danger = used >= 4 || inRescue;
+    var danger = used >= Math.max(1, effectiveMax - 1) || inRescue;
 
     if (danger) {
-      // Dynamic red danger rail override only at 4/5 or 5/5 rescue!
+      // Dynamic red danger rail override when <= 1 free slot left or in rescue!
       drawRoundedRectPath(x, y + 3.5, w, h, 15);
       ctx.fillStyle = 'rgba(150, 18, 36, 0.35)';
       ctx.fill();
@@ -4804,7 +5351,7 @@
     var reservedSlots = {};
     for (var fi = 0; fi < flightAnims.length; fi++) {
       var fl = flightAnims[fi];
-      if (fl.originKind === 'staging' && fl.delay > 0 && fl.originSlot >= 0 && fl.originSlot < STAGE.STAGING_MAX) {
+      if (fl.originKind === 'staging' && fl.delay > 0 && fl.originSlot >= 0 && fl.originSlot < effectiveMax) {
         reservedSlots[fl.originSlot] = true;
       }
     }
@@ -4812,10 +5359,10 @@
     if (state) {
       var nextFree = 0;
       for (var si = 0; si < state.staging.length; si++) {
-        while (nextFree < STAGE.STAGING_MAX && reservedSlots[nextFree]) {
+        while (nextFree < effectiveMax && reservedSlots[nextFree]) {
           nextFree++;
         }
-        if (nextFree >= STAGE.STAGING_MAX) break;
+        if (nextFree >= effectiveMax) break;
         var stCand = state.staging[si];
         if (!inFlightIds[stCand.id]) {
           slotScrews[nextFree] = stCand;
@@ -4827,11 +5374,62 @@
     for (var i = 0; i < STAGE.STAGING_MAX; i++) {
       var pos = getStagingPos(i);
       var sp = stagingSprings[i];
-      var isLastWarn = (danger && i === STAGE.STAGING_MAX - 1 && used === 4 && !reservedSlots[i]);
+      var isDebtLocked = i >= effectiveMax;
+      var isLastWarn = (!isDebtLocked && danger && i === effectiveMax - 1 && used === effectiveMax - 1 && !reservedSlots[i]);
       var springActive = (sp.sx !== 1 || sp.sy !== 1);
       ctx.save();
       ctx.translate(pos.x, pos.y);
       if (springActive) ctx.scale(sp.sx, sp.sy);
+
+      if (isDebtLocked) {
+        // Crisp red "死线债" stamped lock over disabled staging slot!
+        ctx.fillStyle = '#5E0B1A';
+        ctx.beginPath();
+        ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle diagonal hazard hatch clipped inside stamp socket
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, 13.5, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(255, 77, 94, 0.34)';
+        ctx.lineWidth = 3.2;
+        for (var hx = -18; hx <= 18; hx += 7) {
+          ctx.beginPath();
+          ctx.moveTo(hx, -15);
+          ctx.lineTo(hx - 12, 15);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Double crimson-gold official debt stamp border
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = '#E0243C';
+        ctx.beginPath();
+        ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = '#FFE066';
+        ctx.beginPath();
+        ctx.arc(0, 0, 11.8, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Bold crisp "债" stamp glyph
+        ctx.save();
+        ctx.rotate(-0.14);
+        ctx.font = '900 13.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(36, 4, 10, 0.72)';
+        ctx.fillText('债', 0.6, 1.2);
+        ctx.fillStyle = '#FFF0F2';
+        ctx.fillText('债', 0, 0.5);
+        ctx.restore();
+
+        ctx.restore();
+        continue;
+      }
 
       if (danger || springActive) {
         ctx.fillStyle = isLastWarn
@@ -5144,13 +5742,31 @@
           }
         }
       }
+      var isPressedNow = (pressedScrewId === accS.id);
       var bakedIntoStatic = includeOpenPass2 && accS.layer <= staticMaxLayer && isOpenPlayable && !revObj && !activeKeyLug && (activeHinges.length === 0 || !isPointNearActiveHinge(accS.x, accS.y, activeHinges));
+
+      // Distinct subtle crimson-gold halo for exposed active Master Key screws (Level 3+ unmistakable cue!)
+      if (activeKeyLug) {
+        var kPulse = prefs.reduceFlash ? 0.55 : (0.5 + 0.5 * Math.sin(elapsedSec * 4.8));
+        ctx.save();
+        ctx.strokeStyle = 'rgba(224, 36, 60, ' + (0.42 + kPulse * 0.36).toFixed(2) + ')';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.arc(accS.x, accS.y, STAGE.SCREW_R + 7.2 + kPulse * 2.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 224, 71, ' + (0.62 + kPulse * 0.32).toFixed(2) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(accS.x, accS.y, STAGE.SCREW_R + 5.2 + kPulse * 1.4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (bakedIntoStatic) {
         // Screw cap already baked into opaque boardStaticCanvas -> blit ONLY exterior gold halo if matching/focused!
-        if ((matchesActiveBox || focused) && (focused ? hFocSp : hGoldSp)) {
-          var hsSp = focused ? hFocSp : hGoldSp;
-          if (!focused && haloPulseAlpha < 0.99) {
+        if ((matchesActiveBox || focused || isPressedNow) && ((focused || isPressedNow) ? hFocSp : hGoldSp)) {
+          var hsSp = (focused || isPressedNow) ? hFocSp : hGoldSp;
+          if (!focused && !isPressedNow && haloPulseAlpha < 0.99) {
             ctx.save();
             ctx.globalAlpha = haloPulseAlpha;
             ctx.drawImage(hsSp.canvas, accS.x - hsSp.halfLog, accS.y - hsSp.halfLog, hsSp.halfLog * 2, hsSp.halfLog * 2);
@@ -5176,9 +5792,47 @@
           chainCollar: visChain,
           isKeyLug: activeKeyLug,
           scaleX: flipScaleX,
-          showHalo: matchesActiveBox,
-          focused: focused
+          showHalo: matchesActiveBox && !activeKeyLug,
+          focused: focused || isPressedNow
         });
+      }
+
+      if (isPressedNow) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.20)';
+        ctx.beginPath();
+        ctx.arc(accS.x, accS.y, STAGE.SCREW_R - 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(accS.x, accS.y, STAGE.SCREW_R + 6.0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (activeKeyLug) {
+        var placeBelow = false;
+        if (accPlate && accPlate._stickerLayout) {
+          var stWorldY = accPlate.cy + accPlate._stickerLayout.y;
+          if (stWorldY < accS.y) placeBelow = true;
+        }
+        var tagY = placeBelow ? (accS.y + STAGE.SCREW_R + 12.0) : (accS.y - STAGE.SCREW_R - 12.0);
+        if (tagY < STAGE.BOARD_Y + 12) tagY = accS.y + STAGE.SCREW_R + 12.0;
+        if (tagY > STAGE.BOARD_Y + STAGE.BOARD_H - 12) tagY = accS.y - STAGE.SCREW_R - 12.0;
+        ctx.save();
+        drawRoundedRectPath(accS.x - 15, tagY - 6.5, 30, 13, 6.5);
+        ctx.fillStyle = '#B5142C';
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#FFE566';
+        ctx.stroke();
+        ctx.fillStyle = '#FFF9DB';
+        ctx.font = '900 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('钥匙钉', accS.x, tagY + 0.5);
+        ctx.restore();
       }
 
       var accHold = plateVisualHolds[accPlate.id];
@@ -5272,7 +5926,7 @@
       ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('⚡ 爆仓急救 · 任选道具清槽或重开', STAGE.W * 0.5, by + bh * 0.5 + 0.5);
+      ctx.fillText('⚡ 主管救场 (1/1) · 任选道具清槽或重开', STAGE.W * 0.5, by + bh * 0.5 + 0.5);
       ctx.restore();
     }
   }
@@ -5449,6 +6103,7 @@
 
   function pauseLoop() {
     loopPaused = true;
+    clearInputInteraction();
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
@@ -5461,6 +6116,10 @@
       clearTimeout(scorePopTimer);
       scorePopTimer = null;
       if (hudScore) hudScore.classList.remove('pop');
+    }
+    if (coachHideTimer !== null) {
+      clearTimeout(coachHideTimer);
+      coachHideTimer = null;
     }
   }
 

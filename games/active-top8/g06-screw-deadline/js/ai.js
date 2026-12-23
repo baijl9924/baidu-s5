@@ -1076,6 +1076,13 @@
     return bestSlot;
   }
 
+  function getEffectiveStagingMax(state) {
+    var baseMax = STAGE.STAGING_MAX || 5;
+    var maxDebt = STAGE.MAX_RUSH_DEBT !== undefined ? STAGE.MAX_RUSH_DEBT : 2;
+    var debt = state ? clamp(state.rushDebtSlots || 0, 0, maxDebt) : 0;
+    return Math.max(2, baseMax - debt);
+  }
+
   function hasUsableRescueProp(state) {
     if (!state || !state.props) return false;
     if (state.props.clearStaging > 0 && state.staging.length > 0) return true;
@@ -1094,19 +1101,25 @@
       if (events) events.push({ type: 'win' });
       return;
     }
-    if (state.staging.length >= STAGE.STAGING_MAX) {
-      if (hasUsableRescueProp(state)) {
+    var effectiveMax = getEffectiveStagingMax(state);
+    if (state.staging.length >= effectiveMax) {
+      var rescueLeft = state.directorRescueLeft !== undefined ? state.directorRescueLeft : 0;
+      if (rescueLeft > 0 && hasUsableRescueProp(state)) {
         state.status = 'rescue';
-        if (events) events.push({ type: 'rescueWindow' });
+        if (events) events.push({ type: 'rescueWindow', rescueLeft: rescueLeft, effectiveMax: effectiveMax });
       } else {
         state.status = 'lost';
-        if (events) events.push({ type: 'lose' });
+        if (events) events.push({ type: 'lose', rescueExhausted: rescueLeft <= 0 });
       }
       return;
     }
     if (state.status === 'rescue') {
       state.status = 'playing';
-      if (events) events.push({ type: 'rescueSaved' });
+      if ((state.directorRescueLeft || 0) > 0) {
+        state.directorRescueLeft -= 1;
+        state.directorRescueUsed = (state.directorRescueUsed || 0) + 1;
+      }
+      if (events) events.push({ type: 'rescueSaved', rescueLeft: state.directorRescueLeft || 0 });
     }
   }
 
@@ -1139,6 +1152,10 @@
       boxesPacked: 0,
       moves: 0,
       lastBoxReason: 'normal',
+      rushDebtSlots: 0,
+      directorRescueMax: STAGE.DIRECTOR_RESCUE_MAX !== undefined ? STAGE.DIRECTOR_RESCUE_MAX : 1,
+      directorRescueLeft: STAGE.DIRECTOR_RESCUE_MAX !== undefined ? STAGE.DIRECTOR_RESCUE_MAX : 1,
+      directorRescueUsed: 0,
       props: {
         openBox3: 1,
         packBox1: 1,
@@ -3394,10 +3411,12 @@
   function pickDirectorQuip(state, eventType, context) {
     var ctxInfo = context || {};
     var stagingLen = state && state.staging ? state.staging.length : 0;
+    var effectiveMax = getEffectiveStagingMax(state);
+    var debtSlots = state ? (state.rushDebtSlots || 0) : 0;
     var reserveLen = state && state.reserve ? state.reserve.length : 0;
     var key = eventType || 'start';
     var mood = 'CHILL';
-    var statusLabel = DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中';
+    var statusLabel = debtSlots > 0 ? (DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债') : (DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中');
     var idxSeed = (state ? ((state.levelIndex || 0) * 7 + state.moves + state.boxesPacked * 3) : 0) + (ctxInfo.seq || 0) + key.length;
 
     if (key === 'start' && state && state.levelSubtitle) {
@@ -3415,37 +3434,43 @@
     } else if (state && state.status === 'rescue') {
       key = 'rescue_window';
       mood = 'RESCUE';
-      statusLabel = DIRECTOR_STATUS.CRISIS || '急救窗口：点道具自救';
+      statusLabel = DIRECTOR_STATUS.CRISIS || '主管救场：点道具自救';
     } else if (state && state.status === 'lost') {
-      key = 'lose';
+      key = (state.directorRescueLeft !== undefined && state.directorRescueLeft <= 0) ? 'lose_rescue_exhausted' : 'lose';
       mood = 'LOSE';
-      statusLabel = DIRECTOR_STATUS.RESCUE || 'AI导演：救场配盒中';
+      statusLabel = DIRECTOR_STATUS.RESCUE || 'AI导演：配盒支援中';
+    } else if (key === 'rush_expire') {
+      mood = 'PANIC';
+      statusLabel = DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债';
+    } else if (key === 'rush_debt_clear') {
+      mood = 'HYPE';
+      statusLabel = DIRECTOR_STATUS.COMBO || 'AI导演：连击喂球中';
     } else if (key === 'fever_overdrive' || key === 'fever_magnet') {
       mood = 'HYPE';
       statusLabel = DIRECTOR_STATUS.FEVER || '⚡ 狂暴过载：×2得分 + 磁吸清仓';
     } else if (key === 'rush_win' || key === 'rush_spawn') {
       mood = 'HYPE';
-      statusLabel = DIRECTOR_STATUS.COMBO || 'AI导演：连击喂球中';
+      statusLabel = debtSlots > 0 ? (DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债') : (DIRECTOR_STATUS.COMBO || 'AI导演：连击喂球中');
     } else if (key === 'rescue_saved') {
       mood = 'HYPE';
-      statusLabel = DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中';
+      statusLabel = '主管救场已用 (0/1) · 勿再爆仓';
     } else if (key === 'rescue_staging' || key === 'rescue_reserve' || ctxInfo.rescueReason === 'rescue_staging' || ctxInfo.rescueReason === 'rescue_reserve') {
       var rReason = ctxInfo.rescueReason || key;
       var rColKey = ctxInfo.rescueColor || 'coral';
       var rColName = (COLORS && COLORS[rColKey]) ? COLORS[rColKey].name : '救命色';
       mood = 'HYPE';
-      statusLabel = DIRECTOR_STATUS.RESCUE || 'AI导演：救场配盒中';
+      statusLabel = DIRECTOR_STATUS.RESCUE || 'AI导演：配盒支援中';
       var rescueText = rReason === 'rescue_reserve'
-        ? ('AI导演空投【' + rColName + '】救命箱，直吸VIP托盘！')
-        : ('AI导演空投【' + rColName + '】救命箱，瞬清暂存孔！');
+        ? ('AI配盒支援【' + rColName + '】箱，直吸VIP托盘！')
+        : ('AI配盒支援【' + rColName + '】箱，瞬清暂存孔！');
       return { mood: mood, text: rescueText, statusLabel: statusLabel };
     } else if (key === 'prop_openBox3' || key === 'prop_packBox1' || key === 'prop_clearStaging') {
       mood = 'HYPE';
       statusLabel = DIRECTOR_STATUS.COMBO || 'AI导演：连击喂球中';
-    } else if (stagingLen >= 4) {
+    } else if (stagingLen >= Math.max(1, effectiveMax - 1)) {
       key = 'warning';
       mood = 'PANIC';
-      statusLabel = DIRECTOR_STATUS.RESCUE || 'AI导演：救场配盒中';
+      statusLabel = debtSlots > 0 ? (DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债') : (DIRECTOR_STATUS.RESCUE || 'AI导演：配盒支援中');
     } else if (key === 'pressure') {
       mood = 'SWEAT';
       statusLabel = DIRECTOR_STATUS.CHALLENGE || 'AI导演：层叠施压中';
@@ -3460,22 +3485,24 @@
       mood = 'HYPE';
       statusLabel = ctxInfo.directorReason === 'pressure'
         ? (DIRECTOR_STATUS.CHALLENGE || 'AI导演：层叠施压中')
-        : (DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中');
+        : (debtSlots > 0 ? (DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债') : (DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中'));
     } else if (key === 'chain_locked' || key === 'seal_locked' || key === 'locked') {
       mood = 'SWEAT';
-      statusLabel = DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中';
-    } else if (stagingLen >= 3 && key !== 'pack' && key !== 'combo' && key !== 'fall') {
+      statusLabel = debtSlots > 0 ? (DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债') : (DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中');
+    } else if (stagingLen >= Math.max(2, effectiveMax - 2) && key !== 'pack' && key !== 'combo' && key !== 'fall') {
       key = 'stuck';
       mood = 'SWEAT';
-      statusLabel = DIRECTOR_STATUS.RESCUE || 'AI导演：救场配盒中';
+      statusLabel = debtSlots > 0 ? (DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债') : (DIRECTOR_STATUS.RESCUE || 'AI导演：配盒支援中');
     } else if (key === 'combo_feed' || key === 'combo') {
       mood = 'HYPE';
       statusLabel = DIRECTOR_STATUS.COMBO || 'AI导演：连击喂球中';
     } else if (key === 'pack' || key === 'hinge' || key === 'fall') {
       mood = 'HYPE';
-      statusLabel = reserveLen > 0
-        ? (DIRECTOR_STATUS.RESCUE || 'AI导演：救场配盒中')
-        : (DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中');
+      statusLabel = debtSlots > 0
+        ? (DIRECTOR_STATUS.DEBT || '⚠ 死线债生效：封金盒清债')
+        : (reserveLen > 0
+          ? (DIRECTOR_STATUS.RESCUE || 'AI导演：配盒支援中')
+          : (DIRECTOR_STATUS.FLOW || 'AI导演：心流控局中'));
     }
 
     if (ctxInfo.plateLabel) {
@@ -3524,6 +3551,8 @@
     computePlateDependencyGraph: computePlateDependencyGraph,
     hasCyclicDependency: hasCyclicDependency,
     checkMod3Invariant: checkMod3Invariant,
+    getEffectiveStagingMax: getEffectiveStagingMax,
+    finalizeStatus: finalizeStatus,
     hasUsableRescueProp: hasUsableRescueProp,
     pickNextBoxColor: pickNextBoxColor,
     createGameState: createGameState,
