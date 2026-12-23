@@ -79,6 +79,7 @@ html, body {
 
 .hud-row-sub {
   gap: 5px;
+  flex-wrap: wrap;
 }
 
 #stage.is-title .hud-row-sub {
@@ -146,6 +147,32 @@ html, body {
   color: var(--ink);
 }
 
+.tag-tide {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+  background-color: #f9ddd2;
+  color: var(--vermilion-dark);
+  border-color: var(--vermilion);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.tag-tide.is-hidden {
+  display: none;
+}
+
+.tag-tide.is-danger {
+  background-color: var(--vermilion);
+  color: #fff9ee;
+  border-color: var(--brass);
+}
+
+.tag-tide.is-slowed {
+  background-color: #f4e6b8;
+  color: #5c4438;
+  border-color: var(--brass-dark);
+}
+
 .craft-btn {
   pointer-events: auto;
   display: inline-flex;
@@ -185,7 +212,8 @@ html, body {
     gap: 7px;
   }
   .tag-combo,
-  .tag-cushion {
+  .tag-cushion,
+  .tag-tide {
     height: 36px;
     font-size: 12px;
     padding: 0 10px;
@@ -439,6 +467,11 @@ html, body {
   background-color: var(--vermilion-dark);
   transform: translate(2px, 2px);
   box-shadow: 1px 1px 0 var(--ink);
+}
+
+.stamp-btn.is-locked {
+  opacity: 0.72;
+  cursor: default;
 }
 
 .title-hint {

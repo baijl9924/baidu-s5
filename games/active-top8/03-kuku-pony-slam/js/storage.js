@@ -374,12 +374,15 @@
       return '新解锁【' + newlyUnlocked[0].name + '】毛毡！点下方色点立刻换上开弹！';
     }
     if ((beatFloorRecord || beatScoreRecord) && runFloor >= 6) {
+      var recPrefix = (beatFloorRecord && beatScoreRecord)
+        ? '刷新双纪录！'
+        : (beatFloorRecord ? ('刷新最高攀登（' + runFloor + '层）！') : '刷新历史最高分！');
       var nextAfterPb = getNextStampForFloor(runFloor);
       if (nextAfterPb) {
         var gapPb = nextAfterPb.floor - runFloor;
-        return '刷新纪录！再多爬 ' + gapPb + ' 层就能盖上【' + nextAfterPb.label + '】质检红章！';
+        return recPrefix + '再多爬 ' + gapPb + ' 层就能盖上【' + nextAfterPb.label + '】质检红章！';
       }
-      return '已获传世镇店红章！敢不敢冲破 ' + (runFloor + 10) + ' 层留名车间荣誉墙？';
+      return recPrefix + '已获传世镇店红章！敢不敢冲破 ' + (runFloor + 10) + ' 层留名车间荣誉墙？';
     }
     // Tantalizingly close to personal best floor (<= 4F)
     if (profile.bestFloor >= 6 && runFloor < profile.bestFloor && (profile.bestFloor - runFloor) <= 4) {

@@ -49,6 +49,7 @@
     this.maxGeneratedFloor = 0;
     this.lastY = 0;
     this.lastX = SHAFT_W * 0.5;
+    this.prevLastX = SHAFT_W * 0.5;
     this.lastType = 'ironing';
     this.nextPincushionFloor = 4;
     this._rngState = 104729;
@@ -66,6 +67,7 @@
     this.maxGeneratedFloor = 0;
     this.lastY = 0;
     this.lastX = SHAFT_W * 0.5;
+    this.prevLastX = SHAFT_W * 0.5;
     this.lastType = 'ironing';
     this.nextPincushionFloor = 4;
     this._rngState = (seed || (Date.now() & 0x7fffffff)) ^ 0x5a17;
@@ -180,12 +182,22 @@
     }
 
     var x = minX + this._rand() * Math.max(1, maxX - minX);
-    // Avoid boring exact vertical stacking
-    if (Math.abs(x - this.lastX) < 42) {
-      if (this.lastX > SHAFT_W * 0.5) {
-        x = Math.max(minX, this.lastX - (58 + this._rand() * 72));
+    // Avoid vertical stacking (prevents blind straight-up max-pull bypass)
+    var minHorizStep = floor <= 8 ? 82 : 76;
+    if (Math.abs(x - this.lastX) < minHorizStep) {
+      var shift = minHorizStep + 10 + this._rand() * 54;
+      if (this.lastX >= SHAFT_W * 0.5) {
+        x = Math.max(minX, this.lastX - shift);
       } else {
-        x = Math.min(maxX, this.lastX + (58 + this._rand() * 72));
+        x = Math.min(maxX, this.lastX + shift);
+      }
+    }
+    // Also discourage exact 2-floor alternating alignment right over prevLastX
+    if (floor >= 2 && Math.abs(x - this.prevLastX) < 38) {
+      var altDir = x >= SHAFT_W * 0.5 ? -1 : 1;
+      var candX = clamp(x + altDir * 48, minX, maxX);
+      if (Math.abs(candX - this.lastX) >= 64) {
+        x = candX;
       }
     }
     x = clamp(x, railSafeMin, railSafeMax);
@@ -260,6 +272,7 @@
 
     this.maxGeneratedFloor = floor;
     this.lastY = y;
+    this.prevLastX = this.lastX;
     this.lastX = x;
     this.lastType = type;
   };
@@ -361,15 +374,18 @@
     return baseY;
   };
 
-  KukuLevel.prototype.getBullseyeWidth = function (plat, hasWideBull) {
-    return plat.bullW * (hasWideBull ? 1.28 : 1.0);
+  KukuLevel.prototype.getBullseyeWidth = function (plat, hasWideBull, openingBoost) {
+    var mult = (hasWideBull ? 1.28 : 1.0) * (openingBoost ? 1.5 : 1.0);
+    var cap = Math.max(plat.bullW, Math.round(plat.w * 0.78));
+    return Math.min(plat.bullW * mult, cap);
   };
 
   // --- Rich Tactile Tailor Workshop Platform Rendering ---
-  KukuLevel.prototype.draw = function (ctx, textures, camY, viewH, hasWideBull, highestSlammedFloor, beatPhase, viewScale) {
+  KukuLevel.prototype.draw = function (ctx, textures, camY, viewH, hasWideBull, highestSlammedFloor, beatPhase, viewScale, boostFloorLimit) {
     var topLim = camY - 120;
     var botLim = camY + viewH + 120;
     var scale = viewScale || 1;
+    var boostLimit = boostFloorLimit || 0;
     var beatPulse = (beatPhase !== undefined && beatPhase !== null && beatPhase >= 0)
       ? Math.pow(Math.max(0, 1 - beatPhase * 3.0), 2)
       : 0;
@@ -386,7 +402,8 @@
       var p = this.platforms[i];
       if (p.broken || p.collapsed) continue;
       if (p.y < topLim || p.y > botLim) continue;
-      this._drawPlatform(ctx, textures, p, hasWideBull, highestSlammedFloor, beatPulse, camY, scale);
+      var openBoost = p.floor >= 1 && p.floor <= boostLimit;
+      this._drawPlatform(ctx, textures, p, hasWideBull, highestSlammedFloor, beatPulse, camY, scale, openBoost);
     }
 
     // 3. Draw Golden Embroidery Thread Spools
@@ -457,10 +474,10 @@
     ctx.restore();
   };
 
-  KukuLevel.prototype._drawPlatform = function (ctx, textures, p, hasWideBull, highestSlammedFloor, beatPulse, camY, viewScale) {
+  KukuLevel.prototype._drawPlatform = function (ctx, textures, p, hasWideBull, highestSlammedFloor, beatPulse, camY, viewScale, openBoost) {
     var py = p.y + p.bounceOffset;
     var hw = p.w * 0.5;
-    var bullW = this.getBullseyeWidth(p, hasWideBull);
+    var bullW = this.getBullseyeWidth(p, hasWideBull, openBoost);
     var alreadySlammed = p.floor <= highestSlammedFloor && p.floor > 0;
 
     // Mover twin brass rails across shaft
@@ -603,12 +620,13 @@
       }
       ctx.stroke();
 
-      // Center tear notch marker ("砸爆!")
+      // Center tear notch + red-heart bullseye target strip ("砸爆!")
+      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse);
       ctx.fillStyle = '#A6241B';
       ctx.beginPath();
-      ctx.moveTo(-6, 0);
-      ctx.lineTo(6, 0);
-      ctx.lineTo(0, 6);
+      ctx.moveTo(-6, 5);
+      ctx.lineTo(6, 5);
+      ctx.lineTo(0, 11);
       ctx.closePath();
       ctx.fill();
 
