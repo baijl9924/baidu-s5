@@ -42,10 +42,10 @@
         tag: '不烧心 ×1.0',
         x: 175,
         y: 165,
-        r: 58,
+        r: 62,
         mult: 1.0,
-        unlockAt: 8,
-        holdSec: 2.2,
+        unlockAt: 5,
+        holdSec: 2.0,
         highRisk: false
       },
       {
@@ -54,10 +54,10 @@
         tag: '贪心 ×1.7',
         x: 915,
         y: 155,
-        r: 58,
+        r: 62,
         mult: 1.7,
-        unlockAt: 12,
-        holdSec: 2.6,
+        unlockAt: 10,
+        holdSec: 2.5,
         highRisk: true
       }
     ],
@@ -117,11 +117,11 @@
         visionHalfAngle: 0.50,
         hearRadius: 185,
         waypoints: [
-          { x: 245, y: 855 },
+          { x: 410, y: 855 },
           { x: 685, y: 855 },
           { x: 685, y: 555 },
           { x: 410, y: 555 },
-          { x: 410, y: 855 }
+          { x: 245, y: 855 }
         ]
       },
       {

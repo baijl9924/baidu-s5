@@ -7,17 +7,19 @@
       id: 'chill',
       name: '摸鱼局',
       tag: '3巡逻·1监控 · ×1.0',
-      badge: '有心跳入门',
-      timeLimit: 85,
-      hp: 2,
+      badge: '从容入门',
+      timeLimit: 90,
+      hp: 3,
+      hitInvuln: 1.4,
+      spawnGrace: 15,
       valueMult: 1.0,
       redBoost: 0.06,
       guardCount: 3,
       cameraCount: 1,
-      guardSpeedMult: 1.0,
-      visionMult: 1.0,
-      alertRateMult: 1.15,
-      bagTimeScale: 0.32,
+      guardSpeedMult: 0.88,
+      visionMult: 0.96,
+      alertRateMult: 0.88,
+      bagTimeScale: 0.30,
       activeSafes: 1
     },
     {
@@ -25,16 +27,18 @@
       name: '常规局',
       tag: '4巡逻·2监控 · ×1.5',
       badge: '高张力推荐',
-      timeLimit: 75,
-      hp: 2,
+      timeLimit: 80,
+      hp: 3,
+      hitInvuln: 1.25,
+      spawnGrace: 12,
       valueMult: 1.5,
       redBoost: 0.16,
       guardCount: 4,
       cameraCount: 2,
-      guardSpeedMult: 1.12,
-      visionMult: 1.08,
-      alertRateMult: 1.45,
-      bagTimeScale: 0.44,
+      guardSpeedMult: 1.02,
+      visionMult: 1.04,
+      alertRateMult: 1.12,
+      bagTimeScale: 0.42,
       activeSafes: 2
     },
     {
@@ -42,16 +46,18 @@
       name: '修罗局',
       tag: '5巡逻·3监控 · ×2.2',
       badge: '生死爆大红',
-      timeLimit: 68,
+      timeLimit: 70,
       hp: 2,
+      hitInvuln: 1.2,
+      spawnGrace: 8,
       valueMult: 2.2,
       redBoost: 0.30,
       guardCount: 5,
       cameraCount: 3,
-      guardSpeedMult: 1.24,
-      visionMult: 1.16,
-      alertRateMult: 1.85,
-      bagTimeScale: 0.58,
+      guardSpeedMult: 1.18,
+      visionMult: 1.12,
+      alertRateMult: 1.35,
+      bagTimeScale: 0.54,
       activeSafes: 3
     }
   ];
@@ -346,7 +352,7 @@
     {
       id: 'safe',
       name: '钛合金裤兜安全箱',
-      desc: '暴毙必保！升至 2 格可直接锁住手搓金键或双 1×1',
+      desc: '阵亡回收 60%（成功撤离拿全额），升至 2 格可锁住手搓金键或双 1×1',
       levels: [
         { label: '1×1 单格', capacity: 1, cost: 0 },
         { label: '2×1 双格', capacity: 2, cost: 4200 },
@@ -432,18 +438,18 @@
       if (savedVal > 0) {
         return {
           title: '蒜鸟蒜鸟 · 安全箱立大功',
-          sub: '人虽然被巡逻抓了，好在裤兜安全箱死死保住了核心家当！'
+          sub: '虽然被巡逻抓了，好在裤兜安全箱按 60% 回收保住了核心家当！成功撤离可拿全额倍率！'
         };
       }
       if (lostVal > 0) {
         return {
           title: '俺不中嘞 · 痛失满包',
-          sub: '安全箱还空着，连滚带爬慢了半拍！先领安慰险，下局先把大红锁进裤兜！'
+          sub: '已按遗失背包货值赔付 20% 安慰险！下局先把值钱货锁进裤兜，沿绿色箭头稳健撤离！'
         };
       }
       return {
-        title: '两手空空 · 安全箱也空着',
-        sub: '这把空手翻车没锁货，先领保底险，下局先把大红锁进裤兜！'
+        title: '两手空空 · 空包无理赔',
+        sub: '空手翻车无法触发摸金险！先搜刮附近箱子，再沿绿色箭头稳健撤离！'
       };
     }
     if (hadRed && usedHighGate) {
