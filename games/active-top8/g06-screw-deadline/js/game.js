@@ -166,6 +166,88 @@
   var btnRestartCancel = document.getElementById('btnRestartCancel');
   var btnRestartConfirm = document.getElementById('btnRestartConfirm');
 
+  // Desktop Right Workshop Control Console DOM references
+  var deskProgressCard = document.getElementById('deskProgressCard');
+  var deskProgressLabel = document.getElementById('deskProgressLabel');
+  var deskEnergyLabel = document.getElementById('deskEnergyLabel');
+  var deskProgressFill = document.getElementById('deskProgressFill');
+  var deskVipStrip = document.getElementById('deskVipStrip');
+  var deskVipCount = document.getElementById('deskVipCount');
+  var deskVipScrews = document.getElementById('deskVipScrews');
+  var deskBoxesHint = document.getElementById('deskBoxesHint');
+  var deskStagingCount = document.getElementById('deskStagingCount');
+  var deskStagingRail = document.getElementById('deskStagingRail');
+  var deskBoxLockBtn = document.getElementById('deskBoxLockBtn');
+  var deskBoxEls = [];
+  for (var dbIdx = 0; dbIdx < 3; dbIdx++) {
+    deskBoxEls.push({
+      root: document.getElementById('deskBox' + dbIdx),
+      mark: document.getElementById('deskBoxMark' + dbIdx),
+      badge: document.getElementById('deskBoxBadge' + dbIdx),
+      count: document.getElementById('deskBoxCount' + dbIdx),
+      holes: [
+        document.getElementById('deskBoxHole' + dbIdx + '_0'),
+        document.getElementById('deskBoxHole' + dbIdx + '_1'),
+        document.getElementById('deskBoxHole' + dbIdx + '_2')
+      ],
+      rushTrack: document.getElementById('deskBoxRushTrack' + dbIdx),
+      rushFill: document.getElementById('deskBoxRushFill' + dbIdx),
+      sealed: document.getElementById('deskBoxSealed' + dbIdx),
+      done: document.getElementById('deskBoxDone' + dbIdx)
+    });
+  }
+  var deskHoleEls = [];
+  for (var dhIdx = 0; dhIdx < 5; dhIdx++) {
+    deskHoleEls.push(document.getElementById('deskHole' + dhIdx));
+  }
+
+  var DESK_VIEW = { X: 0, Y: 148, W: 360, H: 372 };
+  var desktopWorkbenchMode = false;
+  var deskSyncCache = {
+    progKey: '',
+    progScale: '',
+    vipKey: '',
+    boxes: ['', '', ''],
+    rushScale: ['', '', ''],
+    stagingKey: ''
+  };
+
+  var COLOR_MARK_SVG = {
+    cross: '<svg viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5"></line><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"></line></svg>',
+    slot: '<svg viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"><line x1="3" y1="8" x2="13" y2="8"></line></svg>',
+    triangle: '<svg viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round"><polygon points="8,3 13,12.5 3,12.5"></polygon></svg>',
+    diamond: '<svg viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round"><polygon points="8,2.5 13.5,8 8,13.5 2.5,8"></polygon></svg>',
+    circle: '<svg viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="2.3"><circle cx="8" cy="8" r="4.5"></circle></svg>'
+  };
+
+  function computeDesktopWorkbenchMode() {
+    return typeof window !== 'undefined' && window.innerWidth >= 960 && window.innerWidth > window.innerHeight;
+  }
+
+  function getStageViewport() {
+    if (desktopWorkbenchMode) {
+      return { ox: DESK_VIEW.X, oy: DESK_VIEW.Y, w: DESK_VIEW.W, h: DESK_VIEW.H };
+    }
+    return { ox: 0, oy: 0, w: STAGE.W, h: STAGE.H };
+  }
+
+  function makeUiScrewHtml(colorKey) {
+    var col = COLORS[colorKey] || COLORS.coral;
+    var svg = COLOR_MARK_SVG[col.mark] || COLOR_MARK_SVG.circle;
+    return '<span class="ui-screw" data-color="' + col.key + '">' + svg + '</span>';
+  }
+
+  function triggerDesktopBoxPop(slotIndex) {
+    if (!desktopWorkbenchMode) return;
+    var entry = deskBoxEls[slotIndex];
+    if (!entry || !entry.root) return;
+    entry.root.classList.remove('is-pop');
+    // Schedule on next animation frame to avoid synchronous layout reflow
+    requestAnimationFrame(function () {
+      if (entry.root) entry.root.classList.add('is-pop');
+    });
+  }
+
   // ---- Engine state & zero-GC pools ----
   var camera = new Juice.TraumaCamera();
   var hitStop = new Juice.HitStopController();
@@ -370,6 +452,14 @@
 
   // ---- Geometry coordinate helpers ----
   function getBoxRect(slotIndex) {
+    if (desktopWorkbenchMode) {
+      return {
+        x: STAGE.BOARD_X + 20 + slotIndex * 98,
+        y: STAGE.BOARD_Y + 14,
+        w: 96,
+        h: 48
+      };
+    }
     return {
       x: STAGE.BOX_START_X + slotIndex * (STAGE.BOX_W + STAGE.BOX_GAP),
       y: STAGE.BOX_Y,
@@ -379,6 +469,12 @@
   }
 
   function getBoxHolePos(slotIndex, holeIndex) {
+    if (desktopWorkbenchMode) {
+      return {
+        x: STAGE.W + 18,
+        y: DESK_VIEW.Y + 72 + slotIndex * 46
+      };
+    }
     var r = getBoxRect(slotIndex);
     return {
       x: r.x + 23 + holeIndex * 28,
@@ -388,6 +484,12 @@
 
   function getStagingPos(idx) {
     var clamped = Math.max(0, Math.min(STAGE.STAGING_MAX - 1, idx));
+    if (desktopWorkbenchMode) {
+      return {
+        x: STAGE.W + 18,
+        y: DESK_VIEW.Y + 238 + clamped * 15
+      };
+    }
     return {
       x: 60 + clamped * 60,
       y: STAGE.STAGING_Y + STAGE.STAGING_H * 0.5
@@ -396,6 +498,12 @@
 
   function getReserveSlotPos(idx) {
     var clamped = Math.max(0, Math.min(5, idx));
+    if (desktopWorkbenchMode) {
+      return {
+        x: STAGE.W + 18,
+        y: DESK_VIEW.Y + 26
+      };
+    }
     return {
       x: 249 + clamped * 15,
       y: STAGE.RESERVE_Y + STAGE.RESERVE_H * 0.5
@@ -696,6 +804,7 @@
     setDirector('start');
     syncClockDisplay(true);
     syncHudAndButtons();
+    syncDesktopConsole(true);
     renderLevelSelectors();
   }
 
@@ -765,6 +874,10 @@
     btnPropOpen3.classList.toggle('pulse-rescue', urgent && !btnPropOpen3.disabled);
     btnPropPack1.classList.toggle('pulse-rescue', inRescue && !btnPropPack1.disabled);
 
+    if (deskBoxLockBtn) {
+      deskBoxLockBtn.disabled = btnPropOpen3.disabled;
+    }
+
     var endlessSuffix = prefs.endlessBest > 0 ? (' · 无限最高 #' + prefs.endlessBest + ' 轮') : '';
     titleBestStrip.textContent = '最高纪录：' + prefs.bestScore + '分 · 已解锁 ' + Math.min(LEVELS.length, prefs.unlockedLevel + 1) + '/5 关' + (prefs.unlockedLevel >= LEVELS.length ? ' + 无限死线' : '') + endlessSuffix;
   }
@@ -777,8 +890,16 @@
       btn = document.createElement('button');
       btn.type = 'button';
       unlocked = i <= prefs.unlockedLevel;
-      btn.className = 'level-chip' + (i === currentLevelIndex ? ' active' : '') + (!unlocked ? ' locked' : '');
-      btn.textContent = i < LEVELS.length ? ('Lv' + (i + 1) + ' ' + LEVELS[i].name) : '无限死线';
+      var isTitleCur = (i === currentLevelIndex);
+      btn.className = 'level-chip' + (isTitleCur ? ' active' : '') + (!unlocked ? ' locked' : '');
+      var chipLabel = document.createElement('span');
+      chipLabel.className = 'level-chip-label';
+      chipLabel.textContent = i < LEVELS.length ? ('Lv' + (i + 1) + ' ' + LEVELS[i].name) : '无限死线';
+      btn.appendChild(chipLabel);
+      var chipTag = document.createElement('span');
+      chipTag.className = 'level-chip-tag';
+      chipTag.textContent = !unlocked ? '🔒' : (isTitleCur ? '▶' : (i >= LEVELS.length ? '∞' : '★'));
+      btn.appendChild(chipTag);
       btn.disabled = !unlocked;
       (function (idx) {
         btn.addEventListener('click', function () {
@@ -972,11 +1093,11 @@
       AudioSys.playFeverTrigger();
       camera.add(0.26);
       flasher.trigger('#FFE680', 0.18, Juice.nowMs());
-      particles.emitBurst(STAGE.W * 0.5, STAGE.BOX_Y + 32, 22, {
+      particles.emitBurst(STAGE.W * 0.5, desktopWorkbenchMode ? (STAGE.BOARD_Y + 42) : (STAGE.BOX_Y + 32), 22, {
         colors: ['#FFD43B', '#FFB703', '#FFF5B8', '#FFFFFF'],
         speedMin: 75, speedMax: 220, shape: 'confetti', gravity: 280, lifeMin: 0.4, lifeMax: 0.8
       });
-      floatTexts.emit(STAGE.W * 0.5, STAGE.STAGING_Y - 12, '⚡ 狂暴过载 ×2!', '#FFF3B0', 1.12, { vy: -28, maxLife: 1.05 });
+      floatTexts.emit(STAGE.W * 0.5, desktopWorkbenchMode ? (STAGE.BOARD_Y + 38) : (STAGE.STAGING_Y - 12), '⚡ 狂暴过载 ×2!', '#FFF3B0', 1.12, { vy: -28, maxLife: 1.05 });
       return true;
     }
     return false;
@@ -1049,10 +1170,10 @@
         speedMin: 55, speedMax: 175, shape: 'shard', gravity: 340, sizeMin: 3, sizeMax: 6.5
       });
       particles.emitRing(lockPos.x, lockPos.y, '#FF4D5E', 34);
-      floatTexts.emit(lockPos.x, lockPos.y - 16, '死线债! 槽位-1', '#FF8A96', 0.96, { vy: -22, maxLife: 1.05 });
-      floatTexts.emit(expR.x + expR.w * 0.5, expR.y - 4, '加急超时 · 记债!', '#FF9BA6', 0.88, { vy: -18 });
+      floatTexts.emit(desktopWorkbenchMode ? (STAGE.W * 0.5) : lockPos.x, desktopWorkbenchMode ? (STAGE.BOARD_Y + 34) : (lockPos.y - 16), '死线债! 槽位-1', '#FF8A96', 0.96, { vy: -22, maxLife: 1.05 });
+      floatTexts.emit(expR.x + expR.w * 0.5, desktopWorkbenchMode ? (STAGE.BOARD_Y + 56) : (expR.y - 4), '加急超时 · 记债!', '#FF9BA6', 0.88, { vy: -18 });
     } else {
-      floatTexts.emit(expR.x + expR.w * 0.5, expR.y - 4, '加急超时 · 过载清零', '#FF9BA6', 0.88, { vy: -18 });
+      floatTexts.emit(expR.x + expR.w * 0.5, desktopWorkbenchMode ? (STAGE.BOARD_Y + 36) : (expR.y - 4), '加急超时 · 过载清零', '#FF9BA6', 0.88, { vy: -18 });
     }
 
     AudioSys.playRushExpire();
@@ -1341,7 +1462,7 @@
           });
           recordArrival(faClr);
         }
-        floatTexts.emit(STAGE.W * 0.5, STAGE.STAGING_Y - 6, '暂存移入VIP托盘!', '#D3C0FF', 0.96);
+        floatTexts.emit(STAGE.W * 0.5, desktopWorkbenchMode ? (STAGE.BOARD_Y + 34) : (STAGE.STAGING_Y - 6), '暂存移入VIP托盘!', '#D3C0FF', 0.96);
       } else if (ev.type === 'pull') {
         var fromP = ev.source === 'reserve'
           ? getReserveSlotPos(ev.sourceIndex || 0)
@@ -1392,7 +1513,7 @@
           targetKind: 'reserve'
         });
         recordArrival(faMag);
-        floatTexts.emit(STAGE.W * 0.5, STAGE.STAGING_Y - 6, '⚡ 磁吸清暂存!', '#FFF3B0', 0.96, { vy: -24 });
+        floatTexts.emit(STAGE.W * 0.5, desktopWorkbenchMode ? (STAGE.BOARD_Y + 34) : (STAGE.STAGING_Y - 6), '⚡ 磁吸清暂存!', '#FFF3B0', 0.96, { vy: -24 });
       } else if (ev.type === 'seal') {
         sealedCount++;
         if (currentLevelIndex === 0 && state.boxesPacked >= 1) {
@@ -1434,7 +1555,7 @@
               colors: ['#8EF4D0', '#FFE066', '#FFFFFF'],
               speedMin: 55, speedMax: 165, shape: 'confetti', gravity: 240
             });
-            floatTexts.emit(uPos.x, uPos.y - 16, '⚡清债! 槽位恢复', '#8EF4D0', 0.96, { vy: -24, maxLife: 1.05 });
+            floatTexts.emit(desktopWorkbenchMode ? (STAGE.W * 0.5) : uPos.x, desktopWorkbenchMode ? (STAGE.BOARD_Y + 34) : (uPos.y - 16), '⚡清债! 槽位恢复', '#8EF4D0', 0.96, { vy: -24, maxLife: 1.05 });
           }
           if (addFeverCharge(24)) anyFeverTriggered = true;
         }
@@ -2135,12 +2256,15 @@
     }
   }
 
-  // ---- Responsive Exact 9:13 Canvas Sizing (Enlarged Desktop Stage, distortion <= 1.005) ----
+  // ---- Responsive Dual-Mode Canvas Sizing (Portrait 9:13 & Desktop Board Workbench 360:372, distortion <= 1.005) ----
   function resizeCanvas() {
+    var prevDesktopMode = desktopWorkbenchMode;
+    desktopWorkbenchMode = computeDesktopWorkbenchMode();
+    var v = getStageViewport();
     var rect = stageWrap.getBoundingClientRect();
     var availW = Math.max(180, Math.floor(rect.width));
-    var availH = Math.max(260, Math.floor(rect.height));
-    var aspect = STAGE.W / STAGE.H;
+    var availH = Math.max(200, Math.floor(rect.height));
+    var aspect = v.w / v.h;
     var cssW, cssH;
     if (availW / availH <= aspect) {
       cssW = availW;
@@ -2157,12 +2281,12 @@
         cssH = Math.round(cssW / aspect);
       }
     }
-    canvasScale = cssW / STAGE.W;
+    canvasScale = cssW / v.w;
     canvasDpr = Math.min(window.devicePixelRatio || 1, 2);
 
     var targetBufW = Math.round(cssW * canvasDpr);
     var targetBufH = Math.round(cssH * canvasDpr);
-    var changed = (canvas.width !== targetBufW || canvas.height !== targetBufH);
+    var changed = (canvas.width !== targetBufW || canvas.height !== targetBufH || prevDesktopMode !== desktopWorkbenchMode);
 
     canvas.style.width = cssW + 'px';
     canvas.style.height = cssH + 'px';
@@ -2173,12 +2297,15 @@
     if (changed) {
       canvas.width = targetBufW;
       canvas.height = targetBufH;
-      renderScale = canvas.width / STAGE.W;
+      renderScale = canvas.width / v.w;
       rebuildStaticCaches();
     } else {
-      renderScale = canvas.width / STAGE.W;
+      renderScale = canvas.width / v.w;
     }
-    if (state) syncHudAndButtons();
+    if (state) {
+      syncHudAndButtons();
+      syncDesktopConsole(true);
+    }
     return changed;
   }
 
@@ -2193,9 +2320,10 @@
   function clientToLogical(clientX, clientY) {
     var rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return { x: -100, y: -100 };
+    var v = getStageViewport();
     return {
-      x: ((clientX - rect.left) / rect.width) * STAGE.W,
-      y: ((clientY - rect.top) / rect.height) * STAGE.H
+      x: v.ox + ((clientX - rect.left) / rect.width) * v.w,
+      y: v.oy + ((clientY - rect.top) / rect.height) * v.h
     };
   }
 
@@ -2220,7 +2348,7 @@
     var isTouch = e.pointerType === 'touch';
 
     var targetSlot3 = false;
-    if (state && state.maxActiveBoxes < 3 && state.props.openBox3 > 0 && state.colorDeck.length > 0) {
+    if (!desktopWorkbenchMode && state && state.maxActiveBoxes < 3 && state.props.openBox3 > 0 && state.colorDeck.length > 0) {
       var r2 = getBoxRect(2);
       if (pt.x >= r2.x && pt.x <= r2.x + r2.w && pt.y >= r2.y && pt.y <= r2.y + r2.h) {
         targetSlot3 = true;
@@ -2574,6 +2702,13 @@
     this.blur();
     triggerPropOpenBox3();
   });
+  if (deskBoxLockBtn) {
+    deskBoxLockBtn.addEventListener('click', function () {
+      this.blur();
+      AudioSys.init();
+      triggerPropOpenBox3();
+    });
+  }
   btnPropPack1.addEventListener('click', function () {
     this.blur();
     triggerPropPackBox1();
@@ -3123,6 +3258,7 @@
           fa.onLandTriggered = true;
           if (fa.targetKind === 'box') {
             boxSprings[fa.targetSlot].impulse(1.16, 0.86);
+            triggerDesktopBoxPop(fa.targetSlot);
             AudioSys.playBoxLand(fa.targetHole + 1, fa.tx);
             particles.emitBurst(fa.tx, fa.ty, 5, {
               colors: [COLORS[fa.color].main, '#FFFFFF'],
@@ -3153,6 +3289,7 @@
         var bcy = br.y + br.h * 0.5;
         var tier = Math.min(4, sg.combo || 1);
         boxSprings[sg.slotIndex].impulse(1.22 + tier * 0.02, 0.80 - tier * 0.02);
+        triggerDesktopBoxPop(sg.slotIndex);
         camera.add(0.24 + tier * 0.08);
         hitStop.trigger(32 + tier * 11, now);
         flasher.trigger('#FFF6D6', 0.12 + tier * 0.03, now);
@@ -3367,7 +3504,7 @@
   // ---- Offscreen Static Workbench & Screw/Mechanic Sprite Baking ----
   function bakeWorkbenchBg() {
     var scale = Math.max(1, renderScale);
-    var key = canvas.width + 'x' + canvas.height;
+    var key = canvas.width + 'x' + canvas.height + (desktopWorkbenchMode ? 'D' : 'P');
     if (bgCacheCanvas && bgCacheKey === key) return;
     releaseBgCache();
     bgCacheKey = key;
@@ -3484,50 +3621,53 @@
       bc.fill();
     }
 
-    // Pre-bake default (non-danger) machined 5-hole staging rail + recessed 1..5 indices into bgCacheCanvas!
-    var sx = 20, sy = STAGE.STAGING_Y, sw = STAGE.W - 40, sh = STAGE.STAGING_H;
-    drawRoundedRectPathOn(bc, sx, sy + 3.5, sw, sh, 15);
-    bc.fillStyle = 'rgba(94, 52, 20, 0.34)';
-    bc.fill();
-    drawRoundedRectPathOn(bc, sx, sy, sw, sh, 15);
-    var stRailGrad = bc.createLinearGradient(0, sy, 0, sy + sh);
-    stRailGrad.addColorStop(0, '#EFE2CE');
-    stRailGrad.addColorStop(1, '#D9C09E');
-    bc.fillStyle = stRailGrad;
-    bc.fill();
-    bc.lineWidth = 2;
-    bc.strokeStyle = 'rgba(130, 76, 34, 0.50)';
-    bc.stroke();
-    bc.fillStyle = 'rgba(104, 62, 28, 0.45)';
-    bc.beginPath();
-    bc.arc(sx + 9, sy + sh * 0.5, 2.2, 0, Math.PI * 2);
-    bc.arc(sx + sw - 9, sy + sh * 0.5, 2.2, 0, Math.PI * 2);
-    bc.fill();
-    bc.font = '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    bc.textAlign = 'center';
-    bc.textBaseline = 'middle';
-    for (var sti = 0; sti < STAGE.STAGING_MAX; sti++) {
-      var stPos = getStagingPos(sti);
-      bc.fillStyle = 'rgba(68, 38, 16, 0.28)';
-      bc.beginPath();
-      bc.arc(stPos.x, stPos.y, 14, 0, Math.PI * 2);
+    // Pre-bake default (non-danger) machined 5-hole staging rail + recessed 1..5 indices (Portrait only)
+    if (!desktopWorkbenchMode) {
+      var sx = 20, sy = STAGE.STAGING_Y, sw = STAGE.W - 40, sh = STAGE.STAGING_H;
+      drawRoundedRectPathOn(bc, sx, sy + 3.5, sw, sh, 15);
+      bc.fillStyle = 'rgba(94, 52, 20, 0.34)';
       bc.fill();
-      bc.strokeStyle = 'rgba(255, 248, 232, 0.55)';
-      bc.lineWidth = 1.3;
-      bc.beginPath();
-      bc.arc(stPos.x, stPos.y, 13.5, 0.22 * Math.PI, 0.78 * Math.PI);
+      drawRoundedRectPathOn(bc, sx, sy, sw, sh, 15);
+      var stRailGrad = bc.createLinearGradient(0, sy, 0, sy + sh);
+      stRailGrad.addColorStop(0, '#EFE2CE');
+      stRailGrad.addColorStop(1, '#D9C09E');
+      bc.fillStyle = stRailGrad;
+      bc.fill();
+      bc.lineWidth = 2;
+      bc.strokeStyle = 'rgba(130, 76, 34, 0.50)';
       bc.stroke();
-      bc.lineWidth = 1.5;
-      bc.strokeStyle = 'rgba(120, 72, 34, 0.45)';
+      bc.fillStyle = 'rgba(104, 62, 28, 0.45)';
       bc.beginPath();
-      bc.arc(stPos.x, stPos.y, 14, 0, Math.PI * 2);
-      bc.stroke();
-      bc.fillStyle = 'rgba(96, 54, 22, 0.34)';
-      bc.fillText(String(sti + 1), stPos.x, stPos.y + 0.5);
+      bc.arc(sx + 9, sy + sh * 0.5, 2.2, 0, Math.PI * 2);
+      bc.arc(sx + sw - 9, sy + sh * 0.5, 2.2, 0, Math.PI * 2);
+      bc.fill();
+      bc.font = '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      bc.textAlign = 'center';
+      bc.textBaseline = 'middle';
+      for (var sti = 0; sti < STAGE.STAGING_MAX; sti++) {
+        var stPos = getStagingPos(sti);
+        bc.fillStyle = 'rgba(68, 38, 16, 0.28)';
+        bc.beginPath();
+        bc.arc(stPos.x, stPos.y, 14, 0, Math.PI * 2);
+        bc.fill();
+        bc.strokeStyle = 'rgba(255, 248, 232, 0.55)';
+        bc.lineWidth = 1.3;
+        bc.beginPath();
+        bc.arc(stPos.x, stPos.y, 13.5, 0.22 * Math.PI, 0.78 * Math.PI);
+        bc.stroke();
+        bc.lineWidth = 1.5;
+        bc.strokeStyle = 'rgba(120, 72, 34, 0.45)';
+        bc.beginPath();
+        bc.arc(stPos.x, stPos.y, 14, 0, Math.PI * 2);
+        bc.stroke();
+        bc.fillStyle = 'rgba(96, 54, 22, 0.34)';
+        bc.fillText(String(sti + 1), stPos.x, stPos.y + 0.5);
+      }
     }
 
-    // Pre-bake warm golden Fever perimeter glow sprite (zero per-frame gradient allocation!)
-    feverGlowCanvas = makeOffscreen(STAGE.W * scale, STAGE.H * scale);
+    // Pre-bake warm golden Fever perimeter glow sprite sized to active logical viewport
+    var gv = getStageViewport();
+    feverGlowCanvas = makeOffscreen(gv.w * scale, gv.h * scale);
     var fc = feverGlowCanvas.getContext('2d');
     fc.setTransform(scale, 0, 0, scale, 0, 0);
     var rim = 18;
@@ -3535,27 +3675,27 @@
     gTop.addColorStop(0, 'rgba(255, 206, 60, 0.34)');
     gTop.addColorStop(1, 'rgba(255, 206, 60, 0)');
     fc.fillStyle = gTop;
-    fc.fillRect(0, 0, STAGE.W, rim);
-    var gBot = fc.createLinearGradient(0, STAGE.H, 0, STAGE.H - rim);
+    fc.fillRect(0, 0, gv.w, rim);
+    var gBot = fc.createLinearGradient(0, gv.h, 0, gv.h - rim);
     gBot.addColorStop(0, 'rgba(255, 196, 40, 0.32)');
     gBot.addColorStop(1, 'rgba(255, 196, 40, 0)');
     fc.fillStyle = gBot;
-    fc.fillRect(0, STAGE.H - rim, STAGE.W, rim);
+    fc.fillRect(0, gv.h - rim, gv.w, rim);
     var gLeft = fc.createLinearGradient(0, 0, rim, 0);
     gLeft.addColorStop(0, 'rgba(255, 206, 60, 0.28)');
     gLeft.addColorStop(1, 'rgba(255, 206, 60, 0)');
     fc.fillStyle = gLeft;
-    fc.fillRect(0, 0, rim, STAGE.H);
-    var gRight = fc.createLinearGradient(STAGE.W, 0, STAGE.W - rim, 0);
+    fc.fillRect(0, 0, rim, gv.h);
+    var gRight = fc.createLinearGradient(gv.w, 0, gv.w - rim, 0);
     gRight.addColorStop(0, 'rgba(255, 206, 60, 0.28)');
     gRight.addColorStop(1, 'rgba(255, 206, 60, 0)');
     fc.fillStyle = gRight;
-    fc.fillRect(STAGE.W - rim, 0, rim, STAGE.H);
-    drawRoundedRectPathOn(fc, 2.5, 2.5, STAGE.W - 5, STAGE.H - 5, 18);
+    fc.fillRect(gv.w - rim, 0, rim, gv.h);
+    drawRoundedRectPathOn(fc, 2.5, 2.5, gv.w - 5, gv.h - 5, 18);
     fc.lineWidth = 3.2;
     fc.strokeStyle = 'rgba(255, 224, 102, 0.85)';
     fc.stroke();
-    drawRoundedRectPathOn(fc, 6, 6, STAGE.W - 12, STAGE.H - 12, 15);
+    drawRoundedRectPathOn(fc, 6, 6, gv.w - 12, gv.h - 12, 15);
     fc.lineWidth = 1.2;
     fc.strokeStyle = 'rgba(255, 248, 204, 0.55)';
     fc.stroke();
@@ -5989,6 +6129,7 @@
 
     for (i = 0; i < flightAnims.length; i++) {
       fa = flightAnims[i];
+      if (desktopWorkbenchMode && fa.originKind !== 'board') continue;
       if (!fa.isRescuePull) continue;
       var badge = boxRescueBadges[fa.targetSlot];
       if (badge && badge.delay > 0) continue;
@@ -6015,6 +6156,7 @@
 
     for (i = 0; i < flightAnims.length; i++) {
       fa = flightAnims[i];
+      if (desktopWorkbenchMode && fa.originKind !== 'board') continue;
       pose = computeFlightPose(fa);
       if (pose.waiting) {
         if (fa.isAutoOrProp) {
@@ -6045,8 +6187,258 @@
     }
   }
 
+  // ---- Zero-Reflow Dirty-Checked Sync for Desktop Right Workshop Console ----
+  function syncDesktopConsole(force) {
+    if (!desktopWorkbenchMode || !state || !deskProgressCard) return;
+
+    // 1. Packing Progress & FEVER / Energy Bar
+    var isFev = feverOverdriveTimer > 0;
+    var packed = state.boxesPacked || 0;
+    var total = state.totalBoxes || 1;
+    var remDeck = state.colorDeck ? state.colorDeck.length : 0;
+    var fevPct = Math.round(feverMeter);
+    var fevSecStr = isFev ? feverOverdriveTimer.toFixed(1) : '';
+    var comboVal = (comboTracker.combo >= 2 && comboTracker.getRatio() > 0) ? comboTracker.combo : 0;
+    var progKey = (isFev ? '1' : '0') + '|' + packed + '|' + total + '|' + remDeck + '|' + fevPct + '|' + fevSecStr + '|' + comboVal;
+    if (force || deskSyncCache.progKey !== progKey) {
+      deskSyncCache.progKey = progKey;
+      deskProgressCard.classList.toggle('is-fever', isFev);
+      if (isFev) {
+        deskProgressLabel.textContent = '⚡ 狂暴过载 ×2';
+        deskEnergyLabel.textContent = fevSecStr + 's 磁吸清仓';
+      } else {
+        deskProgressLabel.textContent = '封箱 ' + packed + '/' + total;
+        if (comboVal >= 2 && fevPct < 18) {
+          deskEnergyLabel.textContent = (comboVal >= 3 ? '狂飙 ×' : '连击 ×') + comboVal + ' · 余' + remDeck + '盒';
+        } else {
+          deskEnergyLabel.textContent = '⚡能量 ' + fevPct + '% · 余' + remDeck + '盒';
+        }
+      }
+    }
+    var fillFrac = isFev
+      ? Math.max(0, Math.min(1, feverOverdriveTimer / FEVER_OVERDRIVE_DUR))
+      : (feverMeter > 2 ? Math.max(0, Math.min(1, feverMeter / 100)) : Math.max(0, Math.min(1, packed / total)));
+    var fillScaleStr = fillFrac.toFixed(3);
+    if (force || deskSyncCache.progScale !== fillScaleStr) {
+      deskSyncCache.progScale = fillScaleStr;
+      deskProgressFill.style.transform = 'scaleX(' + fillScaleStr + ')';
+    }
+
+    // 2. VIP Reserve Strip
+    var resColors = [];
+    for (var ri = 0; ri < state.reserve.length; ri++) {
+      if (!inFlightIds[state.reserve[ri].id]) {
+        resColors.push(state.reserve[ri].color);
+      }
+    }
+    var vipKey = resColors.join(',');
+    if (force || deskSyncCache.vipKey !== vipKey) {
+      deskSyncCache.vipKey = vipKey;
+      if (resColors.length > 0) {
+        deskVipStrip.classList.remove('hidden');
+        deskVipCount.textContent = 'VIP托盘 ×' + resColors.length;
+        var vHtml = '';
+        var vLim = Math.min(resColors.length, 6);
+        for (var vi = 0; vi < vLim; vi++) {
+          vHtml += makeUiScrewHtml(resColors[vi]);
+        }
+        if (resColors.length > 6) {
+          vHtml += '<span class="vip-extra">+' + (resColors.length - 6) + '</span>';
+        }
+        deskVipScrews.innerHTML = vHtml;
+      } else {
+        deskVipStrip.classList.add('hidden');
+      }
+    }
+
+    // 3. Three Color Packing Boxes
+    for (var slot = 0; slot < 3; slot++) {
+      var entry = deskBoxEls[slot];
+      if (!entry || !entry.root) continue;
+
+      if (slot === 2 && state.maxActiveBoxes < 3) {
+        var lkKey = 'LOCKED|' + (btnPropOpen3.disabled ? '1' : '0');
+        if (force || deskSyncCache.boxes[slot] !== lkKey) {
+          deskSyncCache.boxes[slot] = lkKey;
+          entry.root.classList.add('is-locked');
+          entry.root.classList.remove('is-empty', 'is-rush', 'is-rescue');
+          entry.root.removeAttribute('data-color');
+          entry.sealed.classList.add('hidden');
+          entry.done.classList.add('hidden');
+          entry.rushTrack.classList.add('hidden');
+          if (deskBoxLockBtn) {
+            deskBoxLockBtn.classList.remove('hidden');
+            deskBoxLockBtn.disabled = btnPropOpen3.disabled;
+          }
+        }
+        continue;
+      }
+
+      if (slot === 2 && deskBoxLockBtn && !deskBoxLockBtn.classList.contains('hidden')) {
+        deskBoxLockBtn.classList.add('hidden');
+      }
+
+      var pendingSeal = null;
+      var coveringGhost = null;
+      for (var psi = 0; psi < sealedGhosts.length; psi++) {
+        var sgCheck = sealedGhosts[psi];
+        if (sgCheck.slotIndex !== slot) continue;
+        if (sgCheck.delay > 0) {
+          pendingSeal = sgCheck;
+          break;
+        }
+        if (sgCheck.t < sgCheck.dur * 0.78) {
+          coveringGhost = sgCheck;
+        }
+      }
+
+      if (!pendingSeal && coveringGhost) {
+        var sealKey = 'SEAL|' + coveringGhost.color;
+        if (force || deskSyncCache.boxes[slot] !== sealKey) {
+          deskSyncCache.boxes[slot] = sealKey;
+          entry.root.classList.remove('is-locked', 'is-empty', 'is-rush', 'is-rescue');
+          entry.root.setAttribute('data-color', coveringGhost.color);
+          entry.sealed.classList.remove('hidden');
+          entry.done.classList.add('hidden');
+          entry.rushTrack.classList.add('hidden');
+        }
+        continue;
+      }
+
+      var box = state.activeBoxes[slot];
+      var visFilled = 0;
+      var socketIds = [];
+      if (pendingSeal) {
+        box = {
+          color: pendingSeal.color,
+          filled: Math.min(3, pendingSeal.initialFilled + pendingSeal.landedCount),
+          screwIds: pendingSeal.screwIds
+        };
+        visFilled = box.filled;
+        socketIds = pendingSeal.screwIds || [];
+      } else if (box) {
+        socketIds = box.screwIds || [];
+        for (var vf = 0; vf < socketIds.length; vf++) {
+          if (!inFlightIds[socketIds[vf]]) visFilled++;
+        }
+      }
+
+      if (!box) {
+        if (force || deskSyncCache.boxes[slot] !== 'DONE') {
+          deskSyncCache.boxes[slot] = 'DONE';
+          entry.root.classList.remove('is-locked', 'is-rush', 'is-rescue');
+          entry.root.classList.add('is-empty');
+          entry.root.removeAttribute('data-color');
+          entry.sealed.classList.add('hidden');
+          entry.done.classList.remove('hidden');
+          entry.rushTrack.classList.add('hidden');
+        }
+        continue;
+      }
+
+      var rbCand = boxRescueBadges[slot];
+      var activeRescue = (rbCand && rbCand.delay <= 0 && rbCand.color === box.color) ? rbCand : null;
+      var rshCand = boxRushTimers[slot];
+      var activeRush = (!activeRescue && !pendingSeal && rshCand && rshCand.delay <= 0 && rshCand.color === box.color) ? rshCand : null;
+      var rushSec = activeRush ? Math.ceil(activeRush.t) : 0;
+
+      var occMask = '';
+      for (var h = 0; h < 3; h++) {
+        var hasSc = false;
+        if (h < socketIds.length) hasSc = !inFlightIds[socketIds[h]];
+        else if (pendingSeal && socketIds.length === 0) hasSc = h < visFilled;
+        occMask += hasSc ? '1' : '0';
+      }
+
+      var bKey = box.color + '|' + visFilled + '|' + occMask + '|' + (activeRescue ? 'R' : '') + '|' + rushSec;
+      if (force || deskSyncCache.boxes[slot] !== bKey) {
+        deskSyncCache.boxes[slot] = bKey;
+        var colObj = COLORS[box.color] || COLORS.coral;
+        entry.root.classList.remove('is-locked', 'is-empty');
+        entry.root.classList.toggle('is-rush', !!activeRush);
+        entry.root.classList.toggle('is-rescue', !!activeRescue);
+        entry.root.setAttribute('data-color', colObj.key);
+        entry.sealed.classList.add('hidden');
+        entry.done.classList.add('hidden');
+        entry.mark.innerHTML = COLOR_MARK_SVG[colObj.mark] || COLOR_MARK_SVG.circle;
+        entry.count.textContent = visFilled + '/3';
+
+        if (activeRescue) {
+          entry.badge.textContent = 'AI支援';
+          entry.badge.classList.remove('hidden');
+          entry.rushTrack.classList.add('hidden');
+        } else if (activeRush) {
+          entry.badge.textContent = '⚡' + rushSec + 's';
+          entry.badge.classList.remove('hidden');
+          entry.rushTrack.classList.remove('hidden');
+        } else {
+          entry.badge.classList.add('hidden');
+          entry.rushTrack.classList.add('hidden');
+        }
+
+        for (var hi = 0; hi < 3; hi++) {
+          if (occMask.charAt(hi) === '1') {
+            entry.holes[hi].innerHTML = makeUiScrewHtml(colObj.key);
+          } else {
+            entry.holes[hi].innerHTML = '';
+          }
+        }
+      }
+
+      if (activeRush) {
+        var rFracStr = Math.max(0, Math.min(1, activeRush.t / activeRush.max)).toFixed(3);
+        if (force || deskSyncCache.rushScale[slot] !== rFracStr) {
+          deskSyncCache.rushScale[slot] = rFracStr;
+          entry.rushFill.style.transform = 'scaleX(' + rFracStr + ')';
+        }
+      }
+    }
+
+    // 4. Five Buffer Screw Holes Rail
+    var used = state.staging.length;
+    var effMax = AI.getEffectiveStagingMax(state);
+    var inRescue = state.status === 'rescue';
+    var danger = used >= Math.max(1, effMax - 1) || inRescue;
+    var visStaging = [];
+    for (var si = 0; si < state.staging.length; si++) {
+      if (!inFlightIds[state.staging[si].id]) {
+        visStaging.push(state.staging[si].color);
+      }
+    }
+    var stKey = used + '|' + effMax + '|' + (inRescue ? '1' : '0') + '|' + (danger ? '1' : '0') + '|' + visStaging.join(',');
+    if (force || deskSyncCache.stagingKey !== stKey) {
+      deskSyncCache.stagingKey = stKey;
+      deskStagingRail.classList.toggle('is-danger', danger);
+      if (deskStagingCount) {
+        var debtNote = effMax < STAGE.STAGING_MAX ? (' · 债锁' + (STAGE.STAGING_MAX - effMax) + '格') : '';
+        deskStagingCount.textContent = used + '/' + effMax + (inRescue ? ' 满仓急救!' : (danger ? ' 即将满仓!' : ' 空位充足')) + debtNote;
+        deskStagingCount.classList.toggle('is-danger', danger || effMax < STAGE.STAGING_MAX);
+      }
+      for (var dhi = 0; dhi < 5; dhi++) {
+        var hEl = deskHoleEls[dhi];
+        if (!hEl) continue;
+        var isDebt = dhi >= effMax;
+        var isWarn = (!isDebt && danger && dhi === effMax - 1 && used === effMax - 1 && dhi >= visStaging.length);
+        hEl.classList.toggle('is-debt', isDebt);
+        hEl.classList.toggle('is-warn', isWarn);
+        if (isDebt) {
+          hEl.innerHTML = '<span class="hole-num">债</span>';
+        } else if (dhi < visStaging.length) {
+          hEl.innerHTML = makeUiScrewHtml(visStaging[dhi]);
+        } else if (isWarn) {
+          hEl.innerHTML = '<span class="hole-num">险!</span>';
+        } else {
+          hEl.innerHTML = '<span class="hole-num">' + (dhi + 1) + '</span>';
+        }
+      }
+    }
+  }
+
   function drawFrame() {
-    ctx.setTransform(canvas.width / STAGE.W, 0, 0, canvas.height / STAGE.H, 0, 0);
+    var v = getStageViewport();
+    var uScale = canvas.width / v.w;
+    var offY = -v.oy * uScale + (canvas.height - v.h * uScale) * 0.5;
+    ctx.setTransform(uScale, 0, 0, uScale, -v.ox * uScale, offY);
 
     ctx.save();
     if (camera.offsetX !== 0 || camera.offsetY !== 0) {
@@ -6057,9 +6449,11 @@
     }
 
     drawWorkbenchBackground();
-    drawReserveTray();
-    drawTopToolboxes();
-    drawStagingStrip();
+    if (!desktopWorkbenchMode) {
+      drawReserveTray();
+      drawTopToolboxes();
+      drawStagingStrip();
+    }
     drawBoardLayers();
     drawDrillFlashes();
     trails.draw(ctx, prefs.reduceFlash);
@@ -6069,11 +6463,15 @@
 
     ctx.restore();
 
+    if (desktopWorkbenchMode) {
+      syncDesktopConsole(false);
+    }
+
     if (feverIntensity > 0.01 && feverGlowCanvas) {
       var fBreath = prefs.reduceFlash ? 0.78 : (0.68 + 0.32 * Math.sin(elapsedSec * 5.34));
       ctx.save();
       ctx.globalAlpha = feverIntensity * fBreath;
-      ctx.drawImage(feverGlowCanvas, 0, 0, STAGE.W, STAGE.H);
+      ctx.drawImage(feverGlowCanvas, v.ox, v.oy, v.w, v.h);
       ctx.restore();
     }
 
@@ -6081,7 +6479,7 @@
       ctx.save();
       ctx.fillStyle = flasher.color;
       ctx.globalAlpha = flasher.alpha;
-      ctx.fillRect(0, 0, STAGE.W, STAGE.H);
+      ctx.fillRect(v.ox, v.oy, v.w, v.h);
       ctx.restore();
     }
   }
