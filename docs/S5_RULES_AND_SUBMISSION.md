@@ -36,10 +36,10 @@
 
 ---
 
-## 三、官方 `aiapp-package-check`（v6 / 最新提示 v14）红线速查
+## 三、官方 `aiapp-package-check`（v15 最新版）红线速查
 
-> 官方最新自检包固定下载链接：`https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/v6/aiapp-package-check-6.zip`  
-> 本工作区已直接解压在 `.agents/skills/aiapp-package-check/`，并保留原包在 `tools/aiapp-package-check-6.zip`。
+> 官方最新自检包固定下载链接：`https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/checker/aiapp-package-check.zip`（旧地址 `v6/aiapp-package-check-6.zip` 同步覆盖）  
+> 本工作区已更新至 **v15**（含多尺寸 iframe + 胶囊自动视觉预检 `scripts/visual_check.py` 与权限 4 扩展至 `indexedDB`/`caches`/`OPFS`），解压位于 `.agents/skills/aiapp-package-check/`。
 
 ### 必过硬红线
 1. **包结构与编码**：`index.html` 必须在 zip 根目录（禁止多套一层文件夹）；所有路径纯 ASCII、UTF-8 编码，无中文与空格；严格离线 0 外链、0 404（含 favicon，可用 base64 PNG data-URI 图标，注意不要写含 `http://www.w3.org/2000/svg` 的 SVG `xmlns` 外链字样以免误触审计）。

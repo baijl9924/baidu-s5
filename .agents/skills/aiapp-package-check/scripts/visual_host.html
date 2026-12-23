@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>移动端视觉预检容器</title>
+<style>
+  html,body,iframe{margin:0;border:0;width:100%;height:100%;overflow:hidden}
+  iframe{display:block}
+  #capsule{position:fixed;display:flex;align-items:center;border-radius:999px;
+    background:rgba(38,41,48,.65);color:white;box-shadow:inset 0 0 0 1px #ffffff38;
+    user-select:none;touch-action:none;z-index:2}
+  #capsule svg{width:50%;height:65%}
+  #capsule svg+svg{border-left:1px solid #ffffff4d}
+</style>
+<iframe title="待检应用" src="/index.html"></iframe>
+<div id="capsule" aria-label="模拟端胶囊">
+  <svg viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="4" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="10" cy="16" r="1.5"/></svg>
+  <svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.4" fill="none"><circle cx="10" cy="10" r="8"/><path d="M6 6l8 8M6 14l8-8"/></svg>
+</div>
+<script>
+const [x,y,r,b]=location.hash.slice(1).split(',').map(Number);
+Object.assign(document.querySelector('#capsule').style,{
+  left:x+'px',top:y+'px',width:(r-x)+'px',height:(b-y)+'px'
+});
+</script>
+</html>

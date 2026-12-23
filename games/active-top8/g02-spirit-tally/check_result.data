@@ -1,9 +1,9 @@
 {
  "schema": 3,
- "checked_at": "2026-12-21T19:25:15+0800",
+ "checked_at": "2026-12-23T12:12:28+0800",
  "tool": {
   "name": "aiapp-package-check",
-  "fingerprint": "d7bd44602b1d"
+  "fingerprint": "1b0e2a1d86d1"
  },
  "result": "pass",
  "hard": 0,

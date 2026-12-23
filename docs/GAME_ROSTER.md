@@ -27,8 +27,8 @@
 | **New-04** | **《强者喝大水》** | 孔版印刷物理豪饮 | 已合 PR #14，7+4 盲评 `#4 (87)` | `games/active-top8/04-big-water` |
 | **New-05** | **《幸福者退让：一退清全场》** | 复古地铁搪瓷砖连锁清场 | 已合 PR #15，`check.py` 0/0、6 视口 0 P0/P1/P2 | `games/active-top8/05-happy-yield` |
 | **New-06** | **《从容叠草台》** | 物理堆叠 + 贴牌顶奢反差街机 | 已合 PR #16，`check.py` 0/0、6 视口 0 P0/P1/P2 | `games/active-top8/06-caotai-tower` |
-| **New-07** | **《这束光不走直线》** | 真实光学物理知识科普解谜 | 已合 PR #17，`check.py` 0/0、5/5 素材就绪 | `games/active-top8/07-light-bends` |
-| **New-08** | **《噗嗤！烤团子》** | 和果子炭炉角色互动解压手作 | 2026-12-23 合入 `main`，`check.py` 0/0、5/5 素材就绪 | `games/active-top8/08-puchi-mochi` |
+| **New-07** | **《这束光不走直线》** | 真实光学物理知识科普解谜 | 已合 PR #17 & PR #18（清零 8 关手机截断 + 原生横屏双栏），v15 `check.py` 0/0、5/5 素材就绪 | `games/active-top8/07-light-bends` |
+| **New-08** | **《噗嗤！烤团子》** | 和果子炭炉角色互动解压手作 | 已合 PR #19（3 秒首泡封馅引导 + 隐藏手机 `(Q)/(E)` + 原生横屏），v15 `check.py` 0/0、5/5 素材就绪 | `games/active-top8/08-puchi-mochi` |
 
 ---
 

@@ -261,7 +261,7 @@ class CDP:
                     out.append(d)
 
 
-def launch(chrome):
+def launch(chrome, software=True):
     """一次性 profile 起 headless 浏览器，返回 (进程, CDP)。失败抛 RuntimeError，带 stderr 尾部。"""
     prof = tempfile.mkdtemp(prefix="aiapp-shot-profile-")
     atexit.register(shutil.rmtree, prof, True)
@@ -270,7 +270,7 @@ def launch(chrome):
             "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio",
             "--hide-scrollbars", "--disable-background-networking", "--disable-component-update",
             # 没有 GPU 也要能跑 WebGL 引擎：新 headless 下 swiftshader 要显式放开
-            "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+            *(["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if software else []),
             # 外网一律走不通：域名解析失败 + 非回环流量都发给一个不存在的代理（挡住写死 IP 的请求）。
             # 和端内无网络一致，也保证截图过程不会替包外呼
             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -306,6 +306,7 @@ def launch(chrome):
             continue
     if not target:
         fail("没能打开调试页面")
+    log.close()
     cdp = CDP(WS(target["webSocketDebuggerUrl"]))
     for d in ("Page", "Network", "Runtime", "Log"):
         cdp.send(f"{d}.enable")

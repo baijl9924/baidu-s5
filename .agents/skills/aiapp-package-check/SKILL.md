@@ -2,7 +2,7 @@
 name: aiapp-package-check
 description: >-
   百家号 AI 互动应用一站式交付 Skill：① 轻量制作（分流 + 3 步对齐、带容器红线写代码、本机 Chrome 断外网自查）；
-  ② 代码包规范校验（入口 index.html、子目录重复入口、zip 加密、包体与单文件上限、路径与文件名 ASCII/UTF-8、
+  ② 自动化视觉预检（多尺寸、加载页、遮挡、热区和裁切）、代码包规范校验（入口 index.html、子目录重复入口、zip 加密、包体与单文件上限、路径与文件名 ASCII/UTF-8、
   压缩方法与条目数、相对引用、文案可抽取、夹带文件、自定义输入入口、媒体真实格式、端内不可用 API（含 WebGPU）、交互规范
   （媒体禁 autoplay、视频 playsinline 同层播放、viewport 不许缩放、横竖屏安全区与胶囊避让、长按选中、
   竖屏全屏铺满、声音用 Web Audio、首屏加载）、素材内联与重复、视频规格与字幕编码）；
@@ -45,7 +45,7 @@ description: >-
 ## 1. 四步总览
 
 1. **① 制作**（仅新建 / 改造）：最多 1 轮确认核心玩法、横竖屏、视觉风格 → 带容器红线和性能预算写代码（手机触控与桌面试玩都可用）→ 本机 Chrome 断外网检查手机首帧，并实际验证桌面窗口可玩。
-2. **② 校验**：跑 `scripts/check.py`，把所有 `hard`、`external_network.hit`、`custom_input.hit` 清零；人工核对端能力、回填横竖屏。
+2. **② 校验**：跑 `scripts/check.py`，把所有 `hard`、`external_network.hit`、`custom_input.hit` 清零；人工核对端能力、回填横竖屏，再按 §2.4 执行视觉预检。
 3. **③ 配套素材**：`scripts/screenshot.py` 截竖/横首帧；起草标题/简介；1:1、9:16、16:9 三张图按「已有图 → 生图模板 → Chrome 兜底 → 跳过」分级产出。
 4. **④ 落盘封包**：`scripts/pack_meta.py` 把文案和三张图写入 `bjh_meta/`、刷新 `check_result.data`（schema 3），需要时 `--pack-zip` 出最终 zip。
 
@@ -62,7 +62,7 @@ python3 <SKILL_DIR>/scripts/check.py <代码包目录>      # 结构、相对引
 
 零依赖，只用标准库。退出码：0 全通过、1 有硬性问题、2 只有建议项。没有 Python 时按各 reference 末尾的自检清单逐条人工核对——**不能因为脚本跑不起来就跳过检查**。
 
-脚本输出开头会打印「自检工具最新版本」，在给作者的结论**最前面**原样转告这个版本号和固定下载链接，建议拿最新版重新检查；本次结果照常给出，版本提示不影响退出码。跑不了脚本时手动查 `https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/latest.json`，下载地址固定为 `https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/v6/aiapp-package-check-6.zip`，不带参数。
+脚本输出开头会打印「自检工具最新版本」，在给作者的结论**最前面**原样转告这个版本号和固定下载链接，建议拿最新版重新检查；本次结果照常给出，版本提示不影响退出码。跑不了脚本时手动查 `https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/latest.json`，下载地址固定为 `https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/checker/aiapp-package-check.zip`，不带参数。
 
 ### 2.2 按 reference 核对
 
@@ -86,6 +86,10 @@ python3 <SKILL_DIR>/scripts/check.py <代码包目录|代码包.zip> --set-orien
 ```
 
 看不出来就问作者一句，别硬猜；作者也说不清就留 `unknown`。回填后再裸跑不会把结论冲掉。
+
+### 2.4 自动化视觉预检
+
+整体验包、UI 适配检查及布局修改后，入口可运行且安全检查通过时，按 [视觉预检](references/visual-check.md) 运行 `python3 scripts/visual_check.py <包> --out <包外新目录>`。只要求静态扫描或单独制作素材时可跳过。首次下载 SDK 组件前确认 SDK 许可和安装授权。默认从腾讯应用宝下载百度 App 64 位版，在专用模拟器校验并安装后尝试 Talos 采样，再用系统 WebView 检查横竖屏。下载、验签或架构检查失败时报告具体原因并继续 WebView，不自动改用开发版。模拟器不可用时自动降级到 Chrome 父页面胶囊 + 应用 iframe，说明原因，无需等待真机。用户授权真机检测且有 ADB 设备时加 `--adb`。报告中分别列出静态结果、各尺寸与交互路径、确认的问题、待复核和未覆盖项。必须看图核实加载过渡、滚动区域、Canvas 内部和设备截图。不可用静态 pass 或没有几何告警代替视觉通过。
 
 ## 3. ① 制作（仅新建 / 改造）
 
@@ -164,7 +168,7 @@ python3 <SKILL_DIR>/scripts/pack_meta.py <包目录> --pack-zip
 
 ```
 自检工具最新版本 vN，如非最新请下载后重新检查：
-  https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/v6/aiapp-package-check-6.zip
+  https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/checker/aiapp-package-check.zip
 
 必须改（N 项）
   1. 入口文件不在包根：当前在 04_H5应用包/site/index.html

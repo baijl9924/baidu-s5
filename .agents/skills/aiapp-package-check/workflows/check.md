@@ -45,4 +45,8 @@ python3 <skill_dir>/scripts/check.py <包目录或zip路径>
      ```
      （按实际支持填 `portrait` / `landscape` / `both`，回填后会自动更新 `check_result.data`。）
 
+## 4. 多尺寸视觉预检
+
+按 [visual-check.md](../references/visual-check.md) 运行独立脚本，优先使用专用 Android 模拟器采样，失败时记录原因。用 Chrome 父页面胶囊和应用 iframe 做多尺寸检测，检查加载、主界面和可达的二级页面。若自动路径漏掉关键入口，按实际可见文案用 `--steps` 补跑不同分支。报告与截图放在包外，不覆盖原素材及静态结论。修复后用相同参数对照，核实是否引入小屏回归。把未运行、超时、未到达及仅截图的状态明示给作者。
+
 校验全部通过后，进入 `workflows/assets.md` 生成并落盘配套素材。

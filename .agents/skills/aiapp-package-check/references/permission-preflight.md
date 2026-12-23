@@ -6,9 +6,11 @@
 | --- | --- | --- |
 | 1、2 | `navigator.mediaDevices.getUserMedia(options)`：`video` 为 true 或配置对象才需 1；`audio` 同理需 2。false / 缺省不计，两者同时请求须两项均开启 | 预置图像、按钮或触摸输入 |
 | 3 | `navigator.geolocation` 的 `getCurrentPosition`、`watchPosition`、`clearWatch` | 默认地点或预置选项 |
-| 4 | `localStorage` / `sessionStorage` 的对象获取、所有方法、`length`、点/下标读写（含 `window` 等前缀） | 内存状态；不开存档也能继续本局 |
+| 4 | `localStorage` / `sessionStorage` 的对象获取、所有方法、`length`、点/下标读写；IndexedDB（`indexedDB`）、Cache Storage（`caches`）、OPFS（`navigator.storage.getDirectory()`），含全局对象前缀 | 内存状态；不开存档也能继续本局 |
 
-**不支持，不分配权限**：旧版 `navigator.getUserMedia` / `webkitGetUserMedia`、`mediaDevices.enumerateDevices` / `getDisplayMedia` / `selectAudioOutput`、`cookieStore`、`navigator.storage.persist`、`document.requestStorageAccess` / `requestStorageAccessFor`。`document.cookie` 读为空、写无效，同样不得依赖。`indexedDB`、`caches`、`navigator.storage.getDirectory` 单列为待确认，不归入 4，也不用来绕开存储限制。
+**不支持，不分配权限**：旧版 `navigator.getUserMedia` / `webkitGetUserMedia`、`mediaDevices.enumerateDevices` / `getDisplayMedia` / `selectAudioOutput`、`cookieStore`、`navigator.storage.persist`、`document.requestStorageAccess` / `requestStorageAccessFor`。`document.cookie` 读为空、写无效，同样不得依赖。
+
+未开启权限 4 时，容器移除 `localStorage`、`sessionStorage`、`indexedDB` 和 `caches`，`navigator.storage.getDirectory()` 返回以 `NotAllowedError` 拒绝的 Promise。不要仅凭方法存在判断 OPFS 可用。遇到 `review_storage` 时追踪 `getDirectory` 的接收者，确认是 `navigator.storage` 的别名或解构调用才计入 4。
 
 ## 逐点复核
 

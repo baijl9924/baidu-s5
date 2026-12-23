@@ -220,7 +220,7 @@ def sniff_image_info(path):
     return None, 0, 0
 
 
-def _sample_png_rgb(png_bytes):
+def _sample_png_rgb(png_bytes, exclude=None):
     """对首帧做一次网格采样，供空屏检测和兜底图标取色共用。
 
     支持非隔行 8-bit RGB/RGBA/Grayscale/Grayscale+Alpha PNG（Chrome CDP 截出的均为此类）。
@@ -287,6 +287,8 @@ def _sample_png_rgb(png_bytes):
                     cur[i] = (cur[i] + pr) & 0xFF
             if y % row_step == 0:
                 for x in range(0, w, col_step):
+                    if exclude and exclude[0] <= x < exclude[2] and exclude[1] <= y < exclude[3]:
+                        continue
                     o = x * bpp
                     if bpp >= 3:
                         r, g, b = cur[o], cur[o + 1], cur[o + 2]
@@ -318,10 +320,10 @@ def png_theme_color(png_bytes):
     return "#%02x%02x%02x" % tuple(round(sum(ch) / len(ch)) for ch in zip(*dominant))
 
 
-def check_png_blank(png_bytes):
+def check_png_blank(png_bytes, exclude=None):
     """检测纯白屏/纯黑屏/纯单色屏。无法解码时不判空屏。"""
     try:
-        samples = _sample_png_rgb(png_bytes)
+        samples = _sample_png_rgb(png_bytes, exclude)
         if not samples:
             return False, None
         total = len(samples)

@@ -1,9 +1,9 @@
 {
  "schema": 3,
- "checked_at": "2026-12-23T01:00:17+0800",
+ "checked_at": "2026-12-23T12:12:29+0800",
  "tool": {
   "name": "aiapp-package-check",
-  "fingerprint": "d7bd44602b1d"
+  "fingerprint": "1b0e2a1d86d1"
  },
  "result": "pass",
  "hard": 0,
@@ -49,15 +49,19 @@
     "api": "caches",
     "file": "js/game.js",
     "line": 254,
-    "kind": "review_storage",
-    "rights": []
+    "kind": "storage",
+    "rights": [
+     4
+    ]
    },
    {
     "api": "caches",
     "file": "js/game.js",
     "line": 571,
-    "kind": "review_storage",
-    "rights": []
+    "kind": "storage",
+    "rights": [
+     4
+    ]
    }
   ]
  },

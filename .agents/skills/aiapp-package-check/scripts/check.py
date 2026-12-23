@@ -25,10 +25,10 @@
 import hashlib, json, os, re, ssl, struct, sys, time, urllib.error, urllib.request
 from html.parser import HTMLParser
 
-# 发布包地址固定，每次发版覆盖同一个对象，对外文档和提给作者的链接永远不变。
+# 发布包地址固定，每次发版覆盖同一个对象（2026-12-21 起放在 checker/ 下，老的 v6 地址发版时同步覆盖）。
 # 版本只看远端 latest.json 的一个整数：包内不带版本号，也不读包内任何文件。
 # 下载地址在本地写死，避免让远端内容决定链接。见 latest_release()
-RELEASE_URL = "https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/v6/aiapp-package-check-6.zip"
+RELEASE_URL = "https://bjh-ai-app.cdn.bcebos.com/ai-check-skill/checker/aiapp-package-check.zip"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from meta_common import (
@@ -957,6 +957,15 @@ PERMISSION_API = re.compile(r'\b(localStorage|sessionStorage|getCurrentPosition|
                             r'getUserMedia|webkitGetUserMedia|enumerateDevices|getDisplayMedia|selectAudioOutput|'
                             r'cookieStore|cookie|persist|requestStorageAccessFor|requestStorageAccess|'
                             r'indexedDB|caches|getDirectory)\b')
+# getDirectory 也可能是业务方法。仅明确来自 navigator.storage 的调用自动归入权限 4。
+OPFS_PREFIX = re.compile(
+    r'''\bnavigator\s*(?:(?:\?\.|\.)\s*storage|(?:\?\.\s*)?\[\s*['"]storage['"]\s*\])'''
+    r'''\s*(?:(?:\?\.|\.)\s*|(?:\?\.\s*)?\[\s*['"])$''')
+# typeof 检查对象或方法本身不申请权限；typeof fn() 仍会执行调用。
+JS_MEMBER = r'''(?:\s*(?:\?\.|\.)\s*[\w$]+|\s*(?:\?\.\s*)?\[\s*['"][\w$]+['"]\s*\])'''
+TYPEOF_PREFIX = re.compile(
+    r'''\btypeof\s+(?:[\w$]+''' + JS_MEMBER + r'''*\s*(?:(?:\?\.|\.)\s*|(?:\?\.\s*)?\[\s*['"]))?$''')
+CALL_AFTER_MEMBER = re.compile(r'''(?:['"]\s*\])?''' + JS_MEMBER + r'''*\s*(?:\?\.\s*)?\(''')
 MEDIA_TRACK = r'(?:video|audio)\s*:\s*(?:true|false|\{[^{}]*\})'
 MEDIA_LITERAL = re.compile(r'''['"\]]*\s*(?:\?\.\s*)?\(\s*\{\s*(''' + MEDIA_TRACK +
                            r'(?:\s*,\s*' + MEDIA_TRACK + r')*)\s*,?\s*\}\s*\)')
@@ -971,11 +980,12 @@ def scan_permissions(src, path, line, findings):
         api = match.group()
         prefix = src[max(0, previous - 120):previous]
         rights = []
-        probe = re.search(r'''\btypeof\s+(?:(?:[\w$]+\s*(?:\?\.|\.)\s*)*|(?:window|globalThis|self)\s*\[\s*['"])$''', prefix)
-        operation = re.compile(r'''(?:['"]\s*\])?\s*(?:\(|\?\.|\.|\[)''').match(src, match.end())
+        probe = TYPEOF_PREFIX.search(prefix)
+        operation = CALL_AFTER_MEMBER.match(src, match.end()) if probe else None
         if probe and not operation:
             kind = 'probe'
-        elif api in ('localStorage', 'sessionStorage'):
+        elif api in ('localStorage', 'sessionStorage', 'indexedDB', 'caches') or (
+                api == 'getDirectory' and OPFS_PREFIX.search(prefix)):
             kind, rights = 'storage', [4]
         elif api in ('getCurrentPosition', 'watchPosition', 'clearWatch'):
             kind, rights = 'location', [3]
@@ -986,7 +996,7 @@ def scan_permissions(src, path, line, findings):
                 for track, value in re.findall(r'(video|audio)\s*:\s*(true|false|\{[^{}]*\})', constraints[1]):
                     if value != 'false':
                         rights.append(1 if track == 'video' else 2)
-        elif api in ('indexedDB', 'caches', 'getDirectory'):
+        elif api == 'getDirectory':
             kind = 'review_storage'
         else:
             kind = 'unsupported_candidate'

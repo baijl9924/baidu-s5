@@ -66,7 +66,7 @@ grep -rnoE "['\"\`][a-zA-Z][a-zA-Z0-9+.-]*://" --include='*.html' --include='*.j
 
 | # | 类别 | 典型写法 | 为什么 | 替代写法 |
 | --- | --- | --- | --- | --- |
-| W1 | 本地存储 / 定位 | Web Storage 需 4，定位需 3 | 禁用时用内存或手动选择 | 见 `permission-preflight.md`；Cookie 不支持，其他存储单独确认 |
+| W1 | 本地存储 / 定位 | Web Storage、IndexedDB、Cache Storage、OPFS 需 4，定位需 3 | 禁用时用内存或手动选择 | 见 `permission-preflight.md`；Cookie 和 `navigator.storage.persist()` 始终禁用 |
 | W2 | 系统弹窗（待定） | `alert`、`confirm` | 端内可能被拦截或样式不可控 | 页内 Modal（见 §5.2）。`prompt` 是输入弹窗，按 E14 处理 |
 | W3 | 摄像头 / 麦克风 / 录屏 | `getUserMedia`、`getDisplayMedia` | 需要端内授权，用户可能拒绝；录屏在移动端基本不可用 | 非核心功能建议删掉。保留时：由按钮触发、先说明用途、处理拒绝、结束时停掉所有 track；`getDisplayMedia` 直接删 |
 | W4 | 全屏 / 画中画 | `requestFullscreen`、`webkitEnterFullscreen`、`requestPictureInPicture` | 全屏由容器管理；视频必须内联播放（《基础要求》） | 用 CSS 铺满视口做视觉全屏（见 §5.7）；视频加 `playsinline` |
@@ -84,7 +84,7 @@ grep -rnoE "['\"\`][a-zA-Z][a-zA-Z0-9+.-]*://" --include='*.html' --include='*.j
 touch / pointer / click 事件（手势交互）
 fetch / XMLHttpRequest 读包内相对路径的资源
 WebAssembly（.wasm 打进包内或内嵌在 js 里；从 CDN 拉 .wasm 按 E2 处理）
-WebGL2 / Web Crypto / IndexedDB（Dora SSR 导出包实测端内可用；IndexedDB 仍按 W1 做失败兜底）
+WebGL2 / Web Crypto
 requestAnimationFrame / setTimeout / setInterval（传函数，不传字符串）
 ```
 
@@ -174,6 +174,8 @@ function runInChunks(items, handle, done) {
 ```
 
 ### 5.6 本地存储 → 内存优先，存储可失败
+
+`localStorage`、`sessionStorage`、`indexedDB`、`caches` 和 `navigator.storage.getDirectory()` 均需权限 4。未开启时只用内存。开启后仍要处理同步异常、IndexedDB 请求失败和异步调用拒绝，存档失败不能阻塞游戏。
 
 示例中的 `enabledRights` 是调用方传入的已开启权限数组，未取得可信配置时初始化为 `[]`。
 
@@ -417,7 +419,7 @@ type[[:space:]]*=[[:space:]]*['"]?file
 `deny-warn.txt`（建议改，W1–W9）：
 
 ```
-localStorage|sessionStorage|indexedDB|document\.cookie|caches\.open|openDatabase
+localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|\bgetDirectory\b|openDatabase
 navigator\.geolocation
 (^|[^A-Za-z0-9_$.])(window\.)?(alert|confirm)[[:space:]]*\(
 getUserMedia|getDisplayMedia
