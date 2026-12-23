@@ -140,10 +140,20 @@
     }
 
     var isDesktop = cssW >= 960;
+    var isMobileLandscape = !isDesktop && cssW > cssH && cssH <= 540;
     var safeLeft = 8;
-    var safeRight = isDesktop ? Math.round(Math.min(384, Math.max(320, cssW * 0.30))) + 10 : 8;
-    var safeTop = isDesktop ? 18 : (cssH <= 700 ? 102 : 108);
-    var safeBottom = isDesktop ? 92 : (cssH <= 700 ? 174 : 186);
+    var safeRight = 8;
+    var safeTop = cssH <= 700 ? 114 : 120;
+    var safeBottom = cssH <= 700 ? 174 : 186;
+    if (isDesktop) {
+      safeRight = Math.round(Math.min(384, Math.max(320, cssW * 0.30))) + 10;
+      safeTop = 18;
+      safeBottom = 92;
+    } else if (isMobileLandscape) {
+      safeRight = Math.round(Math.min(356, Math.max(288, cssW * 0.42))) + 8;
+      safeTop = 8;
+      safeBottom = 8;
+    }
 
     var safeW = Math.max(160, cssW - safeLeft - safeRight);
     var safeH = Math.max(200, cssH - safeTop - safeBottom);
@@ -361,6 +371,19 @@
     return activeLevel.items[selectedIdx] || null;
   }
 
+  var DOCK_SHORT_NAMES = {
+    '高窗反光镜': '反光镜',
+    '透明圆水球': '圆水球',
+    '上层玻璃砖槽': '上砖槽',
+    '下层玻璃砖槽': '下砖槽',
+    '玻璃砖水槽': '玻璃槽',
+    '鱼缸换水栓': '换水栓',
+    '重火石三棱镜': '三棱镜',
+    '偏振墨镜片': '墨镜片',
+    '调光检偏片': '检偏片',
+    '偏振滤光片': '偏振片'
+  };
+
   function getItemRangeInfo(item) {
     if (!item) return null;
     if (item.rotatable) {
@@ -401,7 +424,7 @@
         max: item.maxX,
         leftTxt: '左移',
         rightTxt: '右移',
-        label: '木槽位置 ' + pctX + '%'
+        label: '槽位 ' + pctX + '%'
       };
     }
     if (item.railType === 'vert') {
@@ -414,7 +437,7 @@
         max: item.maxY,
         leftTxt: '上移',
         rightTxt: '下移',
-        label: '黑卡高度 ' + pctY + '%'
+        label: '高度 ' + pctY + '%'
       };
     }
     return null;
@@ -425,12 +448,13 @@
     if (!item) return;
 
     var idxTag = activeLevel.items.length > 1 ? ((selectedIdx + 1) + '/' + activeLevel.items.length + ' ') : '';
+    var dockName = DOCK_SHORT_NAMES[item.name] || item.name;
     var info = getItemRangeInfo(item);
 
     if (item.toggleWater && !info) {
       // 纯注放水器件（玻璃砖水槽、鱼缸水阀）
       var filled = !!state[item.fillKey];
-      dockReadoutEl.textContent = idxTag + item.name + ' · ' + (filled ? '清水 1.33' : '空气 1.00');
+      dockReadoutEl.textContent = idxTag + dockName + '·' + (filled ? '清水1.33' : '空气1.00');
       ctrlContinuousEl.classList.add('hidden');
       btnWater.classList.remove('hidden');
       btnWater.textContent = filled ? '点击放水（变空气）' : '点击注水（入清水）';
@@ -438,19 +462,20 @@
     } else if (item.toggleWater && info) {
       // 圆水球：同时支持水平滑轨与注放水对比
       var bFilled = state[item.fillKey] !== false;
-      dockReadoutEl.textContent = idxTag + item.name + ' · ' + (bFilled ? '满水' : '空球') + ' ' + info.label;
+      var pctBall = Math.round(((info.val - info.min) / Math.max(1e-5, info.max - info.min)) * 100);
+      dockReadoutEl.textContent = idxTag + dockName + '·' + (bFilled ? '满水' : '空球') + ' ' + pctBall + '%';
       ctrlContinuousEl.classList.remove('hidden');
       btnWater.classList.remove('hidden');
       btnWater.textContent = bFilled ? '放水' : '注水';
       btnWater.classList.toggle('is-filled', bFilled);
-      btnWater.style.flex = '0 0 64px';
+      btnWater.style.flex = '0 0 58px';
       btnRotLeft.textContent = info.leftTxt;
       btnRotRight.textContent = info.rightTxt;
       var normB = Optics.clamp((info.val - info.min) / Math.max(1e-5, info.max - info.min), 0, 1);
       vernierFillEl.style.width = (normB * 100).toFixed(1) + '%';
       vernierThumbEl.style.left = (normB * 100).toFixed(1) + '%';
     } else if (info) {
-      dockReadoutEl.textContent = idxTag + item.name + ' · ' + info.label;
+      dockReadoutEl.textContent = idxTag + dockName + '·' + info.label;
       ctrlContinuousEl.classList.remove('hidden');
       btnWater.classList.add('hidden');
       btnWater.style.flex = '';
@@ -460,7 +485,7 @@
       vernierFillEl.style.width = (norm * 100).toFixed(1) + '%';
       vernierThumbEl.style.left = (norm * 100).toFixed(1) + '%';
     } else {
-      dockReadoutEl.textContent = item.name + idxTag + ' · 可直接在窗台拖动';
+      dockReadoutEl.textContent = idxTag + dockName + '·可直接在窗台拖动';
       ctrlContinuousEl.classList.add('hidden');
       btnWater.classList.add('hidden');
     }
