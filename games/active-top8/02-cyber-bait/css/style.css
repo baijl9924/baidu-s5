@@ -353,8 +353,21 @@ html, body {
   gap: 3px;
 }
 
+.slip-card:hover {
+  background: #fff9ec;
+  border-color: var(--celadon-deep);
+}
+
 .slip-card:active {
   background: var(--paper-deep);
+}
+
+.overlay.is-transition-locked .slip-card,
+.overlay.is-transition-locked .vermilion-btn,
+.overlay.is-transition-locked .gold-btn,
+.overlay.is-transition-locked .ink-ghost-btn {
+  pointer-events: none;
+  opacity: 0.72;
 }
 
 .slip-card.has-resonance {
@@ -651,6 +664,30 @@ html, body {
 .owned-chip.res {
   background: var(--vermilion);
   color: #fffaf0;
+}
+
+.result-actions {
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.result-safe-note {
+  margin-right: auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.result-actions .gold-btn,
+.result-actions .result-retry-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 112px;
+  padding-right: 16px;
+  padding-left: 16px;
 }
 
 /* 矮屏竖屏 375x667 紧凑缩放：拍立得 + 三星赏格 + 共振预告 + 双按钮确保底部留白 >=150px */

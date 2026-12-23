@@ -106,18 +106,57 @@
   var hudCache = { wave: '', score: '', koi: '' };
   var stageRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 
-  // Active timers, pick lock, result hotkey guard & rAF tracking
+  // Active timers, 450ms transition click-through locks, pick lock & rAF tracking
+  var TRANSITION_LOCK_MS = 450;
   var rafId = 0;
   var lastTs = 0;
   var isBackgrounded = false;
   var activePointerId = null;
   var pickLocked = false;
   var resultShownAtMs = 0;
+  var modalOpenedAtMs = 0;
+  var playEnteredAtMs = 0;
+  var lockVisualTimer = 0;
 
   var sim = new window.CyberPondSim(handleSimEvent);
   sim.bestScore = parseInt(store.get(STORAGE_KEY_BEST, '0'), 10) || 0;
   sim.tutorialDone = store.get(STORAGE_KEY_TUT, '0') === '1';
   if (sim.guide) sim.guide.enabled = !sim.tutorialDone;
+
+  function clearOverlayLockClasses() {
+    if (lockVisualTimer) {
+      window.clearTimeout(lockVisualTimer);
+      lockVisualTimer = 0;
+    }
+    overlayPick.classList.remove('is-transition-locked');
+    overlayPause.classList.remove('is-transition-locked');
+    overlayResult.classList.remove('is-transition-locked');
+  }
+
+  function applyOverlayLock(overlayEl) {
+    clearOverlayLockClasses();
+    modalOpenedAtMs = performance.now();
+    if (overlayEl) {
+      overlayEl.classList.add('is-transition-locked');
+      lockVisualTimer = window.setTimeout(function () {
+        lockVisualTimer = 0;
+        overlayEl.classList.remove('is-transition-locked');
+      }, TRANSITION_LOCK_MS);
+    }
+  }
+
+  function isModalLocked() {
+    return (performance.now() - modalOpenedAtMs) < TRANSITION_LOCK_MS;
+  }
+
+  function markPlayEntered() {
+    clearOverlayLockClasses();
+    playEnteredAtMs = performance.now();
+  }
+
+  function isPlayInputLocked() {
+    return (performance.now() - playEnteredAtMs) < TRANSITION_LOCK_MS;
+  }
 
   function clearActiveInputs() {
     if (activePointerId !== null) {
@@ -128,6 +167,7 @@
     sim.cursor.keys.down = false;
     sim.cursor.keys.left = false;
     sim.cursor.keys.right = false;
+    if (sim.hoverPond) sim.hoverPond.active = false;
     sim.inputCancel();
   }
 
@@ -135,6 +175,7 @@
     if (name === 'gameStart') {
       renderer.hasSnapshot = false;
       pickLocked = false;
+      markPlayEntered();
       audio.startBgm();
       syncAllUI();
     } else if (name === 'baitDrop') {
@@ -184,15 +225,18 @@
     } else if (name === 'openPick') {
       pickLocked = false;
       clearActiveInputs();
+      applyOverlayLock(overlayPick);
       audio.pauseForPick();
       renderPickOverlay(payload);
       syncAllUI();
     } else if (name === 'resonanceActivate') {
       if (payload.resonance) recordCodex(payload.resonance.id);
+      markPlayEntered();
       audio.resumeForGameplay();
       audio.playSlipPick(true);
       syncAllUI();
     } else if (name === 'slipPick') {
+      markPlayEntered();
       audio.resumeForGameplay();
       audio.playSlipPick(false);
       syncAllUI();
@@ -207,6 +251,7 @@
     } else if (name === 'gameEnd') {
       clearActiveInputs();
       resultShownAtMs = performance.now();
+      applyOverlayLock(overlayResult);
       store.set(STORAGE_KEY_BEST, String(payload.bestScore));
       if (payload.bounty && payload.bounty.stars > bestStars) {
         bestStars = payload.bounty.stars;
@@ -231,7 +276,7 @@
   }
 
   function selectSlipOnce(slipId) {
-    if (pickLocked || sim.mode !== 'pick') return;
+    if (pickLocked || sim.mode !== 'pick' || isModalLocked()) return;
     pickLocked = true;
     audio.resumeForGameplay();
     if (!sim.chooseSlip(slipId)) {
@@ -454,6 +499,7 @@
     clearActiveInputs();
     if (sim.mode === 'playing') {
       sim.mode = 'paused';
+      if (!fromBackground) applyOverlayLock(overlayPause);
       audio.pauseForMenu();
       syncAllUI();
     }
@@ -467,6 +513,7 @@
   function resumeGame() {
     if (sim.mode === 'paused') {
       sim.mode = 'playing';
+      markPlayEntered();
       audio.resumeForGameplay();
       audio.playUiClick(true);
       syncAllUI();
@@ -493,7 +540,10 @@
     var dt = Math.min((ts - lastTs) / 1000, 0.05);
     lastTs = ts;
 
-    sim.step(dt);
+    // Strictly freeze simulation, water-level rise & timers while paused or choosing bamboo slips!
+    if (sim.mode !== 'paused' && sim.mode !== 'pick') {
+      sim.step(dt);
+    }
     if (sim.mode === 'playing') {
       audio.setIntensity(sim.wave, sim.flood, sim.feverTimer > 0);
       audio.tickCoalescer(ts);
@@ -538,7 +588,7 @@
   });
 
   canvas.addEventListener('pointerdown', function (e) {
-    if (sim.mode !== 'playing') return;
+    if (sim.mode !== 'playing' || isPlayInputLocked()) return;
     audio.unlock();
     if (activePointerId !== null) return;
 
@@ -555,9 +605,18 @@
   });
 
   canvas.addEventListener('pointermove', function (e) {
-    if (activePointerId === null || e.pointerId !== activePointerId) return;
     var pt = eventToPondCoords(e);
+    if (e.pointerType === 'mouse' && sim.hoverPond) {
+      sim.hoverPond.active = sim.mode === 'playing' && pt.inPond;
+      sim.hoverPond.x = pt.x;
+      sim.hoverPond.y = pt.y;
+    }
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
     sim.inputMove(pt.x, pt.y, e.timeStamp || performance.now());
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    if (sim.hoverPond) sim.hoverPond.active = false;
   });
 
   function finishPointer(e, canceled) {
@@ -613,16 +672,17 @@
       return;
     }
 
-    // Result screen quick-restart with 350ms anti-misclick protection window!
+    // Result screen quick-restart with 450ms anti-misclick protection window!
     if ((sim.mode === 'victory' || sim.mode === 'gameover') && (code === 'Space' || code === 'Enter')) {
-      if ((performance.now() - resultShownAtMs) >= 350) {
+      if ((performance.now() - resultShownAtMs) >= TRANSITION_LOCK_MS) {
         restartGame();
       }
       return;
     }
 
-    // Bamboo slip quick-pick hotkeys 1 / 2 / 3 during pick modal!
+    // Bamboo slip quick-pick hotkeys 1 / 2 / 3 during pick modal (guarded by 450ms lock)!
     if (sim.mode === 'pick') {
+      if (isModalLocked()) return;
       var pickIdx = -1;
       if (code === 'Digit1' || code === 'Numpad1') pickIdx = 0;
       else if (code === 'Digit2' || code === 'Numpad2') pickIdx = 1;
@@ -639,8 +699,11 @@
     else if (code === 'KeyS' || code === 'ArrowDown') sim.cursor.keys.down = true;
     else if (code === 'KeyA' || code === 'ArrowLeft') sim.cursor.keys.left = true;
     else if (code === 'KeyD' || code === 'ArrowRight') sim.cursor.keys.right = true;
-    else if (code === 'Space' || code === 'KeyJ') sim.triggerKeyboardTap();
-    else if (code === 'KeyK' || code === 'Enter') sim.triggerKeyboardSwipe();
+    else if (code === 'Space' || code === 'KeyJ') {
+      if (!isPlayInputLocked()) sim.triggerKeyboardTap();
+    } else if (code === 'KeyK' || code === 'Enter') {
+      if (!isPlayInputLocked()) sim.triggerKeyboardSwipe();
+    }
   });
 
   window.addEventListener('keyup', function (e) {
@@ -662,19 +725,24 @@
   });
 
   btnResume.addEventListener('click', function () {
+    if (isModalLocked()) return;
     resumeGame();
   });
 
   btnRestartPause.addEventListener('click', function () {
+    if (isModalLocked()) return;
     restartGame();
   });
 
   btnRestart.addEventListener('click', function () {
+    if ((performance.now() - resultShownAtMs) < TRANSITION_LOCK_MS) return;
     restartGame();
   });
 
   btnEndless.addEventListener('click', function () {
+    if ((performance.now() - resultShownAtMs) < TRANSITION_LOCK_MS) return;
     clearActiveInputs();
+    markPlayEntered();
     sim.enterEndless();
     audio.startBgm();
     audio.playUiClick(true);

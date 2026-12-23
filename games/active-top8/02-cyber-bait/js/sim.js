@@ -14,8 +14,8 @@
 
   var WAVE_DEFS = [
     { wave: 1, name: '晨露碧瓷', shortName: '晨露', duration: 16, minTime: 8, koiQuota: 1, pickAfter: true, spawnRate: 2.55, cap: 48, fatChance: 0, pufferChance: 0, fakeChance: 0 },
-    { wave: 2, name: '午阳晴波', shortName: '午阳', duration: 18, minTime: 10, koiQuota: 2, pickAfter: true, spawnRate: 2.85, cap: 54, fatChance: 0, pufferChance: 0, fakeChance: 0 },
-    { wave: 3, name: '荷风细雨', shortName: '细雨', duration: 20, minTime: 11, koiQuota: 2, pickAfter: false, spawnRate: 2.95, cap: 58, fatChance: 0.12, pufferChance: 0.14, fakeChance: 0 },
+    { wave: 2, name: '午阳晴波', shortName: '午阳', duration: 18, minTime: 10, koiQuota: 2, pickAfter: true, spawnRate: 2.85, cap: 54, fatChance: 0, pufferChance: 0, fakeChance: 0.08 },
+    { wave: 3, name: '荷风细雨', shortName: '细雨', duration: 20, minTime: 11, koiQuota: 2, pickAfter: false, spawnRate: 2.95, cap: 58, fatChance: 0.12, pufferChance: 0.14, fakeChance: 0.10 },
     { wave: 4, name: '暮霞流金', shortName: '暮霞', duration: 22, minTime: 12, koiQuota: 2, pickAfter: true, spawnRate: 3.15, cap: 60, fatChance: 0.12, pufferChance: 0.13, fakeChance: 0.13 },
     { wave: 5, name: '夜市暖灯', shortName: '暖灯', duration: 22, minTime: 12, koiQuota: 3, pickAfter: false, spawnRate: 3.45, cap: 64, fatChance: 0.14, pufferChance: 0.15, fakeChance: 0.13 },
     { wave: 6, name: '满月塘王', shortName: '满月', duration: 26, minTime: 12, koiQuota: 1, pickAfter: false, spawnRate: 2.50, cap: 58, fatChance: 0.10, pufferChance: 0.14, fakeChance: 0.10, hasBoss: true }
@@ -150,12 +150,15 @@
     this.actionSeq = 0;
     this.activeActionId = 0;
     this.actionVortexCounts = {};
-    this.fakeToastShownW5 = false;
+    this.fakeIntroShown = false;
     this.fakeToast = {
       timer: 0,
-      maxTimer: 5.5,
+      maxTimer: 5.2,
       targetId: 0
     };
+    this.guideGraceTimer = 0;
+    this.waveGraceTimer = 0;
+    this.hoverPond = { active: false, x: POND_W * 0.5, y: POND_H * 0.5 };
     this.titleDemoTimer = 0;
     this.titleDemoCycle = 0;
     this.guide = {
@@ -313,7 +316,7 @@
     this.bannerSub = def.hasBoss
       ? (waveNum === 6 ? '涡波震碎扩音环 · 破三甲夺金龙' : ('涡波震碎扩音环 · 破瓷甲夺活人'))
       : (waveNum === 1 && this.guide && this.guide.enabled
-        ? '①点水丢米 → ②划过搅涡 → ③点或划金环活人'
+        ? '①点空水丢米 → ②直线划过爆涡 → ③点金环捞活人'
         : ('清塘目标：捞起 ' + def.koiQuota + ' 条真活人'));
     this.bannerTimer = 1.6;
 
@@ -324,13 +327,21 @@
     if (waveNum === 1) {
       var guided = this.guide && this.guide.enabled;
       for (var i = 0; i < 10; i++) {
-        var bx = guided ? randRange(132, 238) : randRange(50, POND_W - 50);
-        var by = guided ? randRange(272, 352) : randRange(86, POND_H - 80);
+        var bx = guided ? randRange(150, 268) : randRange(54, POND_W - 54);
+        var by = guided ? randRange(282, 362) : randRange(108, POND_H - 86);
         this.spawnEntity('blue', bx, by);
       }
-      this.spawnEntity('koi', 76, 132);
+      this.spawnEntity('koi', 88, 158);
       this.waveKoiSpawned = 1;
     } else {
+      // Gentle wave transition breather: ease carried-over water & pause rise briefly
+      this.flood = Math.max(0, this.flood - 14);
+      this.waveGraceTimer = 1.8;
+      for (var pi = 0; pi < this.entities.length; pi++) {
+        if (this.entities[pi].alive && this.entities[pi].type === 'puffer' && this.entities[pi].armTimer > 0) {
+          this.entities[pi].armTimer = 0;
+        }
+      }
       var burst = def.hasBoss ? 6 : 5;
       for (var b = 0; b < burst; b++) {
         this._spawnEdgeBot(def);
@@ -593,14 +604,14 @@
 
     this.entities.push(e);
 
-    // One-time W5 Fake Koi (纸夹伪人) onboarding toast on first W5 spawn
-    if (type === 'fake' && this.mode === 'playing' && this.wave === 5 && !this.fakeToastShownW5) {
-      this.fakeToastShownW5 = true;
-      this.fakeToast.timer = 5.5;
-      this.fakeToast.maxTimer = 5.5;
+    // One-time Wave 2+ Fake Koi (纸夹伪人) intro banner on very first impostor spawn in the run
+    if (type === 'fake' && this.mode === 'playing' && !this.fakeIntroShown) {
+      this.fakeIntroShown = true;
+      this.fakeToast.timer = 5.2;
+      this.fakeToast.maxTimer = 5.2;
       this.fakeToast.targetId = e.id;
       if (this.guide) {
-        this.guide.fakeHintTimer = Math.max(this.guide.fakeHintTimer, 5.5);
+        this.guide.fakeHintTimer = Math.max(this.guide.fakeHintTimer, 5.2);
       }
     }
     return e;
@@ -636,16 +647,19 @@
   };
 
   CyberPondSim.prototype._spawnKoiQuietCorner = function (isDragon) {
-    var bestX = 72;
-    var bestY = 128;
+    var bestX = 88;
+    var bestY = 158;
     var bestScore = -1;
+    // Strictly clear of top HUD, wave banner (y<=78), intro banner (y<=124), bottom seals & all 4 lotus pad centers!
     var spots = [
-      { x: 64, y: 126 },
-      { x: POND_W - 64, y: 126 },
-      { x: 64, y: POND_H - 74 },
-      { x: POND_W - 64, y: POND_H - 74 },
-      { x: POND_W * 0.5, y: 128 },
-      { x: POND_W * 0.5, y: POND_H - 86 }
+      { x: 88, y: 158 },
+      { x: POND_W - 88, y: 158 },
+      { x: 88, y: POND_H - 106 },
+      { x: POND_W - 88, y: POND_H - 106 },
+      { x: POND_W * 0.5, y: 164 },
+      { x: POND_W * 0.5, y: POND_H - 112 },
+      { x: 92, y: POND_H * 0.52 },
+      { x: POND_W - 92, y: POND_H * 0.52 }
     ];
     for (var i = 0; i < spots.length; i++) {
       var minD2 = 1e9;
@@ -991,24 +1005,87 @@
     return best;
   };
 
+  CyberPondSim.prototype._isTutorialWaterFrozen = function () {
+    return this.mode === 'playing' && this.wave === 1 && !!(this.guide && this.guide.enabled);
+  };
+
   CyberPondSim.prototype._checkGuideComplete = function () {
     if (this.guide && this.guide.enabled && this.guide.baited && this.guide.vortexed && this.guide.rescued) {
       this.guide.enabled = false;
       this.tutorialDone = true;
+      this.guideGraceTimer = 2.5;
       this.emit('guideComplete', {});
     }
   };
 
-  CyberPondSim.prototype._findSoloKoiNear = function (x, y) {
-    var best = null;
-    var bestD2 = 1e9;
+  CyberPondSim.prototype._koiDistSq = function (koi, x, y) {
+    var d2 = distSq(x, y, koi.x, koi.y);
+    if (koi.spine && koi.spine.length >= 3) {
+      var midD2 = distSq(x, y, koi.spine[2].x, koi.spine[2].y);
+      if (midD2 < d2) d2 = midD2;
+    }
+    return d2;
+  };
+
+  // Strict Koi magnet (~1.5x hitbox) + near-miss safe-splash zone so taps near a moving Koi NEVER toss rice bait!
+  CyberPondSim.prototype._findKoiTapTarget = function (x, y) {
+    var bestMagnet = null;
+    var bestMagnetD2 = 1e9;
+    var bestGuard = null;
+    var bestGuardD2 = 1e9;
+    var fairyNet = this.hasResonance('R_S1_S6');
+
     for (var i = 0; i < this.entities.length; i++) {
       var e = this.entities[i];
       if (!e.alive || e.type !== 'koi' || e.diveTimer > 0) continue;
-      if (!(e.cleanSolo || e.shieldTimer > 0)) continue;
-      var pad = e.isDragonKoi ? 44 : 38;
+      var magnetR = (e.isDragonKoi || fairyNet) ? 66 : 56;
+      var guardR = e.isDragonKoi ? 96 : 86;
+      var d2 = this._koiDistSq(e, x, y);
+      if (d2 <= magnetR * magnetR && d2 < bestMagnetD2) {
+        bestMagnetD2 = d2;
+        bestMagnet = e;
+      } else if (d2 <= guardR * guardR && d2 < bestGuardD2) {
+        bestGuardD2 = d2;
+        bestGuard = e;
+      }
+    }
+
+    if (bestMagnet) return { koi: bestMagnet, hit: 'magnet', d2: bestMagnetD2 };
+    if (bestGuard) return { koi: bestGuard, hit: 'nearMiss', d2: bestGuardD2 };
+    return null;
+  };
+
+  CyberPondSim.prototype._findDenseBotSwarm = function (x, y, radius, minCount) {
+    var r2 = radius * radius;
+    var cnt = 0;
+    var sx = 0;
+    var sy = 0;
+    for (var i = 0; i < this.entities.length; i++) {
+      var e = this.entities[i];
+      if (!e.alive || e.swallowBy) continue;
+      if (e.type === 'blue' || e.type === 'fat' || (e.type === 'fake' && e.fakeState === 'unmasked')) {
+        if (distSq(x, y, e.x, e.y) <= r2) {
+          cnt++;
+          sx += e.x;
+          sy += e.y;
+        }
+      }
+    }
+    if (cnt >= minCount) {
+      return { count: cnt, cx: sx / cnt, cy: sy / cnt };
+    }
+    return null;
+  };
+
+  CyberPondSim.prototype._findPufferNear = function (x, y, radius) {
+    var r2 = radius * radius;
+    var best = null;
+    var bestD2 = r2;
+    for (var i = 0; i < this.entities.length; i++) {
+      var e = this.entities[i];
+      if (!e.alive || e.type !== 'puffer' || e.pinballTimer > 0) continue;
       var d2 = distSq(x, y, e.x, e.y);
-      if (d2 <= pad * pad && d2 < bestD2) {
+      if (d2 <= bestD2) {
         bestD2 = d2;
         best = e;
       }
@@ -1016,19 +1093,47 @@
     return best;
   };
 
+  CyberPondSim.prototype.classifyTapPreview = function (rawX, rawY) {
+    var koiHit = this._findKoiTapTarget(rawX, rawY);
+    if (koiHit && koiHit.hit === 'magnet') {
+      return (koiHit.koi.cleanSolo || koiHit.koi.shieldTimer > 0) ? 'koi' : 'koi-crowded';
+    }
+    if (this._findBoilingBaitNear(rawX, rawY, 56)) return 'vortex';
+    if (koiHit && koiHit.hit === 'nearMiss') return 'koi-guard';
+    if (this._findPufferNear(rawX, rawY, 28)) return 'puffer';
+    if (!(this.guide && this.guide.enabled && !this.guide.baited) && this._findDenseBotSwarm(rawX, rawY, 46, 5)) {
+      return 'vortex';
+    }
+    return 'water';
+  };
+
   CyberPondSim.prototype._executeTapAt = function (rawX, rawY) {
     var x = clamp(rawX, BAIT_MARGIN, POND_W - BAIT_MARGIN);
     var y = clamp(rawY, BAIT_MARGIN, POND_H - BAIT_MARGIN);
 
-    // Priority 0: Direct tap on an isolated Real Koi => scoop it cleanly (never dump rice onto it!)
-    var soloKoi = this._findSoloKoiNear(rawX, rawY);
-    if (soloKoi) {
-      this._rescueKoi(soloKoi);
+    // Priority 1: Real Koi (generous ~1.5x magnet hitbox) — ALWAYS beats bait & bots!
+    var koiHit = this._findKoiTapTarget(rawX, rawY);
+    if (koiHit && koiHit.hit === 'magnet') {
+      var targetKoi = koiHit.koi;
+      if (targetKoi.cleanSolo || targetKoi.shieldTimer > 0) {
+        if (koiHit.d2 > 14 * 14) {
+          this.spawnRipple(clamp(rawX, 16, POND_W - 16), clamp(rawY, 16, POND_H - 16), 34, 'rgba(255, 218, 92, 0.78)', 2.0);
+        }
+        this._rescueKoi(targetKoi);
+        return;
+      }
+      // Crowded Koi in ANY wave: warn harmlessly, NEVER dump rice onto it!
+      this.spawnFloatingText(targetKoi.x, targetKoi.y - 22, '蓝鱼太挤！点远处空水丢米引开', '#ff8e52', 0.96);
+      this.spawnRipple(targetKoi.x, targetKoi.y, 36, 'rgba(255, 130, 72, 0.75)', 1.9);
       return;
     }
 
-    // Priority 1: Tap on boiling bait => directly detonate vortex (never waste 2nd scoop!)
-    var boiling = this._findBoilingBaitNear(rawX, rawY, 50);
+    // Priority 2a: Tap on boiling / swarmed bait => directly detonate vortex (never waste 2nd scoop!)
+    var boiling = this._findBoilingBaitNear(rawX, rawY, 56);
+    if (!boiling) {
+      var gathered = this._findAnyBaitNear(rawX, rawY, 50);
+      if (gathered && gathered.orbitCount >= 4) boiling = gathered;
+    }
     if (boiling) {
       this._detonateBait(boiling, 1, 0, -1, false, {
         fromPlayer: true,
@@ -1038,24 +1143,56 @@
       return;
     }
 
-    // Gentle onboarding guard: if tapping directly on a crowded Real Koi, remind player to lure blue fish away first
-    if (this.guide && this.guide.enabled && !this.guide.rescued) {
-      for (var k = 0; k < this.entities.length; k++) {
-        var ck = this.entities[k];
-        if (ck.alive && ck.type === 'koi' && ck.diveTimer <= 0 && !ck.cleanSolo && ck.shieldTimer <= 0) {
-          if (distSq(rawX, rawY, ck.x, ck.y) <= 26 * 26) {
-            this.spawnFloatingText(ck.x, ck.y - 20, '蓝鱼太挤！点远处丢米引开', '#ff8e52', 0.98);
-            this.spawnRipple(ck.x, ck.y, 34, 'rgba(255, 130, 72, 0.7)', 1.8);
-            return;
-          }
+    // Priority 1b (Near-miss Koi safety zone): harmless water ripple splash — ZERO rice wasted, ZERO bots pulled!
+    if (koiHit && koiHit.hit === 'nearMiss') {
+      var sx = clamp(rawX, 18, POND_W - 18);
+      var sy = clamp(rawY, 18, POND_H - 18);
+      this.spawnRipple(sx, sy, 32, 'rgba(210, 248, 255, 0.78)', 2.0);
+      for (var sp = 0; sp < 5; sp++) {
+        var sa = (sp / 5) * Math.PI * 2 + Math.random() * 0.4;
+        this.spawnParticle(sx, sy, Math.cos(sa) * randRange(24, 52), Math.sin(sa) * randRange(24, 52), 2.1, '#e6ffff', 0.28, 'dot');
+      }
+      this.spawnFloatingText(sx, sy - 14, '抄偏了 · 未耗米', '#d8f8ff', 0.86);
+      return;
+    }
+
+    // Priority 2b: Tap directly on a Puffer => flick it into pinball instead of feeding it bait!
+    var puffer = this._findPufferNear(rawX, rawY, 28);
+    if (puffer) {
+      var awayX = puffer.x - POND_W * 0.5;
+      var awayY = puffer.y - POND_H * 0.5;
+      if (Math.hypot(awayX, awayY) < 8) { awayX = 1; awayY = -0.4; }
+      this._launchPufferPinball(puffer, awayX, awayY, this.hasSlip('S4'), {
+        fromPlayer: true,
+        fromAutoResidual: false,
+        actionId: this.activeActionId
+      });
+      return;
+    }
+
+    // Priority 2c: Tap directly on a dense bot swarm (>=5 bots clustered) => pop vortex directly (after Step 1 bait)
+    if (!(this.guide && this.guide.enabled && !this.guide.baited)) {
+      var swarm = this._findDenseBotSwarm(rawX, rawY, 46, 5);
+      if (swarm) {
+        this._spawnVortex(swarm.cx, swarm.cy, 80, 1, 0, -1, 0, this.feverTimer > 0, {
+          fromPlayer: true,
+          dominoDepth: 0,
+          isAutoResidual: false,
+          actionId: this.activeActionId
+        });
+        if (this.guide && this.guide.enabled) {
+          this.guide.baited = true;
+          this.guide.vortexed = true;
+          this._checkGuideComplete();
         }
+        return;
       }
     }
 
-    // Priority 2: Tap on existing unboiled Lv.1 bait => upgrade to Lv.2 满汉大窝
+    // Priority 3a: Tap on existing un-swarmed Lv.1 bait => upgrade to Lv.2 满汉大窝
     for (var i = 0; i < this.baits.length; i++) {
       var b = this.baits[i];
-      if (b.alive && b.level === 1 && !b.boiling && distSq(rawX, rawY, b.x, b.y) <= 44 * 44) {
+      if (b.alive && b.level === 1 && !b.boiling && b.orbitCount < 4 && distSq(rawX, rawY, b.x, b.y) <= 42 * 42) {
         if (this.scoops < 1) {
           this.ladleShake = 0.32;
           this.emit('ladleEmpty', {});
@@ -1074,7 +1211,7 @@
       }
     }
 
-    // Priority 3: Drop fresh bait in open water
+    // Priority 3b: Drop fresh bait intentionally in open distant water (far from Real Koi!)
     if (this.scoops < 1) {
       this.ladleShake = 0.32;
       this.emit('ladleEmpty', {});
@@ -1151,8 +1288,8 @@
       }
     }
 
-    // 2. Check entities hit by swipe
-    var koiPickupPad = this.hasResonance('R_S1_S6') ? 36 : 25;
+    // 2. Check entities hit by swipe (generous magnet hitbox for Koi head & body)
+    var koiPickupPad = this.hasResonance('R_S1_S6') ? 44 : 34;
     for (var j = 0; j < this.entities.length; j++) {
       var e = this.entities[j];
       if (!e.alive || e.swallowBy) continue;
@@ -1160,7 +1297,12 @@
 
       if (e.type === 'koi') {
         if (e.diveTimer > 0) continue;
-        if (segPointDistSq(ax, ay, bx, by, e.x, e.y) <= koiPickupPad * koiPickupPad) {
+        var koiSegD2 = segPointDistSq(ax, ay, bx, by, e.x, e.y);
+        if (e.spine && e.spine.length >= 3) {
+          var midSegD2 = segPointDistSq(ax, ay, bx, by, e.spine[2].x, e.spine[2].y);
+          if (midSegD2 < koiSegD2) koiSegD2 = midSegD2;
+        }
+        if (koiSegD2 <= koiPickupPad * koiPickupPad) {
           st.strokeHitIds[e.id] = true;
           if (e.cleanSolo || e.shieldTimer > 0) {
             this._rescueKoi(e);
@@ -1352,6 +1494,7 @@
       refundedScoop: false,
       echoSpawned: false,
       midBladesSpawned: false,
+      snappedHighlight: false,
       hasTsunami: this.hasResonance('R_S2_S3'),
       hasCyclone: this.hasResonance('R_S3_S6'),
       alive: true
@@ -1759,7 +1902,7 @@
     var items = [
       { id: 'crown', label: '封王·破W6', title: '破塘王通关', earned: win },
       { id: 'whale', label: '鲸吞·连20', title: '单涡连吞≥20', earned: this.stats.maxSwallow >= 20 },
-      { id: 'sight', label: '慧眼·识伪', title: '识伪人或零惊逃', earned: this.stats.fakesExposed >= 1 || (this.stats.koiRescued >= 4 && this.stats.koiStartles === 0) }
+      { id: 'sight', label: '慧眼·识伪', title: '识破至少1条伪人鱼', earned: this.stats.fakesExposed >= 1 }
     ];
     var stars = 0;
     for (var i = 0; i < items.length; i++) {
@@ -1853,6 +1996,8 @@
     if (this.basketSplashTimer > 0) this.basketSplashTimer = Math.max(0, this.basketSplashTimer - dt);
     if (this.ladleShake > 0) this.ladleShake = Math.max(0, this.ladleShake - dt);
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+    if (this.guideGraceTimer > 0) this.guideGraceTimer = Math.max(0, this.guideGraceTimer - dt);
+    if (this.waveGraceTimer > 0) this.waveGraceTimer = Math.max(0, this.waveGraceTimer - dt);
     if (this.fakeToast && this.fakeToast.timer > 0) this.fakeToast.timer = Math.max(0, this.fakeToast.timer - dt);
     if (this.guide && this.guide.fakeHintTimer > 0) this.guide.fakeHintTimer = Math.max(0, this.guide.fakeHintTimer - dt);
     if (this.swipeCooldown > 0) this.swipeCooldown = Math.max(0, this.swipeCooldown - dt);
@@ -1906,7 +2051,7 @@
     this._stepEntities(dt);
     this._stepFx(dt);
 
-    // Deterministic Flood Load Formula
+    // Deterministic Flood Load Formula (strictly frozen during Wave 1 3-step tutorial & brief graces!)
     var load = 0;
     for (var i = 0; i < this.entities.length; i++) {
       var e = this.entities[i];
@@ -1914,8 +2059,17 @@
     }
     this.totalLoad = load;
     this.safeLoad = this.wave <= 6 ? (12 + this.wave * 1.5) : Math.min(39, 21 + (this.wave - 6) * 0.75);
-    if (load > this.safeLoad) {
+    if (this._isTutorialWaterFrozen()) {
+      this.flood = 0;
+    } else if (this.guideGraceTimer > 0 || this.waveGraceTimer > 0) {
+      if (load <= this.safeLoad && !this._isPlayerIdle()) {
+        this.flood = Math.max(0, this.flood - 1.2 * dt);
+      }
+    } else if (load > this.safeLoad) {
       this.flood += (load - this.safeLoad) * 0.34 * dt;
+      if (this.wave === 1 && this.waveTime < 12) {
+        this.flood = Math.min(this.flood, 55);
+      }
     } else if (!this._isPlayerIdle()) {
       this.flood = Math.max(0, this.flood - 1.2 * dt);
     }
@@ -2086,27 +2240,27 @@
     this.waveTime += dt;
     var def = this.getWaveDef(this.wave);
 
-    if (this.wave === 4 && !this.waveFakeGuaranteedDone && this.waveTime >= 2.2) {
+    // Guarantee a readable Wave 2+ Fake Koi spawn in a clear safe zone (never under HUD/banner/lotus!)
+    if ((this.wave === 2 || this.wave === 4 || this.wave === 5) && !this.waveFakeGuaranteedDone && this.waveTime >= 2.2) {
       this.waveFakeGuaranteedDone = true;
-      this.spawnEntity('fake', POND_W - 62, 128);
-      if (this.guide) this.guide.fakeHintTimer = 4.2;
-      this.spawnFloatingText(POND_W - 88, 108, '有假锦鲤混入！丢米验真', '#ffd147', 0.95);
-    } else if (this.wave === 5 && !this.waveFakeGuaranteedDone && this.waveTime >= 2.2) {
-      this.waveFakeGuaranteedDone = true;
-      if (!this.fakeToastShownW5 && this._countType('fake') === 0) {
-        this.spawnEntity('fake', POND_W - 62, 128);
+      if (this._countType('fake') === 0) {
+        this.spawnEntity('fake', POND_W - 88, 162);
       }
     }
 
+    var tutFrozen = this._isTutorialWaterFrozen();
+    var effectiveRate = tutFrozen ? 0.9 : def.spawnRate;
+    var effectiveCap = tutFrozen ? 16 : def.cap;
+
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = 1 / def.spawnRate;
+      this.spawnTimer = 1 / effectiveRate;
       var currentBots = 0;
       for (var i = 0; i < this.entities.length; i++) {
         var e = this.entities[i];
         if (e.alive && e.type !== 'koi' && e.type !== 'boss') currentBots++;
       }
-      if (currentBots < def.cap) {
+      if (currentBots < effectiveCap) {
         this._spawnEdgeBot(def);
       }
     }
@@ -2309,6 +2463,15 @@
     for (var p = 0; p < 3; p++) {
       var a = Math.random() * Math.PI * 2;
       this.spawnParticle(v.x, v.y, Math.cos(a) * randRange(40, 105), Math.sin(a) * randRange(40, 105), randRange(2, 3.8), col, 0.35, 'dot');
+    }
+
+    if (v.swallowCount >= 12 && !v.snappedHighlight) {
+      v.snappedHighlight = true;
+      var livePrio = v.swallowCount * 3 + v.chainTier * 14;
+      this.requestSnapshot(livePrio, v.x, v.y, v.swallowCount + '连吞 · 赛博沸塘大涡！', 'vortex');
+      if (this.pendingSnapshot && this.pendingSnapshot.kind === 'vortex') {
+        this.pendingSnapshot.delay = 0;
+      }
     }
 
     if (v.swallowCount >= 20 && !v.refundedScoop && !passiveIdle) {
@@ -2768,8 +2931,25 @@
     }
 
     var nearLotus = LOTUS_CORNERS[e.id % LOTUS_CORNERS.length];
-    var lx = nearLotus.x + (nearLotus.x < POND_W * 0.5 ? 36 : -36) - e.x;
-    var ly = nearLotus.y + (nearLotus.y < POND_H * 0.5 ? 36 : -36) - e.y;
+    var anchorX = nearLotus.x < POND_W * 0.5 ? 88 : (POND_W - 88);
+    var anchorY = nearLotus.y < POND_H * 0.5 ? 156 : (POND_H - 104);
+    var lx = anchorX - e.x;
+    var ly = anchorY - e.y;
+
+    // Soft-repel Koi away from all 4 corner lily pad centers so it NEVER hides under leaves!
+    for (var lc = 0; lc < LOTUS_CORNERS.length; lc++) {
+      var pad = LOTUS_CORNERS[lc];
+      var pdx = e.x - pad.x;
+      var pdy = e.y - pad.y;
+      var minClear = pad.r + 34;
+      var pd2 = pdx * pdx + pdy * pdy;
+      if (pd2 > 0.5 && pd2 < minClear * minClear) {
+        var pd = Math.sqrt(pd2);
+        var pw = (minClear - pd) / minClear;
+        repX += (pdx / pd) * pw * 185;
+        repY += (pdy / pd) * pw * 185;
+      }
+    }
 
     var desiredVx = repX + lx * 0.32 + Math.cos(e.phase * 0.4) * 26;
     var desiredVy = repY + ly * 0.32 + Math.sin(e.phase * 0.4) * 26;
@@ -2784,7 +2964,11 @@
     e.vy += (desiredVy - e.vy) * Math.min(1, dt * 4.2);
     e.x += e.vx * dt;
     e.y += e.vy * dt;
-    this._bounceBounds(e, 22);
+    // Keep Real Koi strictly clear of top wave banner (y<94) and bottom lotus pads / seals (y>POND_H-52)
+    if (e.x < 36) { e.x = 36; e.vx = Math.abs(e.vx); }
+    else if (e.x > POND_W - 36) { e.x = POND_W - 36; e.vx = -Math.abs(e.vx); }
+    if (e.y < 94) { e.y = 94; e.vy = Math.abs(e.vy); }
+    else if (e.y > POND_H - 52) { e.y = POND_H - 52; e.vy = -Math.abs(e.vy); }
     e.angle = Math.atan2(e.vy, e.vx);
 
     if (e.spine.length > 0) {
@@ -3039,7 +3223,10 @@
       e.vy += (Math.sin(wa) * 52 + repY - e.vy) * dt * 3;
       e.x += e.vx * dt;
       e.y += e.vy * dt;
-      this._bounceBounds(e, 20);
+      if (e.x < 30) { e.x = 30; e.vx = Math.abs(e.vx); }
+      else if (e.x > POND_W - 30) { e.x = POND_W - 30; e.vx = -Math.abs(e.vx); }
+      if (e.y < 92) { e.y = 92; e.vy = Math.abs(e.vy); }
+      else if (e.y > POND_H - 46) { e.y = POND_H - 46; e.vy = -Math.abs(e.vy); }
       e.angle = Math.atan2(e.vy, e.vx);
       return;
     }
