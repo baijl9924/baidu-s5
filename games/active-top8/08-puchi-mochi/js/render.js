@@ -106,6 +106,15 @@
     }
   };
 
+  MochiRenderer.prototype.spawnHeartBurst = function (x, y, count) {
+    var n = count || 3;
+    for (var i = 0; i < n; i++) {
+      var vx = (Math.random() - 0.5) * 34;
+      var vy = -38 - Math.random() * 28;
+      this.spawnParticle('heart', x + (Math.random() - 0.5) * 18, y + (Math.random() - 0.5) * 10, vx, vy, 8 + Math.random() * 3.5, 0.8 + Math.random() * 0.3, '#E86E7A');
+    }
+  };
+
   // 垂直防撞槽飘字队列：自动锚定至炭炉上方清晰气泡区，绝不叠在双耳上或同坐标重影
   MochiRenderer.prototype.spawnFloater = function (text, x, y, color, keepLocalY) {
     var lay = this.lastLayout;
@@ -200,6 +209,9 @@
       } else if (p.kind === 'sparkle') {
         p.vx *= 0.94;
         p.vy *= 0.94;
+      } else if (p.kind === 'heart') {
+        p.vx *= 0.95;
+        p.vy *= 0.97;
       }
     }
 
@@ -403,12 +415,44 @@
 
       var tagW = Math.min(138, (w - 36) * 0.47);
       var tagH = 30;
-      var tagY = Math.min(bottomRowY - bottomTrayR - tagH - 10, layout.grillY + layout.grillR * 1.16 + 10);
+      var tagY = Math.min(bottomRowY - bottomTrayR - tagH - 8, layout.grillY + layout.grillR * 1.15 + 42);
       layout.finisherNori = { x: w * 0.5 - tagW - 6, y: tagY, w: tagW, h: tagH };
       layout.finisherKinako = { x: w * 0.5 + 6, y: tagY, w: tagW, h: tagH };
     }
 
     layout.grillOuterTop = layout.grillY - layout.grillR * 1.14;
+    if (isMobileLandscape) {
+      var mgW = 144;
+      var mgH = 34;
+      layout.gaugeRect = {
+        x: Math.max(10, Math.min(layout.grillX - layout.grillR * 1.18 - mgW - 14, layout.fan.x - mgW * 0.5)),
+        y: safeTop + 10,
+        w: mgW,
+        h: mgH,
+        compact: true
+      };
+    } else if (isDesktopWide) {
+      var dgW = 252;
+      var dgH = 32;
+      var dgMaxY = (layout.dishes[0] ? (layout.dishes[0].y - layout.dishes[0].r - 48) : (h - safeBottom - 60));
+      layout.gaugeRect = {
+        x: layout.grillX - dgW * 0.5,
+        y: Math.min(dgMaxY, layout.grillY + layout.grillR * 1.15 + 6),
+        w: dgW,
+        h: dgH,
+        compact: false
+      };
+    } else {
+      var pgW = Math.min(w - 24, 236);
+      var pgH = 32;
+      layout.gaugeRect = {
+        x: Math.max(12, Math.min(w - pgW - 12, layout.grillX - pgW * 0.5)),
+        y: layout.grillY + layout.grillR * 1.15 + 5,
+        w: pgW,
+        h: pgH,
+        compact: false
+      };
+    }
     this.lastLayout = layout;
     return layout;
   };
@@ -463,9 +507,9 @@
       this._renderGoldFlameCheer(ctx, layout, baker, state.goldFlameTimer, t);
     }
 
-    // 9. 鼓泡 + 2.8s 锁泡暖金倒计时环与上拉提示
+    // 9. 鼓泡 + 锁泡暖金倒计时环与磁吸靶环
     if (state.mode !== 'title') {
-      this._renderBubbles(ctx, phys, layout, t);
+      this._renderBubbles(ctx, phys, layout, t, state);
     }
 
     // 10. 炭炉边沿「金丝连翻 Combo」深琥珀铜印星标徽记
@@ -475,7 +519,10 @@
 
     // 11. 桌面工具层（首屏隐藏底排工具，完整突出「炭炉 + 打盹糯叽」绘本封面）
     if (state.mode !== 'title') {
-      this._renderFan(ctx, layout, baker, phys);
+      if (state.mode === 'playing') {
+        this._renderDonenessGauges(ctx, layout, state, t);
+      }
+      this._renderFan(ctx, layout, baker, phys, t);
       this._renderDishes(ctx, layout, baker, state, t);
       this._renderBell(ctx, layout, baker, state, t);
       if (state.mode === 'playing' && state.elapsedSec >= global.MochiData.ACT3_START) {
@@ -483,9 +530,9 @@
       }
     }
 
-    // 12. 情境化 3 秒封馅引导（首泡出现触发「拖料入泡 -> 上拉翻面封馅」两步直觉弧线）与首局开场轻提示
+    // 12. 情境化封馅引导（首泡出现触发「拖/点馅料入泡 -> 上拉翻面/点锁泡封馅」两步直觉弧线）与首局开场轻提示
     var showSealGuide = state.mode === 'playing' && state.sealGuideTimer > 0 && phys.sealed.length === 0 && !phys.flipActive;
-    this._introHintVisible = state.mode === 'playing' && !showSealGuide && state.elapsedSec < 3.4 && phys.totalFlips === 0 && !phys.stretchActive && phys.coldResistTimer <= 0;
+    this._introHintVisible = state.mode === 'playing' && !showSealGuide && state.elapsedSec < 3.6 && phys.totalFlips === 0 && !phys.stretchActive && phys.coldResistTimer <= 0;
     if (showSealGuide) {
       this._renderSealGuide(ctx, layout, state, t);
     } else if (this._introHintVisible) {
@@ -501,9 +548,9 @@
     this._renderParticles(ctx, baker);
     this._renderFloaters(ctx);
 
-    // 14. 拖拽中的配料（带防手指遮挡向上偏移）
+    // 14. 拖拽中的配料（带防手指遮挡向上偏移与磁吸牵引）
     if (state.dragIngredient) {
-      this._renderDraggedIngredient(ctx, state.dragIngredient, t);
+      this._renderDraggedIngredient(ctx, state.dragIngredient, t, layout, phys);
     }
   };
 
@@ -1237,43 +1284,74 @@
     ctx.restore();
   };
 
-  // 鼓泡与 2.8s 锁泡暖金倒计时环（读取预同步 bub.wx/wy，零临时对象分配）
-  MochiRenderer.prototype._renderBubbles = function (ctx, phys, layout, t) {
+  // 鼓泡与锁泡暖金倒计时环 + 宽容磁吸锁定靶环（读取预同步 bub.wx/wy，零临时对象分配）
+  MochiRenderer.prototype._renderBubbles = function (ctx, phys, layout, t, state) {
     if (phys.flipActive) return;
     var gx = layout.grillX;
     var gy = layout.grillY;
     var sc = layout.scale;
     var liftY = -phys.stretchLift * sc;
+    var drag = state && state.dragIngredient;
+    var armedIngId = state && state.selectedIngredient;
 
     for (var i = 0; i < phys.bubbles.length; i++) {
       var b = phys.bubbles[i];
       if (!b.active) continue;
       var bx = gx + b.wx * sc;
       var by = gy + b.wy * sc + liftY;
-      var r = b.radius * sc * (1 + Math.sin(t * 9 + i) * 0.05);
+      var isSnapped = !!(drag && drag.snapBubble === b && !b.locked && !b.lockedOnce);
+      var isArmedTarget = !!(armedIngId && !b.locked && !b.lockedOnce);
+      var baseScale = isSnapped ? 1.18 : 1.0;
+      var r = b.radius * sc * baseScale * (1 + Math.sin(t * 9 + i) * 0.05);
 
       ctx.save();
+      // 磁吸靠近或点选待投时：绘制醒目暖金呼吸靶环
+      if (isSnapped || isArmedTarget) {
+        var haloR = r + (isSnapped ? 9 : 6) * sc + Math.sin(t * 12) * 2.2 * sc;
+        ctx.fillStyle = isSnapped ? 'rgba(255, 224, 118, 0.34)' : 'rgba(255, 232, 146, 0.22)';
+        ctx.beginPath();
+        ctx.arc(bx, by, haloR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = isSnapped ? '#D97212' : '#E09A24';
+        ctx.lineWidth = (isSnapped ? 2.8 : 2.0) * sc;
+        ctx.beginPath();
+        ctx.arc(bx, by, haloR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
-      ctx.fillStyle = b.locked ? 'rgba(255, 236, 172, 0.92)' : 'rgba(254, 246, 224, 0.88)';
+      ctx.fillStyle = b.locked ? 'rgba(255, 236, 172, 0.94)' : (isSnapped ? 'rgba(255, 244, 198, 0.95)' : 'rgba(254, 246, 224, 0.90)');
       ctx.fill();
       ctx.lineWidth = 2 * sc;
-      ctx.strokeStyle = b.locked ? '#C8841E' : '#9B6B42';
+      ctx.strokeStyle = (b.locked || isSnapped) ? '#C8841E' : '#9B6B42';
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
       ctx.beginPath();
       ctx.ellipse(bx - r * 0.32, by - r * 0.32, r * 0.28, r * 0.16, -0.5, 0, Math.PI * 2);
       ctx.fill();
+
+      if (isSnapped) {
+        ctx.fillStyle = '#B83B2A';
+        ctx.font = '800 ' + Math.max(10, Math.round(11 * sc)) + 'px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('松手锁泡!', bx, by - r - 11 * sc);
+      } else if (isArmedTarget) {
+        ctx.fillStyle = '#8F4D0B';
+        ctx.font = '800 ' + Math.max(9.5, Math.round(10.5 * sc)) + 'px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('点此锁泡', bx, by - r - 9 * sc);
+      }
 
       if (b.locked && b.pendingIngredient) {
         var ing = global.MochiData.getIngredientById(b.pendingIngredient);
         ctx.fillStyle = ing.color;
         ctx.beginPath();
-        ctx.arc(bx, by, r * 0.45, 0, Math.PI * 2);
+        ctx.arc(bx, by, r * 0.48, 0, Math.PI * 2);
         ctx.fill();
 
-        var lockMax = b.lockMax || 3.2;
+        var lockMax = b.lockMax || 4.2;
         var frac = Math.max(0, Math.min(1, b.lockTimer / lockMax));
         ctx.strokeStyle = '#E5A224';
         ctx.lineWidth = 3.2 * sc;
@@ -1283,12 +1361,123 @@
 
         var arrowY = by - r - 12 * sc - Math.sin(t * 10) * 3 * sc;
         ctx.fillStyle = '#B83B2A';
-        ctx.font = 'bold ' + Math.round(11 * sc) + 'px "PingFang SC", sans-serif';
+        ctx.font = '800 ' + Math.max(10, Math.round(11 * sc)) + 'px "PingFang SC", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('上拉甩翻封馅!', bx, arrowY);
+        ctx.fillText(layout.showKeyHints ? '点泡 / 上拉 / F 封馅!' : '点泡或上拉翻面封馅!', bx, arrowY);
       }
       ctx.restore();
     }
+  };
+
+  // 双面 72-78% 琥珀金带火候双表（清楚展示正反两面当前熟度、72-78% 黄金区与焦糊预警区）
+  MochiRenderer.prototype._renderDonenessGauges = function (ctx, layout, state, t) {
+    var rect = layout.gaugeRect;
+    if (!rect) return;
+    var phys = state.physics;
+    var topV = Math.max(0, Math.min(1, phys.avgBakeTop));
+    var botV = Math.max(0, Math.min(1, phys.avgBakeBot));
+    var topPct = Math.round(topV * 100);
+    var botPct = Math.round(botV * 100);
+    var topGold = topV >= 0.72 && topV <= 0.78;
+    var botGold = botV >= 0.72 && botV <= 0.78;
+    var bothGold = topGold && botGold;
+    var isCharred = ((topV + botV) * 0.5) >= 0.84 || phys.maxBake >= 0.93;
+    var botHotWarn = !isCharred && botV >= 0.78 && topV < 0.70;
+
+    ctx.save();
+    ctx.fillStyle = bothGold ? 'rgba(255, 245, 206, 0.96)' : 'rgba(247, 240, 226, 0.93)';
+    ctx.strokeStyle = isCharred ? '#7A3022' : (bothGold ? '#C87D14' : (botHotWarn ? '#C44A24' : '#6A4C34'));
+    ctx.lineWidth = (bothGold || botHotWarn) ? 2.0 : 1.5;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 8);
+    else ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.fill();
+    ctx.stroke();
+
+    // 顶部一行迷你标题说明 72-78% 琥珀金带
+    var hdr = isCharred
+      ? '过火焦糊 · 撒豆粉可抢救'
+      : (bothGold ? '双面 72-78% 琥珀金 · 拍铃出炉!' : (botHotWarn ? '底面快过火 · 快翻面烤另一面!' : '双面火候 · 72-78% 琥珀金带'));
+    ctx.font = '800 ' + (rect.compact ? '8.5px' : '9.5px') + ' "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = isCharred ? '#7A281A' : (bothGold ? '#A8480C' : (botHotWarn ? '#B83B2A' : '#6C4B2C'));
+    ctx.fillText(hdr, rect.x + rect.w * 0.5, rect.y + 10.5);
+
+    // 左右双轨（面=朝上、底=烤面，中间留出清晰呼吸间距）
+    var midGap = rect.compact ? 8 : 12;
+    var halfW = (rect.w - 14 - midGap) * 0.5;
+    var trackY = rect.y + 18;
+    var trackH = 8;
+    var sides = [
+      { label: '面', val: topV, pct: topPct, gold: topGold, x0: rect.x + 7 },
+      { label: '底', val: botV, pct: botPct, gold: botGold, x0: rect.x + 7 + halfW + midGap }
+    ];
+
+    for (var i = 0; i < 2; i++) {
+      var s = sides[i];
+      var lblW = 14;
+      var pctW = rect.compact ? 22 : 26;
+      var trX = s.x0 + lblW;
+      var trW = Math.max(26, halfW - lblW - pctW - 2);
+
+      // 标签
+      ctx.font = '800 ' + (rect.compact ? '9.5px' : '10px') + ' "PingFang SC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = s.gold ? '#A8520A' : (i === 1 && botHotWarn ? '#B83B2A' : '#4E3724');
+      ctx.fillText(s.label, s.x0, trackY + 7.2);
+
+      // 槽底
+      ctx.fillStyle = 'rgba(89, 65, 46, 0.16)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(trX, trackY, trW, trackH, 4);
+      else ctx.rect(trX, trackY, trW, trackH);
+      ctx.fill();
+
+      // 84-100% 焦糊警戒带
+      ctx.fillStyle = 'rgba(148, 52, 34, 0.24)';
+      ctx.fillRect(trX + trW * 0.84, trackY, trW * 0.16, trackH);
+
+      // 实时进度填充
+      var fillW = Math.max(0, Math.min(trW, trW * s.val));
+      if (fillW > 0.5) {
+        ctx.fillStyle = s.val >= 0.84 ? '#5D3022' : (s.gold ? '#E8A01E' : global.MochiData.sampleBakeHex(Math.max(0.28, s.val)));
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(trX, trackY, fillW, trackH, 4);
+        else ctx.rect(trX, trackY, fillW, trackH);
+        ctx.fill();
+      }
+
+      // 72-78% 琥珀金带醒目高亮框（置顶叠加，绝不被进度条盖掉）
+      var gzX = trX + trW * 0.72;
+      var gzW = Math.max(4, trW * 0.08);
+      ctx.fillStyle = s.gold ? 'rgba(255, 232, 128, 0.72)' : 'rgba(240, 178, 38, 0.45)';
+      ctx.fillRect(gzX, trackY - 1, gzW, trackH + 2);
+      ctx.strokeStyle = s.gold ? '#B85A08' : '#C27A14';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(gzX, trackY - 1, gzW, trackH + 2);
+
+      // 当前位置指针细线
+      var ptrX = trX + fillW;
+      ctx.fillStyle = '#3B2414';
+      ctx.fillRect(ptrX - 1, trackY - 1.5, 2, trackH + 3);
+
+      // 百分比数字
+      ctx.font = '800 ' + (rect.compact ? '9.5px' : '10px') + ' "PingFang SC", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = s.val >= 0.84 ? '#8A2618' : (s.gold ? '#A84E0A' : '#3E2B1C');
+      ctx.fillText(s.pct + '%', s.x0 + halfW, trackY + 7.2);
+    }
+
+    if (bothGold) {
+      var pulseA = 0.25 + 0.25 * Math.sin(t * 9);
+      ctx.strokeStyle = 'rgba(232, 154, 24, ' + pulseA.toFixed(2) + ')';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(rect.x - 2, rect.y - 2, rect.w + 4, rect.h + 4, 10);
+      else ctx.rect(rect.x - 2, rect.y - 2, rect.w + 4, rect.h + 4);
+      ctx.stroke();
+    }
+    ctx.restore();
   };
 
   // 金丝连翻 ×5 炉缘金焰喝彩环
@@ -1354,12 +1543,22 @@
     ctx.restore();
   };
 
-  // 竹骨纸扇渲染
-  MochiRenderer.prototype._renderFan = function (ctx, layout, baker, phys) {
+  // 竹骨纸扇渲染（统一文案「拍扇降温」，火旺时微蓝清风环提示可降温护泡）
+  MochiRenderer.prototype._renderFan = function (ctx, layout, baker, phys, t) {
     if (!baker.fanSprite) return;
     var f = layout.fan;
     var swing = Math.sin(this.fanSwing * Math.PI * 2) * 0.42;
-    var isHot = phys.firePower >= 0.78 || phys.avgBakeBot >= 0.68;
+    var needCool = phys.firePower >= 0.78 || phys.avgBakeBot >= 0.66 || phys.sweatIntensity > 0.35;
+
+    if (needCool) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(54, 132, 168, ' + (0.36 + 0.28 * Math.sin((t || 0) * 6)).toFixed(2) + ')';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r + 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(f.x, f.y);
@@ -1371,26 +1570,28 @@
     ctx.save();
     ctx.font = '700 11px "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#4A3320';
-    ctx.fillText(isHot ? '拍扇降温' : '扇风旺炭', f.x, f.y + f.r + 14);
+    ctx.fillStyle = needCool ? '#225A74' : '#4A3320';
+    ctx.fillText(layout.showKeyHints ? '拍扇降温(空)' : '拍扇降温', f.x, f.y + f.r + 14);
     ctx.restore();
   };
 
-  // 5 只粗陶配料碟渲染（含单馅已封后隐藏炼金配对暖金呼吸微光提示）
+  // 5 只粗陶配料碟渲染（含点选激活环、单馅已封后隐藏炼金配对暖金呼吸微光与桌面键位角标）
   MochiRenderer.prototype._renderDishes = function (ctx, layout, baker, state, t) {
     var phys = state.physics;
     var sealed = phys.sealed;
     var hasCombo = !!phys.alchemyCombo;
+    var selectedId = state.selectedIngredient;
     var Data = global.MochiData;
 
     for (var i = 0; i < layout.dishes.length; i++) {
       var d = layout.dishes[i];
       var spr = baker.dishSprites[d.id];
       var isSealed = sealed.indexOf(d.id) !== -1;
+      var isSelected = selectedId === d.id;
       var isPartner = Data.isAlchemyPartner(d.id, sealed, hasCombo);
 
       // 隐藏炼金配对暖金呼吸微光环 + 碟顶暖金「合炼」胶囊微标
-      if (isPartner) {
+      if (isPartner && !isSelected) {
         var glowA = 0.48 + 0.36 * Math.sin(t * 4.8 + i);
         ctx.save();
         ctx.strokeStyle = 'rgba(232, 162, 34, ' + glowA.toFixed(2) + ')';
@@ -1424,7 +1625,28 @@
         var sz = d.r * 2.12;
         ctx.drawImage(spr, d.x - sz * 0.5, d.y - sz * 0.5, sz, sz);
       }
-      if (isSealed) {
+      if (isSelected) {
+        ctx.save();
+        ctx.strokeStyle = '#B83B2A';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r + 4.2 + Math.sin(t * 9) * 1.2, 0, Math.PI * 2);
+        ctx.stroke();
+        var spw = 34;
+        var sph = 15;
+        var spx = d.x - spw * 0.5;
+        var spy = d.y - d.r - sph - 3;
+        ctx.fillStyle = '#B83B2A';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(spx, spy, spw, sph, 7.5);
+        else ctx.rect(spx, spy, spw, sph);
+        ctx.fill();
+        ctx.font = '800 9.5px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FFF9EE';
+        ctx.fillText('已选', d.x, spy + 10.8);
+        ctx.restore();
+      } else if (isSealed) {
         ctx.strokeStyle = '#3C6E47';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
@@ -1432,9 +1654,28 @@
         ctx.stroke();
       }
 
+      // 桌面端显示数字键角标（触屏端按 PR #19 严格隐藏）
+      if (layout.showKeyHints) {
+        ctx.save();
+        var kx = d.x - d.r + 2;
+        var ky = d.y - d.r + 2;
+        ctx.fillStyle = 'rgba(247, 240, 226, 0.94)';
+        ctx.strokeStyle = '#6A4C34';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(kx, ky, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = '800 9px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#4A3320';
+        ctx.fillText(d.ing.key, kx, ky + 3.2);
+        ctx.restore();
+      }
+
       ctx.font = '700 11px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = isSealed ? '#2F5E39' : (isPartner ? '#A85C0C' : '#4A3320');
+      ctx.fillStyle = isSelected ? '#B83B2A' : (isSealed ? '#2F5E39' : (isPartner ? '#A85C0C' : '#4A3320'));
       ctx.fillText(isPartner ? (d.ing.shortName + '✦') : d.ing.shortName, d.x, d.y + d.r + 14);
     }
   };
@@ -1551,8 +1792,13 @@
     ctx.font = '800 11px "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = txtCol;
-    var prefix = noriLocked ? '锁 ' : (kinakoGlow ? '回金 ' : '出炉 ');
+    var prefix = noriLocked ? '锁 ' : (kinakoGlow ? '回金 ' : (inGold ? '拍铃 ' : '出炉 '));
     ctx.fillText(prefix + '×' + mult.toFixed(2), b.x, py + 15.5);
+    if (layout.showKeyHints) {
+      ctx.font = '700 9.5px "PingFang SC", sans-serif';
+      ctx.fillStyle = '#6A4C34';
+      ctx.fillText('Enter 出炉', b.x, py + pillH + 11);
+    }
     ctx.restore();
   };
 
@@ -1655,17 +1901,38 @@
     ctx.restore();
   };
 
-  MochiRenderer.prototype._renderDraggedIngredient = function (ctx, drag, t) {
+  MochiRenderer.prototype._renderDraggedIngredient = function (ctx, drag, t, layout, phys) {
     var ing = global.MochiData.getIngredientById(drag.ingId);
     var drawX = drag.x;
     var drawY = drag.y - (drag.isTouch ? 34 : 8);
+
+    // 磁吸接近鼓泡时绘制暖金牵引虚线并将馅料轻吸向泡心
+    if (drag.snapBubble && drag.snapBubble.active && layout && phys) {
+      var bx = layout.grillX + drag.snapBubble.wx * layout.scale;
+      var by = layout.grillY + drag.snapBubble.wy * layout.scale - phys.stretchLift * layout.scale;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(218, 126, 20, 0.85)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash(DASH_INTRO);
+      ctx.lineDashOffset = -t * 30;
+      ctx.beginPath();
+      ctx.moveTo(drawX, drawY);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.setLineDash(DASH_NONE);
+      ctx.restore();
+
+      drawX = drawX * 0.65 + bx * 0.35;
+      drawY = drawY * 0.65 + by * 0.35;
+    }
+
     ctx.save();
     ctx.translate(drawX, drawY);
-    var pulse = 1 + Math.sin(t * 14) * 0.08;
+    var pulse = (drag.snapBubble ? 1.14 : 1.0) + Math.sin(t * 14) * 0.08;
     ctx.scale(pulse, pulse);
-    ctx.fillStyle = 'rgba(255, 250, 236, 0.92)';
-    ctx.strokeStyle = ing.rimColor;
-    ctx.lineWidth = 2.4;
+    ctx.fillStyle = 'rgba(255, 250, 236, 0.94)';
+    ctx.strokeStyle = drag.snapBubble ? '#D47612' : ing.rimColor;
+    ctx.lineWidth = drag.snapBubble ? 3.0 : 2.4;
     ctx.beginPath();
     ctx.arc(0, 0, 17, 0, Math.PI * 2);
     ctx.fill();
@@ -1782,8 +2049,10 @@
     }
 
     var guideTxt = phase === 2
-      ? '封馅第 2 步：趁锁泡上拉糯叽翻面！'
-      : (state.dragIngredient ? '对准闪光鼓泡松手锁泡！' : '封馅第 1 步：拖底排馅料进鼓泡锁泡');
+      ? (layout.showKeyHints ? '封馅第 2 步：上拉翻面 / 点锁泡 / 按 F 封馅！' : '封馅第 2 步：点锁泡或上拉糯叽翻面封馅！')
+      : (state.dragIngredient
+        ? '对准闪光鼓泡松手锁泡！'
+        : (layout.showKeyHints ? '封馅第 1 步：拖或点馅料入泡（或按 1-5 键）' : '封馅第 1 步：拖或点底排馅料入鼓泡'));
     var bw = Math.min(layout.w - 24, estimateBadgeWidth(guideTxt) + 6);
     var px = Math.max(12, Math.min(layout.w - bw - 12, layout.grillX - bw * 0.5));
     ctx.fillStyle = 'rgba(255, 246, 214, 0.97)';
@@ -1830,18 +2099,22 @@
     ctx.closePath();
     ctx.fill();
 
+    var introTxt = layout.showKeyHints
+      ? '上拉翻面(F) · 鼓泡投馅(1-5) · 72-78% 琥珀金拍铃'
+      : '轻揉烤暖 · 上拉翻面 · 鼓泡即来投馅封心';
+    var ibw = Math.min(layout.w - 24, estimateBadgeWidth(introTxt) + 8);
     ctx.fillStyle = 'rgba(247, 240, 226, 0.95)';
     ctx.strokeStyle = '#6B492D';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(cx - 102, boxY + bob, 204, 24, 12);
-    else ctx.rect(cx - 102, boxY + bob, 204, 24);
+    if (ctx.roundRect) ctx.roundRect(cx - ibw * 0.5, boxY + bob, ibw, 24, 12);
+    else ctx.rect(cx - ibw * 0.5, boxY + bob, ibw, 24);
     ctx.fill();
     ctx.stroke();
     ctx.font = '700 11.5px "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#53351F';
-    ctx.fillText('烤暖后任意外缘上抻翻面 · 投馅入泡', cx, boxY + 15.8 + bob);
+    ctx.fillText(introTxt, cx, boxY + 15.8 + bob);
     ctx.restore();
   };
 
@@ -1860,6 +2133,14 @@
         ctx.rotate(p.rot);
         ctx.drawImage(baker.sparkleSprite, -p.size * 0.5, -p.size * 0.5, p.size, p.size);
         ctx.restore();
+      } else if (p.kind === 'heart') {
+        var hr = p.size * 0.45;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y + hr * 0.9);
+        ctx.bezierCurveTo(p.x - hr * 1.4, p.y - hr * 0.1, p.x - hr * 0.9, p.y - hr * 1.2, p.x, p.y - hr * 0.45);
+        ctx.bezierCurveTo(p.x + hr * 0.9, p.y - hr * 1.2, p.x + hr * 1.4, p.y - hr * 0.1, p.x, p.y + hr * 0.9);
+        ctx.fill();
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
