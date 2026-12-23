@@ -17,6 +17,9 @@
     <!-- 柔和居家生活警示浮条（不打断、不判死） -->
     <div id="toast-banner" class="toast-banner" aria-live="polite"></div>
 
+    <!-- 第 1 关极简开局引导条（首次旋镜即平滑隐去） -->
+    <div id="opening-cue" class="opening-cue hidden" role="status" aria-live="polite">拖动镜面或滑块调角 → 让光束命中终点目标</div>
+
     <!-- 主控界面壳层：竖屏为顶栏+任务条+底部双行黄铜坞；桌面 >=960px 自动汇入右侧牛皮纸实验记录板 -->
     <div id="ui-shell" class="ui-shell">
       <!-- 顶部三枚紧凑铜章（竖屏严格止于 x<=255px，避让右上 116x56 胶囊） -->
@@ -97,12 +100,13 @@
           <!-- 连续旋角 / 水压 / 滑轨模式 -->
           <div id="ctrl-continuous" class="ctrl-group">
             <button id="btn-rot-left" class="brass-btn brass-btn-step" type="button">左转</button>
-            <div id="vernier-track" class="vernier-track" role="slider" aria-label="精密黄铜微调尺">
+            <div id="vernier-track" class="vernier-track">
               <div class="vernier-ticks"></div>
               <div id="vernier-fill" class="vernier-fill"></div>
               <div id="vernier-thumb" class="vernier-thumb"></div>
-              <span class="vernier-end vernier-end-l" aria-hidden="true">减</span>
-              <span class="vernier-end vernier-end-r" aria-hidden="true">加</span>
+              <span id="vernier-min-lbl" class="vernier-end vernier-end-l" aria-hidden="true">0°</span>
+              <span id="vernier-max-lbl" class="vernier-end vernier-end-r" aria-hidden="true">90°</span>
+              <input id="vernier-input" class="vernier-input" type="range" min="0" max="90" step="0.25" value="12" aria-label="精密黄铜角度微调尺">
             </div>
             <button id="btn-rot-right" class="brass-btn brass-btn-step" type="button">右转</button>
           </div>
@@ -158,6 +162,7 @@
         <div class="clear-seal">实验达成</div>
         <h2 id="clear-title" class="modal-title">阁楼第一缕光</h2>
         <div id="clear-stars" class="clear-stars"></div>
+        <div id="clear-achieved" class="clear-achieved"></div>
         <p id="clear-takeaway" class="clear-takeaway"></p>
         <div class="clear-actions">
           <button id="btn-open-journal-clear" class="brass-secondary" type="button">翻看本页手账</button>

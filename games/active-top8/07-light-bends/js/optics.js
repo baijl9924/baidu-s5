@@ -49,6 +49,8 @@
     return {
       // 每段占 10 个 float: x1, y1, x2, y2, band, intensity, polS, polP, polMode(0=natural/partial,1=linear), polAngleDeg
       segData: new Float32Array(MAX_SEGS * 10),
+      segRayId: new Int16Array(MAX_SEGS),
+      segFlags: new Uint8Array(MAX_SEGS),
       segCount: 0,
       // 交点特效缓冲: x, y, nx, ny, incDeg, refDeg, kind(1=reflect,2=refract,3=tir,4=leak,5=absorb,6=polarize,7=waterRefract), band
       hitData: new Float32Array(MAX_SEGS * 8),
@@ -92,25 +94,42 @@
         streamBounces: 0,
         streamMinInc: 90,
         isBrewster: false,
-        brewsterIncDeg: 0
+        brewsterIncDeg: 0,
+        anyOpticalHit: false,
+        mirrorHit: false,
+        ballHit: false,
+        prismHit: false,
+        prismIncDeg: 0,
+        tankHypHit: false,
+        tankIncDeg: 0,
+        tankRefDeg: 0,
+        tankEventKind: 0,
+        tankCritDeg: 0,
+        waterSurfaceHit: false,
+        waterIncDeg: 0,
+        waterRefDeg: 0,
+        waterEventKind: 0,
+        bottleHit: false
       }
     };
   }
 
-  // 预分配光线队列（每个元素 13 float）
-  // 0:ox, 1:oy, 2:dx, 3:dy, 4:band, 5:intensity, 6:polS, 7:polP, 8:polMode, 9:polAngleRad, 10:depth, 11:curN, 12:tag
-  var _rayQueue = new Float32Array(MAX_QUEUE * 13);
+  // 预分配光线队列（每个元素 15 float）
+  // 0:ox, 1:oy, 2:dx, 3:dy, 4:band, 5:intensity, 6:polS, 7:polP, 8:polMode, 9:polAngleRad, 10:depth, 11:curN, 12:tag, 13:rayId, 14:flags
+  var _rayQueue = new Float32Array(MAX_QUEUE * 15);
   var _qHead = 0;
   var _qTail = 0;
+  var _l2TargetSeen = new Uint8Array(32);
+  var _l2HazardSeen = new Uint8Array(32);
 
   function qReset() {
     _qHead = 0;
     _qTail = 0;
   }
 
-  function qPush(ox, oy, dx, dy, band, intensity, polS, polP, polMode, polAngleRad, depth, curN, tag) {
+  function qPush(ox, oy, dx, dy, band, intensity, polS, polP, polMode, polAngleRad, depth, curN, tag, rayId, flags) {
     if (_qTail >= MAX_QUEUE || depth > MAX_DEPTH || intensity < MIN_INTENSITY) return;
-    var base = _qTail * 13;
+    var base = _qTail * 15;
     _rayQueue[base] = ox;
     _rayQueue[base + 1] = oy;
     _rayQueue[base + 2] = dx;
@@ -124,12 +143,15 @@
     _rayQueue[base + 10] = depth;
     _rayQueue[base + 11] = curN;
     _rayQueue[base + 12] = tag;
+    _rayQueue[base + 13] = rayId !== undefined ? rayId : 0;
+    _rayQueue[base + 14] = flags !== undefined ? flags : 0;
     _qTail++;
   }
 
-  function addSegment(out, x1, y1, x2, y2, band, intensity, polS, polP, polMode, polAngleDeg) {
+  function addSegment(out, x1, y1, x2, y2, band, intensity, polS, polP, polMode, polAngleDeg, rayId, flags) {
     if (out.segCount >= MAX_SEGS) return;
-    var i = out.segCount * 10;
+    var idx = out.segCount;
+    var i = idx * 10;
     out.segData[i] = x1;
     out.segData[i + 1] = y1;
     out.segData[i + 2] = x2;
@@ -140,6 +162,8 @@
     out.segData[i + 7] = polP;
     out.segData[i + 8] = polMode;
     out.segData[i + 9] = polAngleDeg;
+    out.segRayId[idx] = rayId !== undefined ? rayId : 0;
+    out.segFlags[idx] = flags !== undefined ? flags : 0;
     out.segCount++;
   }
 
@@ -573,6 +597,21 @@
     tel.streamMinInc = 90;
     tel.isBrewster = false;
     tel.brewsterIncDeg = 0;
+    tel.anyOpticalHit = false;
+    tel.mirrorHit = false;
+    tel.ballHit = false;
+    tel.prismHit = false;
+    tel.prismIncDeg = 0;
+    tel.tankHypHit = false;
+    tel.tankIncDeg = 0;
+    tel.tankRefDeg = 0;
+    tel.tankEventKind = 0;
+    tel.tankCritDeg = 0;
+    tel.waterSurfaceHit = false;
+    tel.waterIncDeg = 0;
+    tel.waterRefDeg = 0;
+    tel.waterEventKind = 0;
+    tel.bottleHit = false;
 
     buildScenePrims(level, state, out);
     qReset();
@@ -594,13 +633,13 @@
         var ox = src.x + px * off;
         var oy = src.y + py * off;
         // 自然光 polS = 0.5, polP = 0.5, polMode = 0
-        qPush(ox, oy, sdx, sdy, BAND_WHITE, 1.0, 0.5, 0.5, 0, 0, 0, N_AIR, sIdx);
+        qPush(ox, oy, sdx, sdy, BAND_WHITE, 1.0, 0.5, 0.5, 0, 0, 0, N_AIR, sIdx, sIdx * 32 + rIdx, 0);
       }
     }
 
     // 遍历光线队列
     while (_qHead < _qTail) {
-      var qb = _qHead * 13;
+      var qb = _qHead * 15;
       _qHead++;
       var ox = _rayQueue[qb];
       var oy = _rayQueue[qb + 1];
@@ -615,6 +654,8 @@
       var depth = _rayQueue[qb + 10] | 0;
       var curN = _rayQueue[qb + 11];
       var tag = _rayQueue[qb + 12] | 0;
+      var rayId = _rayQueue[qb + 13] | 0;
+      var flags = _rayQueue[qb + 14] | 0;
 
       if (depth > out.maxChainDepth) out.maxChainDepth = depth;
 
@@ -638,7 +679,7 @@
 
       var hx = ox + dx * bestT;
       var hy = oy + dy * bestT;
-      addSegment(out, ox, oy, hx, hy, band, intensity, polS, polP, polMode, polAngleRad * RAD);
+      addSegment(out, ox, oy, hx, hy, band, intensity, polS, polP, polMode, polAngleRad * RAD, rayId, flags);
 
       if (bestP < 0) continue;
 
@@ -707,21 +748,25 @@
         var ry = dy + 2 * cosI * ny;
         var iDeg = Math.acos(clamp(cosI, 0, 1)) * RAD;
         addHit(out, hx, hy, nx, ny, iDeg, iDeg, 1, band);
+        tel.anyOpticalHit = true;
+        if (pIdx >= 0) tel.mirrorHit = true;
         if (tel.incDeg === 0) {
           tel.incDeg = iDeg;
           tel.refDeg = iDeg;
           tel.eventKind = 1;
         }
-        qPush(hx + rx * EPS, hy + ry * EPS, rx, ry, band, intensity * 0.98, polS, polP, polMode, polAngleRad, depth + 1, curN, tag);
+        qPush(hx + rx * EPS, hy + ry * EPS, rx, ry, band, intensity * 0.98, polS, polP, polMode, polAngleRad, depth + 1, curN, tag, rayId, flags);
       } else if (type === 2) {
         // 不透明黑卡 / 挡板吸收
         addHit(out, hx, hy, nx, ny, 0, 0, 5, band);
       } else if (type === 13) {
         // 圆水球（双球面折射）
         var isFilled = by > 0.5;
+        tel.anyOpticalHit = true;
+        tel.ballHit = true;
         if (!isFilled) {
           // 空球：薄空气壳，直穿不聚光
-          qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_AIR, tag);
+          qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_AIR, tag, rayId, flags);
         } else {
           // 判断入球还是出球：外法线指向圆外，若 dot(D, N) < 0 则从空气入水
           var entering = (dx * nx + dy * ny) < 0;
@@ -730,10 +775,11 @@
           var resB = solveFresnel(dx, dy, nx, ny, n1, n2);
           if (resB.tir) {
             addHit(out, hx, hy, resB.nx, resB.ny, resB.incDeg, resB.incDeg, 3, band);
-            qPush(hx + resB.rx * EPS * 3, hy + resB.ry * EPS * 3, resB.rx, resB.ry, band, intensity * 0.9, polS, polP, polMode, polAngleRad, depth + 1, n1, tag);
+            qPush(hx + resB.rx * EPS * 3, hy + resB.ry * EPS * 3, resB.rx, resB.ry, band, intensity * 0.9, polS, polP, polMode, polAngleRad, depth + 1, n1, tag, rayId, flags);
           } else {
             addHit(out, hx, hy, resB.nx, resB.ny, resB.incDeg, resB.refDeg, 2, band);
-            qPush(hx + resB.tx * EPS * 3, hy + resB.ty * EPS * 3, resB.tx, resB.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, n2, tag);
+            var outFlags = entering ? flags : (flags | 1);
+            qPush(hx + resB.tx * EPS * 3, hy + resB.ty * EPS * 3, resB.tx, resB.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, n2, tag, rayId, outFlags);
           }
           tel.mediumN = N_WATER;
           tel.incDeg = resB.incDeg;
@@ -743,6 +789,8 @@
       } else if (type === 3) {
         // 重火石玻璃等边三棱镜（入棱镜自动色散为 R/G/B）
         // 用三棱镜中心 (aux1, aux2) 判定外法线方向
+        tel.anyOpticalHit = true;
+        tel.prismHit = true;
         var midX = 0.5 * (ax + bx) - aux1;
         var midY = 0.5 * (ay + by) - aux2;
         if (nx * midX + ny * midY < 0) {
@@ -755,11 +803,12 @@
           for (var b = BAND_RED; b <= BAND_BLUE; b++) {
             var resP = solveFresnel(dx, dy, nx, ny, N_AIR, N_FLINT[b]);
             if (!resP.tir) {
-              qPush(hx + resP.tx * EPS * 4, hy + resP.ty * EPS * 4, resP.tx, resP.ty, b, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, N_FLINT[b], tag);
+              qPush(hx + resP.tx * EPS * 4, hy + resP.ty * EPS * 4, resP.tx, resP.ty, b, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, N_FLINT[b], tag, rayId, flags);
               if (b === BAND_GREEN) {
                 addHit(out, hx, hy, resP.nx, resP.ny, resP.incDeg, resP.refDeg, 2, b);
                 tel.incDeg = resP.incDeg;
                 tel.refDeg = resP.refDeg;
+                tel.prismIncDeg = resP.incDeg;
                 tel.eventKind = 2;
                 tel.mediumN = N_FLINT[b];
               }
@@ -770,12 +819,13 @@
           var pn1 = pEnter ? N_AIR : nGlass;
           var pn2 = pEnter ? nGlass : N_AIR;
           var resP2 = solveFresnel(dx, dy, nx, ny, pn1, pn2);
+          if (pEnter && tel.prismIncDeg === 0) tel.prismIncDeg = resP2.incDeg;
           if (resP2.tir) {
             addHit(out, hx, hy, resP2.nx, resP2.ny, resP2.incDeg, resP2.incDeg, 3, band);
-            qPush(hx + resP2.rx * EPS * 4, hy + resP2.ry * EPS * 4, resP2.rx, resP2.ry, band, intensity * 0.92, polS, polP, polMode, polAngleRad, depth + 1, pn1, tag);
+            qPush(hx + resP2.rx * EPS * 4, hy + resP2.ry * EPS * 4, resP2.rx, resP2.ry, band, intensity * 0.92, polS, polP, polMode, polAngleRad, depth + 1, pn1, tag, rayId, flags);
           } else {
             addHit(out, hx, hy, resP2.nx, resP2.ny, resP2.incDeg, resP2.refDeg, 2, band);
-            qPush(hx + resP2.tx * EPS * 4, hy + resP2.ty * EPS * 4, resP2.tx, resP2.ty, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, pn2, tag);
+            qPush(hx + resP2.tx * EPS * 4, hy + resP2.ty * EPS * 4, resP2.tx, resP2.ty, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, pn2, tag, rayId, flags);
           }
         }
       } else if (type === 14) {
@@ -787,28 +837,37 @@
         var resG = solveFresnel(dx, dy, nx, ny, gn1, gn2);
         if (resG.tir) {
           addHit(out, hx, hy, resG.nx, resG.ny, resG.incDeg, resG.incDeg, 3, band);
-          qPush(hx + resG.rx * EPS * 4, hy + resG.ry * EPS * 4, resG.rx, resG.ry, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, gn1, tag);
+          qPush(hx + resG.rx * EPS * 4, hy + resG.ry * EPS * 4, resG.rx, resG.ry, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, gn1, tag, rayId, flags);
         } else {
-          qPush(hx + resG.tx * EPS * 4, hy + resG.ty * EPS * 4, resG.tx, resG.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, gn2, tag);
+          qPush(hx + resG.tx * EPS * 4, hy + resG.ty * EPS * 4, resG.tx, resG.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, gn2, tag, rayId, flags);
         }
       } else if (type === 4) {
         // 45° 玻璃砖斜边（临界角全内反射 / 倒水破全反射）
         var th1 = curN > 1.45 ? N_CROWN : nOut;
         var th2 = curN > 1.45 ? nOut : N_CROWN;
         var resH = solveFresnel(dx, dy, nx, ny, th1, th2);
+        var critH = Math.asin(clamp(nOut / N_CROWN, 0, 1)) * RAD;
+        tel.anyOpticalHit = true;
+        tel.tankHypHit = true;
+        tel.tankIncDeg = resH.incDeg;
+        tel.tankCritDeg = critH;
         tel.incDeg = resH.incDeg;
         tel.mediumN = nOut;
-        tel.critDeg = Math.asin(clamp(nOut / N_CROWN, 0, 1)) * RAD;
+        tel.critDeg = critH;
         if (resH.tir) {
           addHit(out, hx, hy, resH.nx, resH.ny, resH.incDeg, resH.incDeg, 3, band);
           tel.refDeg = resH.incDeg;
           tel.eventKind = 3;
-          qPush(hx + resH.rx * EPS * 4, hy + resH.ry * EPS * 4, resH.rx, resH.ry, band, intensity * 0.98, polS, polP, polMode, polAngleRad, depth + 1, th1, tag);
+          tel.tankRefDeg = resH.incDeg;
+          tel.tankEventKind = 3;
+          qPush(hx + resH.rx * EPS * 4, hy + resH.ry * EPS * 4, resH.rx, resH.ry, band, intensity * 0.98, polS, polP, polMode, polAngleRad, depth + 1, th1, tag, rayId, flags);
         } else {
           addHit(out, hx, hy, resH.nx, resH.ny, resH.incDeg, resH.refDeg, 2, band);
           tel.refDeg = resH.refDeg;
           tel.eventKind = 2;
-          qPush(hx + resH.tx * EPS * 4, hy + resH.ty * EPS * 4, resH.tx, resH.ty, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, th2, tag);
+          tel.tankRefDeg = resH.refDeg;
+          tel.tankEventKind = 2;
+          qPush(hx + resH.tx * EPS * 4, hy + resH.ty * EPS * 4, resH.tx, resH.ty, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, th2, tag, rayId, flags);
         }
       } else if (type === 5 || type === 7) {
         // 水槽侧壁 / 水槽底壁（水 -> 空气折射）
@@ -818,7 +877,7 @@
         var resW = solveFresnel(dx, dy, nx, ny, wn1, wn2);
         if (!resW.tir) {
           addHit(out, hx, hy, resW.nx, resW.ny, resW.incDeg, resW.refDeg, 2, band);
-          qPush(hx + resW.tx * EPS * 4, hy + resW.ty * EPS * 4, resW.tx, resW.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, wn2, tag);
+          qPush(hx + resW.tx * EPS * 4, hy + resW.ty * EPS * 4, resW.tx, resW.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, wn2, tag, rayId, flags);
         }
       } else if (type === 6) {
         // 鱼缸水面 / 静水托盘水面 (菲涅耳反射 + 斯涅尔折射)
@@ -826,6 +885,11 @@
         var sn1 = sEnter ? N_AIR : N_WATER;
         var sn2 = sEnter ? N_WATER : N_AIR;
         var resS = solveFresnel(dx, dy, nx, ny, sn1, sn2);
+        tel.anyOpticalHit = true;
+        tel.waterSurfaceHit = true;
+        tel.waterIncDeg = resS.incDeg;
+        tel.waterRefDeg = resS.tir ? resS.incDeg : resS.refDeg;
+        tel.waterEventKind = resS.tir ? 3 : 2;
         tel.incDeg = resS.incDeg;
         tel.refDeg = resS.refDeg;
         tel.eventKind = resS.tir ? 3 : 2;
@@ -833,11 +897,11 @@
         tel.critDeg = Math.asin(N_AIR / N_WATER) * RAD;
         if (resS.tir) {
           addHit(out, hx, hy, resS.nx, resS.ny, resS.incDeg, resS.incDeg, 3, band);
-          qPush(hx + resS.rx * EPS * 4, hy + resS.ry * EPS * 4, resS.rx, resS.ry, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, sn1, tag);
+          qPush(hx + resS.rx * EPS * 4, hy + resS.ry * EPS * 4, resS.rx, resS.ry, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, sn1, tag, rayId, flags);
         } else {
-          // kind=7 标识空气->清水水面折射交点（便于法线尺精准标亮布鲁斯特角 53.1°）
-          addHit(out, hx, hy, resS.nx, resS.ny, resS.incDeg, resS.refDeg, sEnter ? 7 : 2, band);
-          if (sEnter && Math.abs(resS.incDeg - 53.13) <= 1.5 && Math.abs(resS.incDeg + resS.refDeg - 90) <= 2.5) {
+          // 仅静水托盘 (aux1 > 0.5) 标识 kind=7 以便法线尺精准标亮布鲁斯特角 53.1°；鱼缸(aux1===0)为常规水面折射
+          addHit(out, hx, hy, resS.nx, resS.ny, resS.incDeg, resS.refDeg, (sEnter && aux1 > 0.5) ? 7 : 2, band);
+          if (aux1 > 0.5 && sEnter && Math.abs(resS.incDeg - 53.13) <= 1.5 && Math.abs(resS.incDeg + resS.refDeg - 90) <= 2.5) {
             tel.isBrewster = true;
             tel.brewsterIncDeg = resS.incDeg;
           }
@@ -846,7 +910,7 @@
           var tPolP = polP * (1 - resS.Rp);
           var tInt = tPolS + tPolP;
           if (tInt > MIN_INTENSITY) {
-            qPush(hx + resS.tx * EPS * 4, hy + resS.ty * EPS * 4, resS.tx, resS.ty, band, tInt, tPolS, tPolP, 0, 0, depth + 1, sn2, tag);
+            qPush(hx + resS.tx * EPS * 4, hy + resS.ty * EPS * 4, resS.tx, resS.ty, band, tInt, tPolS, tPolP, 0, 0, depth + 1, sn2, tag, rayId, flags);
           }
           // 若为静水托盘 (aux1 === 1)，发射真实菲涅耳偏振反射眩光（布鲁斯特角 Rp=0 -> 纯水平 S 偏振！）
           if (aux1 > 0.5) {
@@ -857,13 +921,14 @@
               // 以相对眩光强度追踪（视觉与检测用归一化比例 polS/rInt, polP/rInt，但保留真实偏振比）
               var normS = rPolS / rInt;
               var normP = rPolP / rInt;
-              qPush(hx + resS.rx * EPS * 4, hy + resS.ry * EPS * 4, resS.rx, resS.ry, band, 0.85, normS, normP, 0, 0, depth + 1, sn1, 101);
+              qPush(hx + resS.rx * EPS * 4, hy + resS.ry * EPS * 4, resS.rx, resS.ry, band, 0.85, normS, normP, 0, 0, depth + 1, sn1, 101, rayId, flags);
             }
           }
         }
       } else if (type === 8) {
         // 偏振片 / 检偏片（统一马吕斯定律与自然光恒透 50%）
         // nIn = 透光轴角度 (0°=水平 S 轴, 90°=竖直 P 轴)
+        tel.anyOpticalHit = true;
         var axisRad = nIn * DEG;
         var outInt;
         if (polMode === 0) {
@@ -895,7 +960,7 @@
         addHit(out, hx, hy, nx, ny, nIn, outInt * 100, 6, band);
         // 即使极暗也允许眩光路推进一小步以便判断是否命中画卷，其他则按阈值截断
         if (outInt >= 0.0005 || tag === 101) {
-          qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, Math.max(outInt, tag === 101 ? 0.012 : 0), outInt, 0, 1, axisRad, depth + 1, curN, tag);
+          qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, Math.max(outInt, tag === 101 ? 0.012 : 0), outInt, 0, 1, axisRad, depth + 1, curN, tag, rayId, flags);
         }
       } else if (type === 9) {
         // 半透分束片（透射 + 反射）
@@ -908,24 +973,26 @@
         var bsRy = dy + 2 * cosBS * ny;
         addHit(out, hx, hy, nx, ny, Math.acos(clamp(cosBS, 0, 1)) * RAD, Math.acos(clamp(cosBS, 0, 1)) * RAD, 1, band);
         // 透射直行进水瓶
-        qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, tag);
+        qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, tag, rayId, flags);
         // 反射下折进偏振支路
-        qPush(hx + bsRx * EPS * 4, hy + bsRy * EPS * 4, bsRx, bsRy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, 202);
+        qPush(hx + bsRx * EPS * 4, hy + bsRy * EPS * 4, bsRx, bsRy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, 202, rayId, flags);
       } else if (type === 12) {
         // 矿泉水瓶进光窗 -> 直接引入喷口水中
         // 保持入射倾角平缓入水柱（微折射进入水体）
+        tel.anyOpticalHit = true;
+        tel.bottleHit = true;
         var bEnter = solveFresnel(dx, dy, -1, 0, N_AIR, N_WATER);
         var wDx = bEnter.tx;
         var wDy = bEnter.ty;
         // 穿过瓶身直达喷口 (aux1, aux2)，与黄铜喷嘴内径 (±5px) 严格一致
         var exitY = clamp(hy + (aux1 - hx) * (wDy / Math.max(0.1, wDx)), aux2 - 5, aux2 + 5);
-        addSegment(out, hx, hy, aux1, exitY, band, intensity * 0.96, polS, polP, polMode, polAngleRad * RAD);
-        qPush(aux1 + EPS * 4, exitY, wDx, wDy, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_WATER, 303);
+        addSegment(out, hx, hy, aux1, exitY, band, intensity * 0.96, polS, polP, polMode, polAngleRad * RAD, rayId, flags);
+        qPush(aux1 + EPS * 4, exitY, wDx, wDy, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_WATER, 303, rayId, flags);
       } else if (type === 10 || type === 11) {
         // 抛物水流上下壁：水(1.333) -> 空气(1.00)，临界角 48.61°
         if (curN < 1.15) {
           // 从外部空气误打水柱：弱折射穿过
-          qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.6, polS, polP, polMode, polAngleRad, depth + 1, curN, tag);
+          qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.6, polS, polP, polMode, polAngleRad, depth + 1, curN, tag, rayId, flags);
         } else {
           var resSt = solveFresnel(dx, dy, nx, ny, N_WATER, N_AIR);
           tel.mediumN = N_WATER;
@@ -939,14 +1006,14 @@
             tel.streamBounces = out.streamBounces;
             addHit(out, hx, hy, resSt.nx, resSt.ny, resSt.incDeg, resSt.incDeg, 3, band);
             // 沿内法线微推 0.04px 彻底防折线拐角缝隙穿出
-            qPush(hx + resSt.rx * EPS * 4 + resSt.nx * 0.04, hy + resSt.ry * EPS * 4 + resSt.ny * 0.04, resSt.rx, resSt.ry, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_WATER, 303);
+            qPush(hx + resSt.rx * EPS * 4 + resSt.nx * 0.04, hy + resSt.ry * EPS * 4 + resSt.ny * 0.04, resSt.rx, resSt.ry, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_WATER, 303, rayId, flags);
           } else {
             // 入射角跌破 48.61° -> 真实弯曲漏光！
             out.streamLeaked = true;
             out.streamLeakX = hx;
             out.streamLeakY = hy;
             addHit(out, hx, hy, resSt.nx, resSt.ny, resSt.incDeg, resSt.refDeg, 4, band);
-            qPush(hx + resSt.tx * EPS * 4, hy + resSt.ty * EPS * 4, resSt.tx, resSt.ty, band, intensity * 0.85, polS, polP, polMode, polAngleRad, depth + 1, N_AIR, 304);
+            qPush(hx + resSt.tx * EPS * 4, hy + resSt.ty * EPS * 4, resSt.tx, resSt.ty, band, intensity * 0.85, polS, polP, polMode, polAngleRad, depth + 1, N_AIR, 304, rayId, flags);
           }
         }
       }
@@ -996,24 +1063,36 @@
         }
       }
     } else if (mode === 'l2_ball') {
-      // 必须统计有多少条独立出球光线进入铜翅风车与旧报纸
+      // 严格只统计真正经满水圆球折射聚焦射出的独立光线（每束源光至多计 1 次，永不超过 13/13）
       var t2 = level.targets[0];
       var h2 = level.hazards[0];
       var t2R2 = t2.r * t2.r;
       var h2R2 = h2.r * h2.r;
       var ballFilled = state.ball_filled !== false;
+      var rayCap = (level.sources[0] && level.sources[0].rayCount) ? level.sources[0].rayCount : 13;
       var hitsT = 0;
       var hitsH = 0;
-      // 只计经过镜子反射后的下行/出球光段（x1 > 50 且 y2 > 220）
+      for (var m2 = 0; m2 < 32; m2++) {
+        _l2TargetSeen[m2] = 0;
+        _l2HazardSeen[m2] = 0;
+      }
       for (i = 0; i < nSegs; i++) {
+        if ((out.segFlags[i] & 1) === 0) continue;
+        var rid2 = out.segRayId[i];
+        if (rid2 < 0 || rid2 >= 32) continue;
         var k2 = i * 10;
         x1 = segs[k2]; y1 = segs[k2 + 1]; x2 = segs[k2 + 2]; y2 = segs[k2 + 3];
-        if (y2 < 230 && y1 < 230) continue;
-        // 避免同一光路在入球前重复计，取穿出球后或低位段 (y2 > 265)
-        if (y2 < 268) continue;
-        if (pointToSegDistSq(t2.x, t2.y, x1, y1, x2, y2) <= t2R2) hitsT++;
-        if (pointToSegDistSq(h2.x, h2.y, x1, y1, x2, y2) <= h2R2) hitsH++;
+        if (!_l2TargetSeen[rid2] && pointToSegDistSq(t2.x, t2.y, x1, y1, x2, y2) <= t2R2) {
+          _l2TargetSeen[rid2] = 1;
+          hitsT++;
+        }
+        if (!_l2HazardSeen[rid2] && pointToSegDistSq(h2.x, h2.y, x1, y1, x2, y2) <= h2R2) {
+          _l2HazardSeen[rid2] = 1;
+          hitsH++;
+        }
       }
+      hitsT = clamp(hitsT, 0, rayCap);
+      hitsH = clamp(hitsH, 0, rayCap);
       out.ballFocusHits = hitsT;
       out.newspaperHits = hitsH;
       out.telemetry.focusCount = hitsT;

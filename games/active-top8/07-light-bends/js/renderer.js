@@ -1201,7 +1201,7 @@
         if (t.kind === 'pothos') {
           drawPothos(ctx, t.x, t.y, trace.mainTargetHit, anim.charge, time);
         } else if (t.kind === 'windmill') {
-          drawSolarWindmill(ctx, t.x, t.y, trace.mainTargetHit, trace.ballFocusHits / 13, anim.charge, time);
+          drawSolarWindmill(ctx, t.x, t.y, trace.mainTargetHit, Math.min(1, trace.ballFocusHits / 13), anim.charge, time);
         } else if (t.kind === 'musicbox') {
           drawMusicBox(ctx, t.x, t.y, trace.mainTargetHit, anim.charge, time);
         } else if (t.kind === 'moss') {
@@ -1255,6 +1255,69 @@
         ctx.arc(mx, my, 27, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, anim.charge));
         ctx.stroke();
         ctx.restore();
+      }
+
+      // 自动救援扣零险星前的可见琥珀->朱砂预警倒计时环
+      if (anim.hazardMeter > 0.15 && trace.hazardType) {
+        var wx = 0, wy = 0, wr = 24, foundW = false;
+        var hazType = trace.hazardType;
+        if (hazType === 'leak' && trace.streamLeaked) {
+          wx = trace.streamLeakX;
+          wy = trace.streamLeakY;
+          wr = 20;
+          foundW = true;
+        } else if (hazType === 'overexpose') {
+          for (i = 0; i < (level.targets || []).length; i++) {
+            if (level.targets[i].kind === 'darkbox') {
+              wx = level.targets[i].x + 4;
+              wy = 0.5 * (level.targets[i].yMin + level.targets[i].yMax);
+              wr = 28;
+              foundW = true;
+              break;
+            }
+          }
+        } else if (hazType === 'orchid_bright') {
+          for (i = 0; i < (level.targets || []).length; i++) {
+            if (level.targets[i].kind === 'orchid') {
+              wx = level.targets[i].x;
+              wy = level.targets[i].y;
+              wr = 26;
+              foundW = true;
+              break;
+            }
+          }
+        } else {
+          var matchKind = hazType === 'overflow' ? 'socket' : hazType;
+          for (i = 0; i < (level.hazards || []).length; i++) {
+            if (level.hazards[i].kind === matchKind) {
+              wx = level.hazards[i].x;
+              wy = level.hazards[i].y;
+              wr = (level.hazards[i].r || 20) + 7;
+              foundW = true;
+              break;
+            }
+          }
+        }
+        if (foundW) {
+          var hm = Math.min(1, anim.hazardMeter);
+          var pulseW = 0.65 + 0.35 * Math.sin(time * 12);
+          ctx.save();
+          ctx.strokeStyle = hm > 0.72
+            ? ('rgba(216, 76, 56, ' + (0.45 * pulseW).toFixed(3) + ')')
+            : ('rgba(232, 162, 46, ' + (0.38 * pulseW).toFixed(3) + ')');
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = hm > 0.72 ? '#e44d38' : '#f2aa36';
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(wx, wy, wr, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hm);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
 
