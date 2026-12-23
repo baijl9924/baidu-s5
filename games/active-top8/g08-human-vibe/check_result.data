@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-23T12:12:32+0800",
+ "checked_at": "2026-12-23T22:54:37+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 20,
-  "bytes": 1559966,
+  "bytes": 1634543,
   "digest": "4c6acbe0133af07a31a884495a2739b4"
  },
  "orientation": {
@@ -48,7 +48,7 @@
    {
     "api": "localStorage",
     "file": "js/game.js",
-    "line": 187,
+    "line": 312,
     "kind": "storage",
     "rights": [
      4
@@ -57,7 +57,7 @@
    {
     "api": "localStorage",
     "file": "js/game.js",
-    "line": 188,
+    "line": 313,
     "kind": "storage",
     "rights": [
      4
@@ -66,7 +66,7 @@
    {
     "api": "localStorage",
     "file": "js/game.js",
-    "line": 214,
+    "line": 339,
     "kind": "storage",
     "rights": [
      4
@@ -75,7 +75,7 @@
    {
     "api": "localStorage",
     "file": "js/game.js",
-    "line": 215,
+    "line": 340,
     "kind": "storage",
     "rights": [
      4

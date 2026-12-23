@@ -868,11 +868,11 @@
     var isLocked = (act.inputLockTimer || 0) > 0;
     var rem = isFrozen ? 1 : clamp(1 - act.elapsed / act.duration, 0, 1);
     var remSec = Math.max(0, act.duration - act.elapsed);
-    var hudClearCss = (view && view.cssH <= 460) ? 33 : 58;
-    var fuseTopY = clamp((hudClearCss - view.offsetY) / view.scale, 16, 62);
-    var bx = 24;
+    var hudClearCss = (view && view.cssH <= 460) ? 33 : 53;
+    var fuseTopY = clamp((hudClearCss - view.offsetY) / view.scale, 14, 54);
+    var bx = 20;
     var by = fuseTopY;
-    var bw = 372;
+    var bw = 380;
     var bh = 18;
 
     /* Pop-Comic Fever Edge Aura (strictly inside logical frame, zero layout intrusion!) */
@@ -912,21 +912,21 @@
       }
       c.stroke();
       c.restore();
-      c.font = '900 10.5px system-ui, sans-serif';
+      c.font = '900 12px system-ui, sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = INK;
-      c.fillText(isLocked ? '⏸ 切幕预备 · 倒计时暂停' : '▶ 准备就绪 · 操作立即开表！', bx + bw * 0.5, by + bh * 0.5 + 0.5);
+      c.fillText(isLocked ? '⏸ 切幕预备 · 倒计时暂停' : '▶ 准备就绪 · 操作立即开表！', bx + bw * 0.5, by + bh * 0.5 + 0.5, bw - 16);
     } else {
       c.fillStyle = rem < 0.28 ? '#FF3D5A' : act.meta.accent;
       c.fill();
       /* Crisp digital remaining countdown inside fuse bar */
-      c.font = '900 10.5px system-ui, sans-serif';
+      c.font = '900 12.5px system-ui, sans-serif';
       c.textAlign = 'right';
       c.textBaseline = 'middle';
       c.save();
       c.lineJoin = 'round';
-      c.lineWidth = 3.2;
+      c.lineWidth = 3.4;
       c.strokeStyle = INK;
       var secTxt = remSec.toFixed(1) + 's';
       c.strokeText(secTxt, bx + bw - 8, by + bh * 0.5 + 0.5);
@@ -945,33 +945,33 @@
     else if (act.actIndex === 6) tag = act.smashCount > 0 ? ('裂纹 ' + act.smashCount + '/' + act.smashGoal) : (act.progressPct >= 100 ? ('突破 ' + Math.round(act.progressPct) + '%') : (act.lockedSolution ? '补丁 99.9%' : '破局 99.9%'));
     else if (act.actIndex === 7) tag = '充气 ' + Math.round(act.inflation) + '/100%';
 
-    var pillY = by + 22;
-    drawComicBoxOn(c, 24, pillY, 122, 24, 8, '#FFFFFF', INK, 2);
-    c.font = '900 11.5px system-ui, sans-serif';
+    var pillY = by + 21;
+    drawComicBoxOn(c, 20, pillY, 128, 25, 9, '#FFFFFF', INK, 2, 2.5);
+    c.font = '900 13px system-ui, sans-serif';
     c.fillStyle = INK;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(tag, 85, pillY + 12.5, 114);
+    c.fillText(tag, 84, pillY + 13, 118);
 
-    drawComicBoxOn(c, 150, pillY, 246, 24, 8, act.meta.accentSoft || '#FFECCF', INK, 2);
-    c.font = '800 10.5px system-ui, sans-serif';
+    drawComicBoxOn(c, 152, pillY, 248, 25, 9, act.meta.accentSoft || '#FFECCF', INK, 2, 2.5);
+    c.font = '900 12.5px system-ui, sans-serif';
     c.fillStyle = INK;
     var hintStr = (view && view.preferKeyHint && act.meta.keyHint) ? act.meta.keyHint : act.meta.shortHint;
-    c.fillText(hintStr, 273, pillY + 12.5, 236);
+    c.fillText(hintStr, 276, pillY + 13, 236);
 
-    /* Row 3: Compact Fever Gauge + Live Synced Pass/Score Tally + Shield Status (cleanly above y=132!) */
+    /* Row 3: Compact Fever Gauge + Live Synced Pass/Score Tally + Shield Status (clean gap above y=138!) */
     if (hudExtra) {
       var fv = clamp(Math.round(hudExtra.fever || 0), 0, 100);
       var fTier = hudExtra.feverTier || 0;
       var rowY = pillY + 28;
       var fw = 152;
-      drawComicBoxOn(c, 24, rowY, fw, 20, 9, '#1D1D2C', INK, 2, 2.2);
+      drawComicBoxOn(c, 20, rowY, fw, 22, 9, '#1D1D2C', INK, 2, 2.2);
       if (fv > 0) {
-        roundRectPath(c, 26, rowY + 2, Math.max(10, (fw - 4) * (fv / 100)), 16, 7);
+        roundRectPath(c, 22, rowY + 2, Math.max(10, (fw - 4) * (fv / 100)), 18, 7);
         c.fillStyle = fTier >= 2 ? '#FF3D5A' : (fTier === 1 ? '#FF9F1C' : '#FFD93D');
         c.fill();
       }
-      c.font = '900 10.5px system-ui, sans-serif';
+      c.font = '900 11.5px system-ui, sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       var feverLabel = fTier >= 2
@@ -980,11 +980,11 @@
       c.save();
       c.lineJoin = 'round';
       c.miterLimit = 2;
-      c.lineWidth = 3.4;
+      c.lineWidth = 3.2;
       c.strokeStyle = INK;
-      c.strokeText(feverLabel, 24 + fw * 0.5, rowY + 10.5);
+      c.strokeText(feverLabel, 20 + fw * 0.5, rowY + 11.5, fw - 10);
       c.fillStyle = '#FFFFFF';
-      c.fillText(feverLabel, 24 + fw * 0.5, rowY + 10.5);
+      c.fillText(feverLabel, 20 + fw * 0.5, rowY + 11.5, fw - 10);
       c.restore();
 
       /* Live Synced Pass Count + Total Score Pill (100% single source of truth!) */
@@ -993,35 +993,35 @@
       var tallyTxt = hudExtra.mode === 'endless'
         ? ('过' + winsVal + '幕 · ' + scoreVal + '分')
         : ('过' + winsVal + '/8 · ' + scoreVal + '分');
-      drawComicBoxOn(c, 180, rowY, 112, 20, 9, '#FFF8E7', INK, 2, 2.2);
-      c.font = '900 10.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 176, rowY, 118, 22, 9, '#FFF8E7', INK, 2, 2.2);
+      c.font = '900 11.5px system-ui, sans-serif';
       c.fillStyle = INK;
-      c.fillText(tallyTxt, 236, rowY + 10.5, 104);
+      c.fillText(tallyTxt, 235, rowY + 11.5, 110);
 
       var shBg = hudExtra.shield ? '#2ED8A3' : '#FFFFFF';
-      drawComicBoxOn(c, 296, rowY, 100, 20, 9, shBg, INK, 2, 2.2);
-      c.font = '900 10px system-ui, sans-serif';
+      drawComicBoxOn(c, 298, rowY, 102, 22, 9, shBg, INK, 2, 2.2);
+      c.font = '900 11.5px system-ui, sans-serif';
       c.fillStyle = INK;
       var rightTxt = hudExtra.shield
         ? '🛡 体面盾就位'
         : ((hudExtra.mutator && hudExtra.mutator.id !== 'standard') ? hudExtra.mutator.shortLabel + '×' + hudExtra.mutator.scoreMult : '满狂热赠🛡盾');
-      c.fillText(rightTxt, 346, rowY + 10.5, 92);
+      c.fillText(rightTxt, 349, rowY + 11.5, 94);
 
-      /* Flying pop-comic audience danmaku (strictly in safe corridor y=136..142) */
+      /* Flying pop-comic audience danmaku (strictly in safe corridor y=138..146) */
       var dmList = hudExtra.danmaku;
       if (dmList && dmList.length) {
         c.save();
-        c.font = '900 11px system-ui, sans-serif';
+        c.font = '900 12.5px system-ui, sans-serif';
         c.textAlign = 'left';
         c.textBaseline = 'middle';
         for (var di = 0; di < dmList.length; di++) {
           var dm = dmList[di];
-          var dW = getCachedTextWidth(c, c.font, dm.text) + 18;
-          var dy = rowY + 26 + (di % 2) * 18;
+          var dW = getCachedTextWidth(c, c.font, dm.text) + 20;
+          var dy = rowY + 28 + (di % 2) * 20;
           c.globalAlpha = clamp(dm.alpha == null ? 0.92 : dm.alpha, 0, 1);
-          drawComicBoxOn(c, dm.x, dy, dW, 20, 10, dm.bg || '#FFFFFF', INK, 1.5, 2);
+          drawComicBoxOn(c, dm.x, dy, dW, 22, 11, dm.bg || '#FFFFFF', INK, 1.5, 2.2);
           c.fillStyle = dm.color || INK;
-          c.fillText(dm.text, dm.x + 9, dy + 10.5);
+          c.fillText(dm.text, dm.x + 10, dy + 11.5);
         }
         c.restore();
       }
@@ -3299,34 +3299,34 @@
       var tapY = act.leftPad.y + 22;
       var press = (t % 0.42) < 0.22;
       drawComicGhostHand(c, tapX, tapY, press, 0.92);
-      drawComicBoxOn(c, 82, 492, 256, 26, 12, '#FFD93D', INK, 3, 2.4);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 64, 488, 292, 30, 14, '#FFD93D', INK, 3.5, 2.8);
+      c.font = '900 13.5px system-ui, sans-serif';
       c.fillStyle = INK;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(label, 210, 505, 242);
+      c.fillText(label, 210, 503.5, 274);
     } else if (idx === 1) {
       /* Act 2: Hold Phone -> Release on Yellow/Red Ring (positioned on lower phone half so status text stays unobstructed) */
       var holdCycle = (t % 1.4) < 0.85;
       drawComicGhostHand(c, 210, holdCycle ? 604 : 584, holdCycle, 0.94);
-      drawComicBoxOn(c, 74, 466, 272, 26, 12, holdCycle ? '#2ED8A3' : '#FF5A5F', INK, 3, 2.4);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 58, 464, 304, 30, 14, holdCycle ? '#2ED8A3' : '#FF5A5F', INK, 3.5, 2.8);
+      c.font = '900 13.5px system-ui, sans-serif';
       c.fillStyle = holdCycle ? INK : '#FFFFFF';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(holdCycle ? '👇 按住屏幕/空格 偷刷热梗' : '✋ 绿→黄→红警报 立刻松手!', 210, 479, 258);
+      c.fillText(holdCycle ? '👇 按住屏幕/空格 偷刷热梗' : '✋ 绿→黄→红警报 立刻松手!', 210, 479.5, 286);
     } else if (idx === 2) {
       /* Act 3: Animated Pull-Back Hand + Upward Flick Hint (auto-hides immediately when actively aiming!) */
       if (!act.dragging && !act.kbCharging && act.projectilesFired === 0) {
         var cyc = (t % 1.35) / 1.35;
         var pullOff = cyc < 0.7 ? (cyc / 0.7) * 54 : 54 * (1 - (cyc - 0.7) / 0.3);
         drawComicGhostHand(c, act.anchorX + 34, act.anchorY + 24 + pullOff, cyc < 0.72, 0.94);
-        drawComicBoxOn(c, 74, 434, 272, 26, 12, '#FFD93D', INK, 3, 2.4);
-        c.font = '900 11.5px system-ui, sans-serif';
+        drawComicBoxOn(c, 58, 432, 304, 30, 14, '#FFD93D', INK, 3.5, 2.8);
+        c.font = '900 13.5px system-ui, sans-serif';
         c.fillStyle = INK;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText('↓ 向后拉弓松手  或  ↑ 向上快划发射', 210, 447, 258);
+        c.fillText('↓ 向后拉弓松手  或  ↑ 向上快划发射', 210, 447.5, 286);
       }
     } else if (idx === 3) {
       /* Act 4: Left-Right Tray Drag Ghost */
@@ -3339,12 +3339,12 @@
       c.stroke();
       c.setLineDash(DASH_NONE);
       drawComicGhostHand(c, swX, 566, true, 0.92);
-      drawComicBoxOn(c, 74, 496, 272, 26, 12, '#FFD93D', INK, 3, 2.4);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 58, 494, 304, 30, 14, '#FFD93D', INK, 3.5, 2.8);
+      c.font = '900 13.5px system-ui, sans-serif';
       c.fillStyle = INK;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('← 左右拖餐盘接 8 块肉 · 避青椒 →', 210, 509, 258);
+      c.fillText('← 左右拖餐盘接 8 块肉 · 避青椒 →', 210, 509.5, 286);
     } else if (idx === 4) {
       /* Act 5: Left-Right Paddle Slide Ghost */
       var padSwX = 210 + Math.sin(t * 4.6) * 66;
@@ -3356,12 +3356,12 @@
       c.stroke();
       c.setLineDash(DASH_NONE);
       drawComicGhostHand(c, padSwX, 586, true, 0.92);
-      drawComicBoxOn(c, 78, 512, 264, 26, 12, '#FFD93D', INK, 3, 2.4);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 62, 510, 296, 30, 14, '#FFD93D', INK, 3.5, 2.8);
+      c.font = '900 13.5px system-ui, sans-serif';
       c.fillStyle = INK;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('← 左右滑挡板 · 把锅狠狠弹回去 →', 210, 525, 250);
+      c.fillText('← 左右滑挡板 · 把锅狠狠弹回去 →', 210, 525.5, 278);
     } else if (idx === 5) {
       /* Act 6: Outward Sticker Peel Ghost */
       var pProg = (t % 1.15) / 1.15;
@@ -3375,30 +3375,30 @@
       c.stroke();
       c.setLineDash(DASH_NONE);
       drawComicGhostHand(c, sx0 + pProg * 54, sy0 - pProg * 44, pProg < 0.8, 0.92);
-      drawComicBoxOn(c, 84, 510, 252, 26, 12, '#FFD93D', INK, 3, 2.4);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 64, 508, 292, 30, 14, '#FFD93D', INK, 3.5, 2.8);
+      c.font = '900 13.5px system-ui, sans-serif';
       c.fillStyle = INK;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('↗ 按贴纸箭头向外拖撕 (或按空格)', 210, 523, 238);
+      c.fillText('↗ 按贴纸箭头向外拖撕 (或按空格)', 210, 523.5, 274);
     } else if (idx === 6) {
       /* Act 7: Non-spoiler playful nudge */
-      drawComicBoxOn(c, 68, 474, 284, 26, 12, '#FFD93D', INK, 3, 2.4);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 54, 472, 312, 30, 14, '#FFD93D', INK, 3.5, 2.8);
+      c.font = '900 13.5px system-ui, sans-serif';
       c.fillStyle = INK;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(label, 210, 487, 270);
+      c.fillText(label, 210, 487.5, 294);
     } else if (idx === 7) {
       /* Act 8: Rapid Tap Pulse on Golden Bubble */
       var pulseBeat = (t % 0.34) < 0.17;
       drawComicGhostHand(c, act.bubbleX + 18, act.bubbleY + 46, pulseBeat, 0.98);
-      drawComicBoxOn(c, 74, 536, 272, 26, 12, '#FFD93D', INK, 3, 2.4);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, 58, 534, 304, 30, 14, '#FFD93D', INK, 3.5, 2.8);
+      c.font = '900 13.5px system-ui, sans-serif';
       c.fillStyle = INK;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('👆 狂点 / 连按空格 撑爆至 100%！', 210, 549, 258);
+      c.fillText('👆 狂点 / 连按空格 撑爆至 100%！', 210, 549.5, 286);
     }
     c.restore();
   }
@@ -3444,29 +3444,30 @@
       c.stroke();
     }
 
-    c.font = '900 15.5px system-ui, sans-serif';
+    c.font = '900 17px system-ui, sans-serif';
     c.fillStyle = INK;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(act.meta.badge + ' · ' + act.meta.timeLabel, 0, -109);
 
-    c.font = '900 28px system-ui, sans-serif';
+    c.font = '900 30px system-ui, sans-serif';
     c.fillStyle = INK;
-    c.fillText(act.meta.title, 0, -38);
+    c.fillText(act.meta.title, 0, -40);
 
-    drawComicBoxOn(c, -148, 6, 296, 66, 16, act.meta.accent, INK, 5);
-    c.font = '900 29px system-ui, sans-serif';
-    c.lineWidth = 4;
+    drawComicBoxOn(c, -152, 2, 304, 66, 16, act.meta.accent, INK, 5);
+    c.font = '900 31px system-ui, sans-serif';
+    c.lineWidth = 4.2;
     c.lineJoin = 'round';
     c.strokeStyle = INK;
-    c.strokeText(act.meta.slamCue, 0, 39);
+    c.strokeText(act.meta.slamCue, 0, 35);
     c.fillStyle = '#FFFFFF';
-    c.fillText(act.meta.slamCue, 0, 39);
+    c.fillText(act.meta.slamCue, 0, 35);
 
     var slamHint = (view && view.preferKeyHint && act.meta.keyHint) ? act.meta.keyHint : act.meta.shortHint;
-    c.font = '800 12.5px system-ui, sans-serif';
-    c.fillStyle = '#4A4A62';
-    c.fillText(slamHint, 0, 88, 316);
+    drawComicBoxOn(c, -156, 76, 312, 28, 10, '#FFF6CC', INK, 2, 2);
+    c.font = '900 14px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.fillText(slamHint, 0, 90.5, 298);
 
     if (act.tier >= 1) {
       var tierBadge = null;
@@ -3476,22 +3477,22 @@
       else if (act.actIndex === 6) tierBadge = '系统热更防挂!';
       else if (act.actIndex === 7) tierBadge = '红眼焦虑拍飞!';
       if (tierBadge) {
-        drawComicBoxOn(c, 56, -142, 118, 25, 8, '#FF3D5A', INK, 2, 2);
-        c.font = '900 11px system-ui, sans-serif';
+        drawComicBoxOn(c, 50, -144, 128, 28, 9, '#FF3D5A', INK, 2.5, 2.2);
+        c.font = '900 13px system-ui, sans-serif';
         c.fillStyle = '#FFFFFF';
-        c.fillText(tierBadge, 115, -129);
+        c.fillText(tierBadge, 114, -129.5);
       }
     }
     if (hudExtra && hudExtra.mutator && hudExtra.mutator.id !== 'standard') {
-      drawComicBoxOn(c, -172, -160, 124, 24, 8, hudExtra.mutator.accent || '#FF9F1C', INK, 2, 2);
-      c.font = '900 11px system-ui, sans-serif';
+      drawComicBoxOn(c, -174, -162, 134, 27, 9, hudExtra.mutator.accent || '#FF9F1C', INK, 2.5, 2.2);
+      c.font = '900 13px system-ui, sans-serif';
       c.fillStyle = '#FFFFFF';
-      c.fillText('词条·' + hudExtra.mutator.shortLabel, -110, -148, 114);
+      c.fillText('词条·' + hudExtra.mutator.shortLabel, -107, -148, 122);
     } else if (hudExtra && hudExtra.feverTier >= 2) {
-      drawComicBoxOn(c, -172, -160, 134, 24, 8, '#FF3D5A', INK, 2, 2);
-      c.font = '900 11px system-ui, sans-serif';
+      drawComicBoxOn(c, -174, -162, 144, 27, 9, '#FF3D5A', INK, 2.5, 2.2);
+      c.font = '900 13px system-ui, sans-serif';
       c.fillStyle = '#FFD93D';
-      c.fillText('★ FEVER ×3 延续!', -105, -148, 124);
+      c.fillText('★ FEVER ×3 延续!', -102, -148, 132);
     }
     c.restore();
   }
@@ -3605,47 +3606,47 @@
       c.restore();
     }
 
-    c.font = '900 15.5px system-ui, sans-serif';
+    c.font = '900 16.5px system-ui, sans-serif';
     c.fillStyle = INK;
-    drawWrappedTextOn(c, res.remark, 0, -18, 304, 22);
+    drawWrappedTextOn(c, res.remark, 0, -20, 308, 23);
 
     /* Crisp comic pill badges for Decency & Vibe deltas */
     var dDelta = res.decencyDelta || 0;
     var vDelta = res.vibeDelta || 0;
     var dStr = (dDelta >= 0 ? '▲+' : '▼') + dDelta;
     var vStr = (vDelta >= 0 ? '▲+' : '▼') + vDelta;
-    drawComicBoxOn(c, -138, 22, 126, 26, 10, '#EAF3FF', INK, 2, 2);
-    drawComicBoxOn(c, 12, 22, 126, 26, 10, '#FFF0F3', INK, 2, 2);
-    c.font = '900 13px system-ui, sans-serif';
+    drawComicBoxOn(c, -142, 20, 132, 28, 10, '#EAF3FF', INK, 2, 2.2);
+    drawComicBoxOn(c, 10, 20, 132, 28, 10, '#FFF0F3', INK, 2, 2.2);
+    c.font = '900 14px system-ui, sans-serif';
     c.fillStyle = '#2563EB';
-    c.fillText('体面 ' + dStr, -75, 35);
+    c.fillText('体面 ' + dStr, -76, 34.5);
     c.fillStyle = '#E11D48';
-    c.fillText('活人 ' + vStr, 75, 35);
+    c.fillText('活人 ' + vStr, 76, 34.5);
 
     /* Synced Live Act Score + Total Score + X/8 Pass Tally Strip */
     var earnedPts = res.actScoreEarned != null ? res.actScoreEarned : 0;
     var totalPts = res.totalScore != null ? res.totalScore : (hudExtra ? hudExtra.score : 0);
     var winsNow = res.winsSoFar != null ? res.winsSoFar : (hudExtra ? hudExtra.wins : 0);
     var isEndlessRes = (res.mode || (hudExtra && hudExtra.mode)) === 'endless';
-    drawComicBoxOn(c, -150, 56, 198, 26, 10, '#FFF8E7', INK, 2, 2);
-    drawComicBoxOn(c, 56, 56, 94, 26, 10, ok ? '#D7FAEE' : '#FFE0E4', INK, 2, 2);
-    c.font = '900 11.5px system-ui, sans-serif';
+    drawComicBoxOn(c, -154, 56, 202, 28, 10, '#FFF8E7', INK, 2, 2.2);
+    drawComicBoxOn(c, 54, 56, 100, 28, 10, ok ? '#D7FAEE' : '#FFE0E4', INK, 2, 2.2);
+    c.font = '900 13px system-ui, sans-serif';
     c.fillStyle = INK;
-    c.fillText('本幕 +' + earnedPts + '分 · 总分 ' + totalPts, -51, 69, 186);
+    c.fillText('本幕 +' + earnedPts + '分 · 总分 ' + totalPts, -53, 70.5, 192);
     c.fillStyle = ok ? '#117A58' : '#D92D46';
-    c.fillText(isEndlessRes ? ('已过 ' + winsNow + ' 幕') : ('已过 ' + winsNow + '/8'), 103, 69, 86);
+    c.fillText(isEndlessRes ? ('已过 ' + winsNow + ' 幕') : ('已过 ' + winsNow + '/8'), 104, 70.5, 92);
 
     if (hasBonus) {
-      drawComicBoxOn(c, -138, 90, 276, 24, 11, '#FFD93D', INK, 2, 2.2);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, -142, 92, 284, 26, 11, '#FFD93D', INK, 2, 2.4);
+      c.font = '900 13px system-ui, sans-serif';
       c.fillStyle = INK;
       var fTag = (hudExtra && hudExtra.feverTier >= 2) ? ' · FEVER×3' : ((hudExtra && hudExtra.feverTier === 1) ? ' · 狂热×2' : '');
-      c.fillText('★ 骚操作 +' + res.scoreBonus + (res.skillTag ? (' · ' + res.skillTag) : '') + fTag, 0, 102, 262);
+      c.fillText('★ 骚操作 +' + res.scoreBonus + (res.skillTag ? (' · ' + res.skillTag) : '') + fTag, 0, 105.5, 270);
     } else if (hudExtra && hudExtra.feverTier >= 1) {
-      drawComicBoxOn(c, -124, 90, 248, 24, 11, hudExtra.feverTier >= 2 ? '#FF3D5A' : '#FF9F1C', INK, 2, 2);
-      c.font = '900 11px system-ui, sans-serif';
+      drawComicBoxOn(c, -130, 92, 260, 26, 11, hudExtra.feverTier >= 2 ? '#FF3D5A' : '#FF9F1C', INK, 2, 2.2);
+      c.font = '900 13px system-ui, sans-serif';
       c.fillStyle = '#FFFFFF';
-      c.fillText(hudExtra.feverTier >= 2 ? '★ MAX 影帝狂热 ×3 生效中！' : ('🔥 活人狂热 ×2 · ' + Math.round(hudExtra.fever || 0) + '%'), 0, 102, 236);
+      c.fillText(hudExtra.feverTier >= 2 ? '★ MAX 影帝狂热 ×3 生效中！' : ('🔥 活人狂热 ×2 · ' + Math.round(hudExtra.fever || 0) + '%'), 0, 105.5, 246);
     }
     c.restore();
 
@@ -3681,14 +3682,14 @@
     c.fillText(Math.max(0, phaseTimer).toFixed(1), ringCx, ringCy + 0.5);
     c.restore();
 
-    c.font = '900 13.5px system-ui, sans-serif';
+    c.font = '900 14.5px system-ui, sans-serif';
     c.fillStyle = canSkip ? INK : '#6B6B80';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     var skipText = canSkip
       ? ((view && view.preferKeyHint) ? '点击 / 空格 立即继续 ›' : '轻点屏幕 立即继续 ›')
       : '结算中 · 稍候可跳过';
-    c.fillText(skipText, 224, skipY + 20.5, 198);
+    c.fillText(skipText, 224, skipY + 20.5, 202);
   }
 
   /* ---------- Certificate 2.0 Canvas Widgets + 100% Offline 750x1200 PNG Poster ---------- */
