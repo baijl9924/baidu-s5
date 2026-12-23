@@ -119,11 +119,11 @@
       fx = Math.max(minX, Math.min(maxX, fx));
 
       // 非底部纸扇专属提示时，分层锚定至引导胶囊上方清晰飘字带（避开两行手机 HUD、胶囊与炭炉顶沿）
-      var minHudY = lay.w <= 420 ? 98 : 66;
+      var minHudY = lay.isMobileLandscape ? 46 : (lay.w <= 420 ? 98 : 66);
       if (!keepLocalY) {
         var outerTop = lay.grillOuterTop || (lay.grillY - lay.grillR * 1.14);
         var guideTop = Math.max(minHudY + 20, outerTop - 30);
-        var floaterLaneY = (this._introHintVisible && lay.isDesktopWide) ? (guideTop - 22) : (outerTop - 20);
+        var floaterLaneY = (this._introHintVisible && lay.isDesktopWide && !lay.isMobileLandscape) ? (guideTop - 22) : (outerTop - 20);
         if (floaterLaneY < minHudY) floaterLaneY = minHudY;
         if (fy > floaterLaneY) fy = floaterLaneY;
         if (Math.abs(fx - lay.grillX) < lay.grillR * 0.9) {
@@ -134,7 +134,7 @@
     }
 
     // 垂直防撞槽（自动上错 27px，杜绝同时触发多个事件时文字撞车）
-    var floorY = lay && lay.w <= 420 ? 96 : 62;
+    var floorY = lay && lay.isMobileLandscape ? 46 : (lay && lay.w <= 420 ? 96 : 62);
     for (var pass = 0; pass < 6; pass++) {
       var collided = false;
       for (var k = 0; k < MAX_FLOATERS; k++) {
@@ -216,17 +216,24 @@
     }
   };
 
-  // 双端零遮挡刚性布局计算器（精确确保 375x667 左陶耳 >= 10px 屏边缝 & 右陶耳距黄铜铃 >= 12px）
+  // 双端零遮挡刚性布局计算器（含移动端横屏原生自适应、桌面矮窗与 375x667 零撞车）
   MochiRenderer.prototype.computeLayout = function (w, h) {
-    var safeTop = 54;
-    var safeBottom = 90;
-    var usableH = Math.max(240, h - safeTop - safeBottom);
     var isDesktopWide = w > h * 1.15;
+    var isMobileLandscape = isDesktopWide && h <= 460;
+    var isShortWide = isDesktopWide && h <= 560;
+    var isCoarsePointer = !!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
+    var showKeyHints = !isCoarsePointer && w >= 900;
+    var safeTop = isMobileLandscape ? 44 : 54;
+    var safeBottom = isMobileLandscape ? 14 : 90;
+    var usableH = Math.max(220, h - safeTop - safeBottom);
 
     var layout = {
       w: w,
       h: h,
       isDesktopWide: isDesktopWide,
+      isMobileLandscape: isMobileLandscape,
+      isShortWide: isShortWide,
+      showKeyHints: showKeyHints,
       grillX: w * 0.5,
       grillY: safeTop + usableH * 0.44,
       grillR: 108,
@@ -240,9 +247,57 @@
 
     var ingredients = global.MochiData.INGREDIENTS;
 
-    if (isDesktopWide) {
+    if (isMobileLandscape) {
+      // 移动端横屏（844x390 / 896x414 / 667x375）：左扇、中炭炉、右铃、底 5 碟，全高舒展零遮挡
+      var mDishR = Math.max(19, Math.min(24, h * 0.056));
+      var mDishY = h - safeBottom - mDishR - 15;
+      var mStageBot = mDishY - mDishR - 20;
+      var mStageTop = safeTop + 6;
+      var mStageH = Math.max(170, mStageBot - mStageTop);
+      layout.grillR = Math.max(66, Math.min(92, mStageH * 0.37, w * 0.13));
+      layout.grillX = w * 0.5;
+      layout.grillY = mStageTop + mStageH * 0.50;
+      layout.scale = layout.grillR / 114;
+
+      var mSideOff = Math.min(w * 0.25, layout.grillR + 108);
+      layout.fan = {
+        x: Math.max(48, layout.grillX - mSideOff),
+        y: layout.grillY + 2,
+        r: Math.max(25, Math.min(32, layout.grillR * 0.34))
+      };
+      layout.bell = {
+        x: Math.min(w - 58, layout.grillX + mSideOff),
+        y: Math.max(safeTop + 42, layout.grillY - 6),
+        r: Math.max(24, Math.min(30, layout.grillR * 0.32))
+      };
+
+      var mStep = Math.min(84, (w - 130) / 5.1);
+      var mStartX = layout.grillX - mStep * 2;
+      for (var mi = 0; mi < ingredients.length; mi++) {
+        layout.dishes.push({
+          id: ingredients[mi].id,
+          ing: ingredients[mi],
+          x: mStartX + mi * mStep,
+          y: mDishY,
+          r: mDishR
+        });
+      }
+
+      var mfw = 100, mfh = 30;
+      layout.finisherNori = {
+        x: Math.max(10, layout.fan.x - mfw * 0.5),
+        y: Math.min(mStageBot - mfh, layout.fan.y + layout.fan.r + 22),
+        w: mfw,
+        h: mfh
+      };
+      layout.finisherKinako = {
+        x: Math.min(w - mfw - 10, layout.bell.x - mfw * 0.5),
+        y: Math.min(mStageBot - mfh, layout.bell.y + layout.bell.r + 32),
+        w: mfw,
+        h: mfh
+      };
+    } else if (isDesktopWide) {
       // 桌面宽屏（1280x720 留足顶部飘字+胶囊分层空间；1280x500 矮窗完整露出呼吸糯叽全貌）
-      var isShortWide = h <= 560;
       var dishR = Math.max(21, Math.min(30, usableH * 0.062));
       var dishY = h - safeBottom - dishR - 18;
       var topClear = isShortWide ? 44 : 74;
@@ -428,9 +483,12 @@
       }
     }
 
-    // 12. 第一幕前 3.4 秒轻弧箭引导（位于炭炉外沿上方，飘字层在其上方留足间隙）
-    this._introHintVisible = state.mode === 'playing' && state.elapsedSec < 3.4 && phys.totalFlips === 0 && !phys.stretchActive && phys.coldResistTimer <= 0;
-    if (this._introHintVisible) {
+    // 12. 情境化 3 秒封馅引导（首泡出现触发「拖料入泡 -> 上拉翻面封馅」两步直觉弧线）与首局开场轻提示
+    var showSealGuide = state.mode === 'playing' && state.sealGuideTimer > 0 && phys.sealed.length === 0 && !phys.flipActive;
+    this._introHintVisible = state.mode === 'playing' && !showSealGuide && state.elapsedSec < 3.4 && phys.totalFlips === 0 && !phys.stretchActive && phys.coldResistTimer <= 0;
+    if (showSealGuide) {
+      this._renderSealGuide(ctx, layout, state, t);
+    } else if (this._introHintVisible) {
       this._renderIntroHint(ctx, layout, state.elapsedSec);
     }
 
@@ -1215,7 +1273,8 @@
         ctx.arc(bx, by, r * 0.45, 0, Math.PI * 2);
         ctx.fill();
 
-        var frac = Math.max(0, Math.min(1, b.lockTimer / 2.8));
+        var lockMax = b.lockMax || 3.2;
+        var frac = Math.max(0, Math.min(1, b.lockTimer / lockMax));
         ctx.strokeStyle = '#E5A224';
         ctx.lineWidth = 3.2 * sc;
         ctx.beginPath();
@@ -1551,7 +1610,7 @@
 
     var noriLabel = choice === 'nori'
       ? (lockSec > 0 ? ('海苔锁焦 ' + lockSec.toFixed(1) + 's') : '已选·海苔围兜')
-      : (choice === 'kinako' ? '二选一已锁' : '系海苔锁焦(Q)');
+      : (choice === 'kinako' ? '二选一已锁' : (layout.showKeyHints ? '系海苔锁焦(Q)' : '系海苔锁焦'));
     var noriBg = choice === 'kinako' ? '#E4DDD2' : (recNori ? '#D2F2DA' : '#DFEFE0');
     var noriBorder = choice === 'kinako' ? '#9C9082' : (recNori ? '#1E7A3C' : '#2D5E3A');
     var noriTxt = choice === 'kinako' ? '#85796C' : '#1A4A28';
@@ -1559,7 +1618,7 @@
 
     var kinakoLabel = choice === 'kinako'
       ? '已选·黄豆粉雨'
-      : (choice === 'nori' ? '二选一已锁' : '撒豆粉抢救(E)');
+      : (choice === 'nori' ? '二选一已锁' : (layout.showKeyHints ? '撒豆粉抢救(E)' : '撒豆粉抢救'));
     var kinakoBg = choice === 'nori' ? '#E4DDD2' : (recKinako ? '#FFE4A8' : '#FAECCF');
     var kinakoBorder = choice === 'nori' ? '#9C9082' : (recKinako ? '#C45A14' : '#9E6B24');
     var kinakoTxt = choice === 'nori' ? '#85796C' : '#733D0C';
@@ -1628,11 +1687,127 @@
     ctx.restore();
   };
 
+  // 3 秒情境化封馅两步可视化引导：首泡出现即以暖金动线直连底排配料碟 -> 鼓泡，锁泡后秒切上拉翻面提示
+  MochiRenderer.prototype._renderSealGuide = function (ctx, layout, state, t) {
+    var phys = state.physics;
+    var sc = layout.scale;
+    var phase = state.sealGuidePhase;
+    var targetBub = null;
+    for (var i = 0; i < phys.bubbles.length; i++) {
+      var b = phys.bubbles[i];
+      if (!b.active) continue;
+      if (phase === 2 && b.locked) { targetBub = b; break; }
+      if (phase === 1 && !b.locked && !b.lockedOnce) { targetBub = b; break; }
+    }
+    if (!targetBub) return;
+
+    var alpha = Math.min(1, state.sealGuideTimer / 0.55);
+    var bx = layout.grillX + targetBub.wx * sc;
+    var by = layout.grillY + targetBub.wy * sc - phys.stretchLift * sc;
+    var outerTop = layout.grillOuterTop || (layout.grillY - layout.grillR * 1.14);
+    var minBoxY = layout.isMobileLandscape ? 46 : (layout.isShortWide ? 52 : (layout.w <= 420 ? 94 : 62));
+    var boxY = Math.max(minBoxY, outerTop - 30);
+    var bob = Math.sin(t * 5.5) * 2;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.96;
+
+    if (phase === 1) {
+      // 动线：底排「黄油/芝士」碟 -> 鼓泡暖金脉动靶心
+      var dish = layout.dishes[0] || layout.dishes[1];
+      if (dish) {
+        var pulse = 0.52 + 0.42 * Math.sin(t * 8);
+        ctx.strokeStyle = 'rgba(232, 154, 24, ' + pulse.toFixed(2) + ')';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(dish.x, dish.y, dish.r + 5 + Math.sin(t * 8) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 鼓泡暖金呼吸靶环
+        var br = (targetBub.radius + 7) * sc + Math.sin(t * 10) * 2;
+        ctx.strokeStyle = '#E08A18';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 虚线动线与流动光点（从碟顶弧向鼓泡）
+        var sx = dish.x;
+        var sy = dish.y - dish.r - 4;
+        var ctrlX = (sx + bx) * 0.5 - 32 * sc;
+        var ctrlY = (sy + by) * 0.5;
+        ctx.strokeStyle = 'rgba(196, 114, 18, 0.88)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash(DASH_INTRO);
+        ctx.lineDashOffset = -t * 28;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by + br * 0.7);
+        ctx.stroke();
+        ctx.setLineDash(DASH_NONE);
+
+        var u = (t * 0.85) % 1;
+        var inv = 1 - u;
+        var dotX = inv * inv * sx + 2 * inv * u * ctrlX + u * u * bx;
+        var dotY = inv * inv * sy + 2 * inv * u * ctrlY + u * u * (by + br * 0.7);
+        ctx.fillStyle = '#FFE484';
+        ctx.strokeStyle = '#B85A14';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(dotX, dotY, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (phase === 2) {
+      // 锁泡后直接画上拉甩翻弧箭
+      var arcCx = layout.grillX + phys.faceX * sc;
+      var arcCy = layout.grillY + phys.faceY * sc - 12 * sc;
+      ctx.strokeStyle = '#B83B2A';
+      ctx.lineWidth = 2.6 * sc;
+      ctx.setLineDash(DASH_INTRO);
+      ctx.lineDashOffset = -t * 32;
+      ctx.beginPath();
+      ctx.arc(arcCx, arcCy, 62 * sc, Math.PI * 1.16, Math.PI * 1.78);
+      ctx.stroke();
+      ctx.setLineDash(DASH_NONE);
+      var tipX = arcCx + Math.cos(Math.PI * 1.78) * 62 * sc;
+      var tipY = arcCy + Math.sin(Math.PI * 1.78) * 62 * sc;
+      ctx.fillStyle = '#B83B2A';
+      ctx.beginPath();
+      ctx.moveTo(tipX + 6 * sc, tipY + 5 * sc);
+      ctx.lineTo(tipX - 5 * sc, tipY + 2 * sc);
+      ctx.lineTo(tipX + 2 * sc, tipY - 6 * sc);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    var guideTxt = phase === 2
+      ? '封馅第 2 步：趁锁泡上拉糯叽翻面！'
+      : (state.dragIngredient ? '对准闪光鼓泡松手锁泡！' : '封馅第 1 步：拖底排馅料进鼓泡锁泡');
+    var bw = Math.min(layout.w - 24, estimateBadgeWidth(guideTxt) + 6);
+    var px = Math.max(12, Math.min(layout.w - bw - 12, layout.grillX - bw * 0.5));
+    ctx.fillStyle = 'rgba(255, 246, 214, 0.97)';
+    ctx.strokeStyle = phase === 2 ? '#B83B2A' : '#C67B16';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(px, boxY + bob, bw, 24, 12);
+    else ctx.rect(px, boxY + bob, bw, 24);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '800 11.5px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = phase === 2 ? '#9C2B1A' : '#7A420E';
+    ctx.fillText(guideTxt, px + bw * 0.5, boxY + 15.8 + bob);
+    ctx.restore();
+  };
+
   MochiRenderer.prototype._renderIntroHint = function (ctx, layout, t) {
     var alpha = Math.max(0, 1 - Math.max(0, t - 2.3) / 1.1);
     var cx = layout.grillX;
     var outerTop = layout.grillOuterTop || (layout.grillY - layout.grillR * 1.14);
-    var boxY = Math.max(88, outerTop - 30);
+    var minBoxY = layout.isMobileLandscape ? 46 : (layout.isShortWide ? 52 : 88);
+    var boxY = Math.max(minBoxY, outerTop - 30);
     var bob = Math.sin(t * 5) * 2.5;
     var sc = layout.scale;
     ctx.save();

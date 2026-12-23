@@ -313,6 +313,16 @@ html, body {
   color: var(--ink-soft);
 }
 
+.desktop-keys-note {
+  display: inline;
+}
+
+@media (pointer: coarse), (max-width: 899px) {
+  .desktop-keys-note {
+    display: none;
+  }
+}
+
 .btn-stack {
   display: flex;
   flex-direction: column;
@@ -700,23 +710,100 @@ html, body {
   }
 }
 
-.rotate-guard {
-  display: none;
-}
-
-/* 严格限定真机粗指针横屏矮窗才提示旋转，绝不误杀桌面 1280x720 / 1280x500 */
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 520px) {
-  .rotate-guard {
-    display: flex;
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 9999;
+/* 移动端横屏原生自适应（844x390 / 896x414 / 667x375 直接可玩，零旋转遮罩）
+ * 顶部 HUD 单行左置避开右上 116x56 胶囊，首屏卡片停靠右侧露出左侧打盹糯叽全貌
+ */
+@media (orientation: landscape) and (max-height: 460px) {
+  .hud-top {
+    top: 8px;
+    top: calc(var(--safe-top) + 8px);
+    left: 10px;
+    right: 124px;
+    right: calc(var(--capsule-w) + 8px);
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .wood-tag {
+    min-height: 30px;
+    padding: 3px 8px;
+    font-size: 11.5px;
+  }
+  .wood-btn {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 3px 7px;
+    font-size: 11.5px;
+  }
+  .overlay {
+    padding: 46px 16px 12px 16px;
+    padding-top: calc(var(--safe-top) + 46px);
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+  .overlay.overlay-title {
     align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: var(--hinoki);
+    justify-content: flex-end;
+    padding: 58px 16px 12px 16px;
+    padding-top: calc(var(--safe-top) + 58px);
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(90deg, rgba(44, 33, 25, 0) 0%, rgba(44, 33, 25, 0) 56%, rgba(44, 33, 25, 0.14) 100%);
+  }
+  .overlay-title .title-card {
+    max-width: 292px;
+    padding: 9px 11px;
+  }
+  .title-head {
+    display: block;
+    margin-bottom: 5px;
+  }
+  .title-head-main {
+    margin-bottom: 2px;
+  }
+  .game-title {
+    font-size: 19px;
+  }
+  .game-subtitle {
+    font-size: 11px;
+  }
+  .title-tips {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+    margin-bottom: 7px;
+    padding: 4px;
+    font-size: 10px;
+  }
+  .result-card {
+    max-width: 480px;
+    padding: 10px 14px;
+  }
+  .result-head {
+    margin-bottom: 6px;
+  }
+  .result-dish-wrap,
+  #result-dish-canvas {
+    width: 64px;
+    height: 64px;
+  }
+  .res-score-big {
+    font-size: 20px;
+  }
+  .telemetry-grid {
+    margin-bottom: 6px;
+  }
+  .tele-item {
+    padding: 4px 3px;
+  }
+  .res-comment,
+  .res-dex-bar,
+  .res-next-goal {
+    margin-bottom: 5px;
+  }
+  .dex-card {
+    max-width: 520px;
+    padding: 10px 14px;
+  }
+  .dex-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    margin-bottom: 6px;
   }
 }
