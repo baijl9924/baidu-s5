@@ -8,12 +8,13 @@
     this.rainBus = null;
     this.staticGain = null;
     this.muted = false;
+    this.manualPaused = false;
     this.noiseBuf = null;
     this.rainRunning = false;
     this._bindVisibility();
   }
 
-  SwitchboardAudio.prototype._pauseBg = function () {
+  SwitchboardAudio.prototype._safeSuspend = function () {
     if (!this.ctx) return;
     try {
       var sp = this.ctx.suspend();
@@ -21,12 +22,30 @@
     } catch (e) {}
   };
 
-  SwitchboardAudio.prototype._resumeFg = function () {
-    if (!this.ctx || this.muted || document.hidden) return;
+  SwitchboardAudio.prototype._safeResume = function () {
+    if (!this.ctx || this.muted || this.manualPaused || document.hidden) return;
     try {
       var rp = this.ctx.resume();
       if (rp && typeof rp.catch === 'function') rp.catch(function () {});
     } catch (e) {}
+  };
+
+  SwitchboardAudio.prototype._pauseBg = function () {
+    this._safeSuspend();
+  };
+
+  SwitchboardAudio.prototype._resumeFg = function () {
+    this._safeResume();
+  };
+
+  SwitchboardAudio.prototype.setManualPaused = function (paused) {
+    this.manualPaused = !!paused;
+    if (this.manualPaused) {
+      this.setEavesdropStatic(false, false);
+      this._safeSuspend();
+    } else {
+      this._safeResume();
+    }
   };
 
   SwitchboardAudio.prototype._bindVisibility = function () {
@@ -89,8 +108,8 @@
         return false;
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended' && !document.hidden) {
-      try { this.ctx.resume(); } catch (e) {}
+    if (this.ctx && this.ctx.state === 'suspended' && !document.hidden && !this.manualPaused) {
+      this._safeResume();
     }
     return !!this.ctx;
   };
@@ -137,9 +156,9 @@
     this.muted = !!mute;
     if (!this.ctx) return;
     if (this.muted) {
-      try { this.ctx.suspend(); } catch (e) {}
-    } else if (!document.hidden) {
-      try { this.ctx.resume(); } catch (e) {}
+      this._safeSuspend();
+    } else if (!document.hidden && !this.manualPaused) {
+      this._safeResume();
     }
   };
 
@@ -221,6 +240,29 @@
       o.connect(g); g.connect(this.sfxBus);
       o.start(now + i * 0.055);
       o.stop(now + i * 0.055 + 0.22);
+    }
+  };
+
+  SwitchboardAudio.prototype.playSpikePreWarn = function () {
+    if (!this.ensure()) return;
+    var now = this.ctx.currentTime;
+    var steps = [
+      { t: 0.0, f1: 480, f2: 560, g: 0.09 },
+      { t: 0.45, f1: 620, f2: 740, g: 0.11 },
+      { t: 0.95, f1: 820, f2: 1020, g: 0.14 }
+    ];
+    for (var i = 0; i < steps.length; i++) {
+      var s = steps[i];
+      var o = this.ctx.createOscillator();
+      var g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(s.f1, now + s.t);
+      o.frequency.exponentialRampToValueAtTime(s.f2, now + s.t + 0.18);
+      g.gain.setValueAtTime(s.g, now + s.t);
+      g.gain.exponentialRampToValueAtTime(0.001, now + s.t + 0.22);
+      o.connect(g); g.connect(this.sfxBus);
+      o.start(now + s.t);
+      o.stop(now + s.t + 0.24);
     }
   };
 
