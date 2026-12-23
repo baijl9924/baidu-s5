@@ -11,6 +11,18 @@
     const elHeight = document.getElementById('hud-height');
     const elTeaLabel = document.getElementById('hud-tea-label');
     const elTeaFill = document.getElementById('hud-tea-fill');
+    const elTeaSec = document.getElementById('hud-tea-sec');
+    const elTiltLabel = document.getElementById('hud-tilt-label');
+    const elTiltNeedle = document.getElementById('hud-tilt-needle');
+    const elTiltDeg = document.getElementById('hud-tilt-deg');
+    const elAssetCard = document.getElementById('asset-card');
+    const elHudTools = document.querySelector('.hud-tools');
+    const elDesktopKeys = document.querySelector('.desktop-keys');
+    const elOpeningCoach = document.getElementById('opening-coach');
+    const elCoachGrace = document.getElementById('coach-grace-text');
+    const elCoachStep1 = document.getElementById('coach-step-1');
+    const elCoachStep2 = document.getElementById('coach-step-2');
+    const elCoachStep3 = document.getElementById('coach-step-3');
     const elWindText = document.getElementById('hud-wind-text');
     const elMultChip = document.getElementById('hud-mult-chip');
     const elMultLock = document.getElementById('hud-mult-lock');
@@ -63,6 +75,10 @@
     let sealShakeTimeout = 0;
     let slamWarnTimeout = 0;
     let milestoneTimeout = 0;
+    let lastUiActionTs = -9999;
+    let gameOverShownAt = 0;
+    const UI_CLICK_ISOLATION_MS = 160;
+    const GAMEOVER_KEY_LOCK_MS = 800;
 
     function triggerButtonClass(btn, cls, ms) {
       btn.classList.remove(cls);
@@ -99,22 +115,50 @@
       }, 2200);
     }
 
-    // Timestamp-based (320ms) pointerdown + click deduplication (immune to cancelled-pointer swallowing!)
+    // Strictly isolate HUD / Dock UI pointer interactions so clicks NEVER leak onto canvas or crane!
+    function isolateUiContainer(el) {
+      if (!el) return;
+      const stop = (e) => {
+        e.stopPropagation();
+        lastUiActionTs = performance.now();
+      };
+      el.addEventListener('pointerdown', stop);
+      el.addEventListener('mousedown', stop);
+      el.addEventListener('touchstart', stop, { passive: true });
+      el.addEventListener('click', stop);
+    }
+
+    // Timestamp-based (320ms) pointerdown + click deduplication with strict canvas isolation
     function bindInstantAction(el, fn) {
       if (!el) return;
       let lastPointerTs = -9999;
       el.addEventListener('pointerdown', (e) => {
-        if (e.button && e.button !== 0) return;
-        e.preventDefault();
         e.stopPropagation();
+        lastUiActionTs = performance.now();
+        if (e.button && e.button !== 0) {
+          e.preventDefault();
+          return;
+        }
+        e.preventDefault();
         lastPointerTs = performance.now();
         fn();
+        if (el.blur) el.blur();
       });
+      el.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        lastUiActionTs = performance.now();
+      });
+      el.addEventListener('touchstart', (e) => {
+        e.stopPropagation();
+        lastUiActionTs = performance.now();
+      }, { passive: true });
       el.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        lastUiActionTs = performance.now();
         if (performance.now() - lastPointerTs < 320) return;
         fn();
+        if (el.blur) el.blur();
       });
     }
 
@@ -213,6 +257,13 @@
       height: '',
       teaScale: -1,
       teaMode: '',
+      teaSec: '',
+      tiltZone: '',
+      tiltDeg: '',
+      tiltShift: '',
+      coachVisible: null,
+      coachGrace: '',
+      coachStage: '',
       wind: '',
       mult: '',
       locked: null,
@@ -226,6 +277,32 @@
       slamClass: '',
       dockDisabled: null,
     };
+
+    function resetHudCache() {
+      hudCache.score = '';
+      hudCache.height = '';
+      hudCache.teaScale = -1;
+      hudCache.teaMode = '';
+      hudCache.teaSec = '';
+      hudCache.tiltZone = '';
+      hudCache.tiltDeg = '';
+      hudCache.tiltShift = '';
+      hudCache.coachVisible = null;
+      hudCache.coachGrace = '';
+      hudCache.coachStage = '';
+      hudCache.wind = '';
+      hudCache.mult = '';
+      hudCache.locked = null;
+      hudCache.best = '';
+      hudCache.sealTitle = '';
+      hudCache.sealSub = '';
+      hudCache.sealClass = '';
+      hudCache.steamKey = '';
+      hudCache.slamTitle = '';
+      hudCache.slamSub = '';
+      hudCache.slamClass = '';
+      hudCache.dockDisabled = null;
+    }
 
     function syncMuteBtn() {
       btnMute.textContent = state.muted ? '声关' : '声开';
@@ -250,7 +327,7 @@
         elHeight.textContent = hStr;
       }
 
-      // GPU-composited scaleX() tea bar + 热茶 / 催工! / 快凉! status tag
+      // GPU-composited scaleX() tea bar + explicit remaining seconds + 保温/热茶/催工!/快凉! tag
       const teaRatio = Math.max(0, Math.min(1, state.teaTemp / 100));
       const teaQuant = Math.round(teaRatio * 200) / 200;
       if (force || hudCache.teaScale !== teaQuant) {
@@ -258,9 +335,22 @@
         elTeaFill.style.transform = 'scaleX(' + teaQuant.toFixed(3) + ')';
       }
 
+      const teaGraceFrozen = world.isTeaGraceFrozen();
+      const teaRemSec = world.getTeaRemainingSeconds();
+      const teaSecStr = teaRemSec <= 0
+        ? '0.0s'
+        : (teaRemSec < 9.95 ? (teaRemSec.toFixed(1) + 's') : (Math.round(teaRemSec) + 's'));
+      if (force || hudCache.teaSec !== teaSecStr) {
+        hudCache.teaSec = teaSecStr;
+        if (elTeaSec) elTeaSec.textContent = teaSecStr;
+      }
+
       let teaMode = 'warm';
       let teaLabel = '热茶';
-      if (state.teaTemp <= 18) {
+      if (teaGraceFrozen) {
+        teaMode = 'grace';
+        teaLabel = '保温';
+      } else if (state.teaTemp <= 18) {
         teaMode = 'cold';
         teaLabel = '快凉!';
       } else if (state.teaTemp <= 40) {
@@ -270,8 +360,84 @@
       if (force || hudCache.teaMode !== teaMode) {
         hudCache.teaMode = teaMode;
         elTeaLabel.textContent = teaLabel;
-        elTeaLabel.className = 'tea-tag ' + (teaMode === 'cold' ? 'is-cold' : (teaMode === 'urge' ? 'is-urge' : 'is-warm'));
+        const modeCls = teaMode === 'grace'
+          ? 'is-grace'
+          : (teaMode === 'cold' ? 'is-cold' : (teaMode === 'urge' ? 'is-urge' : 'is-warm'));
+        elTeaLabel.className = 'tea-tag ' + modeCls;
         elTeaFill.classList.toggle('is-cool', teaMode === 'cold');
+        elTeaFill.classList.toggle('is-grace', teaMode === 'grace');
+        if (elTeaSec) {
+          elTeaSec.className = 'tea-sec ' + modeCls;
+        }
+      }
+
+      // Visible Green / Yellow / Red Tilt Gauge (绿稳 → 黄微斜 → 红危斜)
+      const tilt = world.getTiltStatus();
+      const tiltShiftPct = (Math.max(-1, Math.min(1, tilt.norm)) * 46).toFixed(1) + '%';
+      if (force || hudCache.tiltShift !== tiltShiftPct) {
+        hudCache.tiltShift = tiltShiftPct;
+        if (elTiltNeedle) {
+          elTiltNeedle.style.transform = 'translateX(' + tiltShiftPct + ')';
+        }
+      }
+      const tiltDegStr = tilt.absDeg.toFixed(1) + '°';
+      if (force || hudCache.tiltDeg !== tiltDegStr) {
+        hudCache.tiltDeg = tiltDegStr;
+        if (elTiltDeg) elTiltDeg.textContent = tiltDegStr;
+      }
+      if (force || hudCache.tiltZone !== tilt.zone) {
+        hudCache.tiltZone = tilt.zone;
+        const zCls = tilt.zone === 'danger' ? 'is-danger' : (tilt.zone === 'warn' ? 'is-warn' : 'is-safe');
+        if (elTiltLabel) {
+          elTiltLabel.textContent = tilt.label;
+          elTiltLabel.className = 'tilt-tag ' + zCls;
+        }
+        if (elTiltDeg) {
+          elTiltDeg.className = 'tilt-deg ' + zCls;
+        }
+      }
+
+      // Crisp 3-step opening coach (clears naturally after first seal or stacking past 3rd layer)
+      const showCoach = (
+        state.phase === 'playing' &&
+        !world.ending.active &&
+        !world.sealing.active &&
+        !state.hasSealedOnce &&
+        state.sealedTiers.length === 0 &&
+        world.playerDropCount < 4
+      );
+      if (force || hudCache.coachVisible !== showCoach) {
+        hudCache.coachVisible = showCoach;
+        if (elOpeningCoach) elOpeningCoach.classList.toggle('is-hidden', !showCoach);
+      }
+      if (showCoach && elOpeningCoach) {
+        const graceLabel = teaGraceFrozen
+          ? ('首落前茶温暂缓 · ' + Math.ceil(world.openingGraceRemaining) + 's')
+          : '茶温倒计时已开启';
+        if (force || hudCache.coachGrace !== graceLabel) {
+          hudCache.coachGrace = graceLabel;
+          if (elCoachGrace) {
+            elCoachGrace.textContent = graceLabel;
+            elCoachGrace.classList.toggle('is-live', !teaGraceFrozen);
+          }
+        }
+        const nBareNow = state.bareLayers.length;
+        const stageKey = (nBareNow >= 3 ? 'seal' : (world.playerDroppedOnce ? 'stack' : 'aim')) + ':' + tilt.zone;
+        if (force || hudCache.coachStage !== stageKey) {
+          hudCache.coachStage = stageKey;
+          if (elCoachStep1) {
+            elCoachStep1.classList.toggle('is-active', nBareNow < 3);
+            elCoachStep1.classList.toggle('is-done', nBareNow >= 3);
+          }
+          if (elCoachStep2) {
+            elCoachStep2.classList.toggle('is-active', nBareNow >= 3);
+            elCoachStep2.classList.remove('is-done');
+          }
+          if (elCoachStep3) {
+            elCoachStep3.classList.toggle('is-active', nBareNow >= 3 || tilt.zone !== 'safe');
+            elCoachStep3.classList.remove('is-done');
+          }
+        }
       }
 
       const dir = world.windPreview > 12 ? '→' : (world.windPreview < -12 ? '←' : '·');
@@ -298,23 +464,37 @@
         elBestText.textContent = bestStr;
       }
 
-      // Seal button dynamic preview & single-source canSealNow() stability gate
+      // Seal button dynamic preview: full 100% seal, amber 70% "斜塔特价封顶", or 0.6s pre-input buffer!
       const nBare = state.bareLayers.length;
       const sealReady = world.canSealNow();
+      const sealBuffered = world.sealBufferTimer > 0;
+      const sealTilted = world.isTiltedForSeal();
       let sTitle = '贴牌封顶';
       let sSub = '草台 ' + nBare + '/3';
       let sClass = 'dock-btn seal-btn';
 
-      if (nBare >= 3) {
-        const preview = Caotai.calcSealPreview(state.bareLayers, state.greedTier, state.segmentAllCentered);
+      if (sealBuffered) {
+        sTitle = '待稳封顶…';
+        sSub = sealTilted ? '已预约 · 落稳7折封顶' : '已预约 · 落稳自动封顶';
+        sClass = 'dock-btn seal-btn is-buffered';
+      } else if (nBare >= 3) {
+        const preview = Caotai.calcSealPreview(state.bareLayers, state.greedTier, state.segmentAllCentered, sealTilted);
         if (sealReady) {
-          sTitle = '封顶 +' + Caotai.formatYen(preview).slice(1) + '!';
-          sSub = '×' + mult + ' · 立即变现';
-          sClass = 'dock-btn seal-btn is-ready';
+          if (sealTilted) {
+            sTitle = '斜塔特价 +' + Caotai.formatYen(preview).slice(1);
+            sSub = '7折封顶 · 拍正拿满价';
+            sClass = 'dock-btn seal-btn is-tilted-seal';
+          } else {
+            sTitle = '封顶 +' + Caotai.formatYen(preview).slice(1) + '!';
+            sSub = '×' + mult + ' · 稳塔满价';
+            sClass = 'dock-btn seal-btn is-ready';
+          }
         } else {
-          sTitle = '先拍正再封!';
-          sSub = '×' + mult + ' · 倾角超限';
-          sClass = 'dock-btn seal-btn is-unstable';
+          sTitle = sealTilted
+            ? ('斜塔特价 +' + Caotai.formatYen(preview).slice(1))
+            : ('封顶 +' + Caotai.formatYen(preview).slice(1) + '!');
+          sSub = '落稳中 · 可提前点预约';
+          sClass = sealTilted ? 'dock-btn seal-btn is-tilted-seal' : 'dock-btn seal-btn is-ready';
         }
       } else if (nBare > 0) {
         sSub = '草台 ' + nBare + '/3（×' + mult + '）';
@@ -383,10 +563,29 @@
 
     function startNewRun(autoDropFirst) {
       audio.unlock();
+      if (sealShakeTimeout) {
+        global.clearTimeout(sealShakeTimeout);
+        sealShakeTimeout = 0;
+      }
+      if (slamWarnTimeout) {
+        global.clearTimeout(slamWarnTimeout);
+        slamWarnTimeout = 0;
+      }
+      btnSeal.classList.remove('is-shake');
+      btnSlam.classList.remove('is-warn');
+
+      // Full clean reset across state, world, timers, pointer state, and HUD cache (fixes pause-restart stale tea!)
+      activeStagePointerId = null;
+      lastTs = 0;
+      if (!document.hidden) {
+        isHiddenOrBlurred = false;
+      }
       state.resetRun(true);
       renderer.clearBakedTiers();
       world.reset();
+      state.teaTemp = 100;
       state.phase = 'playing';
+      resetHudCache();
 
       stageEl.classList.remove('is-title');
       overlayTitle.classList.add('is-hidden');
@@ -399,12 +598,13 @@
       audio.setPlaying(true);
       audio.updateMusicMood(false, 0, 0, false, 0);
 
-      // Silky opening: clicking start drops the first red plastic stool straight onto pedestal within 1s!
+      // Silky opening: auto-drop the base red plastic stool cleanly without consuming first-run tea grace!
       if (autoDropFirst) {
         world.cranePhase = 0.04;
         world.craneX = 3.5;
+        world.craneVx = 0;
         world.craneBlockY = 126;
-        world.triggerDrop('gentle');
+        world.triggerDrop('gentle', true);
       }
 
       syncHUD(true);
@@ -427,17 +627,25 @@
     function resumeGame() {
       if (state.phase !== 'paused') return;
       state.phase = 'playing';
+      if (!document.hidden) {
+        isHiddenOrBlurred = false;
+      }
       overlayPause.classList.add('is-hidden');
       audio.setPlaying(true);
       const altRatio = Math.min(1, world.cameraY * 0.11 / 85);
       const windNorm = Math.min(1, Math.abs(world.windAccel) / 280);
       audio.updateMusicMood(world.isPanic, state.sealedTiers.length, altRatio, world.coyoteTimer > 0, windNorm);
       lastTs = 0;
+      syncHUD(true);
       ensureLoopRunning();
     }
 
     function showGameOver() {
       state.phase = 'gameover';
+      gameOverShownAt = performance.now();
+      if (document.activeElement && document.activeElement.blur) {
+        document.activeElement.blur();
+      }
       audio.setPlaying(false);
       audio.playStampThud();
 
@@ -447,6 +655,7 @@
         elActionDock.classList.add('is-disabled');
       }
       overlayPause.classList.add('is-hidden');
+      if (elOpeningCoach) elOpeningCoach.classList.add('is-hidden');
       hideMilestoneToast();
       world.clearFloatTexts();
       overlayGameOver.classList.remove('is-hidden');
@@ -479,6 +688,17 @@
     stageEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.target !== canvas) return;
+      if (performance.now() - lastUiActionTs < UI_CLICK_ISOLATION_MS) return;
+      if (e.composedPath) {
+        const path = e.composedPath();
+        for (let i = 0; i < path.length; i++) {
+          const node = path[i];
+          if (node && node.matches && node.matches('button, .action-dock, .hud-top, .hud-tools, .asset-card, .overlay, .coach-card')) {
+            return;
+          }
+        }
+      }
       if (state.phase !== 'playing' || world.ending.active) return;
       if (activeStagePointerId !== null && e.pointerId !== activeStagePointerId) return;
       activeStagePointerId = e.pointerId;
@@ -491,6 +711,12 @@
       syncHUD(false);
     });
 
+    isolateUiContainer(elAssetCard);
+    isolateUiContainer(elHudTools);
+    isolateUiContainer(elDesktopKeys);
+    isolateUiContainer(overlayPause);
+    isolateUiContainer(overlayGameOver);
+
     const clearStagePointer = (e) => {
       if (e.pointerId === activeStagePointerId) {
         activeStagePointerId = null;
@@ -501,12 +727,14 @@
 
     // Dual pointerdown + click bindings on all primary & tool buttons
     bindInstantAction(btnSeal, () => {
+      if (state.phase !== 'playing' || world.ending.active) return;
       audio.unlock();
       world.triggerSeal();
       syncHUD(false);
     });
 
     bindInstantAction(btnSlam, () => {
+      if (state.phase !== 'playing' || world.ending.active) return;
       audio.unlock();
       world.triggerDrop('slam');
       syncHUD(false);
@@ -545,7 +773,10 @@
       }
       if (state.phase === 'gameover') {
         if (code === 'Space' || code === 'Enter') {
-          startNewRun(true);
+          e.preventDefault();
+          if (performance.now() - gameOverShownAt >= GAMEOVER_KEY_LOCK_MS) {
+            startNewRun(true);
+          }
         }
         return;
       }

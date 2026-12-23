@@ -24,6 +24,22 @@
           <div class="tea-bar-wrap" aria-label="茶温余量">
             <div class="tea-bar-fill" id="hud-tea-fill"></div>
           </div>
+          <span class="tea-sec" id="hud-tea-sec">15s</span>
+        </div>
+        <div class="tilt-row" id="hud-tilt-row" aria-label="塔身倾角状态">
+          <span class="tilt-tag is-safe" id="hud-tilt-label">绿稳</span>
+          <div class="tilt-meter" id="hud-tilt-meter" aria-hidden="true">
+            <span class="tilt-seg seg-red-l"></span>
+            <span class="tilt-seg seg-yel-l"></span>
+            <span class="tilt-seg seg-grn"></span>
+            <span class="tilt-seg seg-yel-r"></span>
+            <span class="tilt-seg seg-red-r"></span>
+            <span class="tilt-center-mark"></span>
+            <span class="tilt-needle-track" id="hud-tilt-needle">
+              <span class="tilt-needle"></span>
+            </span>
+          </div>
+          <span class="tilt-deg" id="hud-tilt-deg">0.0°</span>
         </div>
         <div class="desktop-meta" id="desktop-meta">
           <span class="meta-chip" id="hud-wind-text">微风 0级</span>
@@ -47,6 +63,19 @@
 
     <!-- 轻量黑金高度里程碑喜报（非阻塞，自动淡出，严守顶部安全区下方） -->
     <div class="milestone-toast is-hidden" id="milestone-toast" aria-live="polite"></div>
+
+    <!-- 首局三步开工引导牌（非阻塞，首层封顶或叠过 3 层后自然清除） -->
+    <aside class="coach-card is-hidden" id="opening-coach" aria-live="polite">
+      <div class="coach-head">
+        <span class="coach-badge">开工三步诀</span>
+        <span class="coach-grace" id="coach-grace-text">首落前茶温暂缓 · 15s</span>
+      </div>
+      <ol class="coach-steps">
+        <li class="coach-step is-active" id="coach-step-1"><span class="step-num">1</span>找准虚影落点轻点放下</li>
+        <li class="coach-step" id="coach-step-2"><span class="step-num">2</span>叠满 3 层可点击封顶验茶</li>
+        <li class="coach-step" id="coach-step-3"><span class="step-num">3</span>尽量保持不歪拿满价</li>
+      </ol>
+    </aside>
 
     <!-- 开放式实景海报标题层（顶窄印刷标题牌 + 中央 100% 无遮挡工坊实景 + 底朱红大印开工键） -->
     <section class="title-stage-layer" id="overlay-title" aria-label="从容叠草台开屏">

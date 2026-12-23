@@ -140,7 +140,7 @@
 
     return {
       loadRecord() {
-        const defaults = { bestScore: 0, bestHeight: 0, muted: false, runCount: 0 };
+        const defaults = { bestScore: 0, bestHeight: 0, muted: false, runCount: 0, hasSealedOnce: false };
         const raw = readRaw(STORE_KEY);
         if (!raw) return defaults;
         try {
@@ -151,6 +151,7 @@
             bestHeight: Math.max(0, parseFloat(obj.bestHeight) || 0),
             muted: !!obj.muted,
             runCount: Math.max(0, parseInt(obj.runCount, 10) || 0),
+            hasSealedOnce: !!obj.hasSealedOnce,
           };
         } catch (_) {
           return defaults;
@@ -163,6 +164,7 @@
             bestHeight: Math.max(0, Math.round((rec.bestHeight || 0) * 10) / 10),
             muted: !!rec.muted,
             runCount: Math.max(0, Math.round(rec.runCount || 0)),
+            hasSealedOnce: !!rec.hasSealedOnce,
           }));
         } catch (_) {
           return false;
@@ -179,7 +181,7 @@
     return Math.min(32, 16 + 4 * (g - 5));
   }
 
-  function calcSealPreview(bareLayers, greedTier, allCentered) {
+  function calcSealPreview(bareLayers, greedTier, allCentered, isTilted) {
     if (!bareLayers || bareLayers.length === 0) return 0;
     let sumBase = 0;
     for (let i = 0; i < bareLayers.length; i++) {
@@ -188,7 +190,8 @@
     }
     const mult = getGreedMultiplier(greedTier);
     const bonus = allCentered && bareLayers.length >= 3 ? 1.2 : 1.0;
-    return Math.round(sumBase * mult * bonus);
+    const raw = Math.round(sumBase * mult * bonus);
+    return isTilted ? Math.round(raw * 0.7) : raw;
   }
 
   function formatYen(val) {
@@ -269,6 +272,8 @@
       muted: saved.muted,
       runCount: saved.runCount,
       runSerial: Math.max(1, saved.runCount),
+      hasSealedOnce: !!saved.hasSealedOnce,
+      tiltedSealCount: 0,
 
       // Push-your-luck economy
       greedTier: 0,
@@ -312,8 +317,16 @@
         bestHeight: state.bestHeight,
         muted: state.muted,
         runCount: state.runCount,
+        hasSealedOnce: state.hasSealedOnce,
       });
     }
+
+    state.markFirstSealDone = function markFirstSealDone() {
+      if (!this.hasSealedOnce) {
+        this.hasSealedOnce = true;
+        persistRecord();
+      }
+    };
 
     state.resetRun = function resetRun(countThisRun) {
       this.score = 0;
@@ -331,6 +344,7 @@
       this.highestMultiplier = 1;
       this.totalPiecesPlaced = 0;
       this.totalStoolsPlaced = 0;
+      this.tiltedSealCount = 0;
       this.sealedTiers.length = 0;
       this.bareLayers.length = 0;
       this.collapsedSnapshot.length = 0;

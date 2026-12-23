@@ -1321,7 +1321,7 @@
       return 10;
     }
 
-    function drawElevationRuler(world) {
+    function drawElevationRuler(world, state) {
       const rulerX = getRulerX();
       const topY = view.playTop + 8;
       const botY = view.groundScreenY - 6;
@@ -1330,7 +1330,16 @@
       const inkCol = isDarkSky ? 'rgba(244, 236, 220, 0.56)' : 'rgba(62, 50, 38, 0.48)';
       const boldCol = isDarkSky ? 'rgba(252, 245, 228, 0.85)' : 'rgba(46, 36, 28, 0.72)';
 
-      const showWindBadge = !view.isWide;
+      const coachActive = !!(
+        state &&
+        state.phase === 'playing' &&
+        !world.ending.active &&
+        !world.sealing.active &&
+        !state.hasSealedOnce &&
+        state.sealedTiers.length === 0 &&
+        world.playerDropCount < 4
+      );
+      const showWindBadge = !view.isWide && !coachActive;
       const windCenterY = topY + 12;
       const windBadgeBot = windCenterY + 9;
       // Keep ticks and labels strictly below wind badge bottom + >=8px padding so e.g. 60m NEVER overlaps wind badge!
@@ -1697,6 +1706,46 @@
       ctx.restore();
     }
 
+      // Subtle in-world tilt pill on the leaning side (opposite counterweight rescue sign, zero overlap!)
+    function drawTowerTiltBadge(world, state) {
+      const bare = state.bareLayers;
+      if (state.phase !== 'playing' || world.ending.active || bare.length === 0) return;
+      const tilt = world.getTiltStatus();
+      if (tilt.absDeg < 3.5) return;
+
+      const s = view.scale;
+      const punchPx = world.camPunchY * 0.45 * s;
+      const top = bare[bare.length - 1];
+      const leanSide = Math.sign(tilt.deg || 1);
+      const topScreenX = view.originX + world.topSurfaceX * s;
+      const topScreenY = view.groundScreenY - (world.topSurfaceY - world.cameraY) * s + punchPx;
+
+      const text = tilt.zone === 'danger'
+        ? (bare.length >= 3 ? ('危斜 ' + tilt.absDeg.toFixed(1) + '° · 7折可封') : ('危斜 ' + tilt.absDeg.toFixed(1) + '°'))
+        : ('微斜 ' + tilt.absDeg.toFixed(1) + '°');
+
+      ctx.save();
+      ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+      ctx.font = '800 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const tw = ctx.measureText(text).width;
+      const pw = tw + 12;
+      const ph = 20;
+      const px = clamp(topScreenX + leanSide * (top.w * 0.5 * s + pw * 0.5 + 8), pw * 0.5 + 8, view.cssW - pw * 0.5 - 8);
+      const py = clamp(topScreenY - 12 * s, view.playTop + 26, view.groundScreenY - 36);
+
+      ctx.fillStyle = tilt.zone === 'danger' ? 'rgba(143, 29, 20, 0.92)' : 'rgba(138, 86, 8, 0.90)';
+      ctx.strokeStyle = tilt.zone === 'danger' ? '#FFD07A' : '#FFF3C4';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(px - pw * 0.5, py - ph * 0.5, pw, ph);
+      ctx.strokeRect(px - pw * 0.5, py - ph * 0.5, pw, ph);
+
+      ctx.fillStyle = '#FFFDF5';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, px, py + 0.5);
+      ctx.restore();
+    }
+
     // ======================== 8. Main Frame Renderer ========================
     function render(world, state, beatState) {
       const dpr = view.dpr;
@@ -1708,7 +1757,7 @@
 
       // Hide left elevation ruler & wind badge on Title screen for gallery-clean poster framing!
       if (state.phase !== 'title') {
-        drawElevationRuler(world);
+        drawElevationRuler(world, state);
       }
 
       let shakeX = 0;
@@ -1810,22 +1859,29 @@
         }
       }
 
-      // Beat-synced gold-foil breathing halo along top edge when Seal-Ready!
+      // Beat-synced gold-foil (steady 100%) or warm amber (tilted 70% discount) halo along top edge when Seal-Ready!
       if (world.canSealNow() && bare.length > 0) {
         const top = bare[bare.length - 1];
         const bp = beatState ? beatState.beatPulse : 0;
+        const tiltedSeal = world.isTiltedForSeal();
         ctx.save();
         ctx.translate(world.topSurfaceX, -(world.topSurfaceY - camY));
         ctx.rotate(world.topSurfaceAngle);
         const hw = top.w * 0.49;
-        ctx.fillStyle = 'rgba(246, 206, 92, ' + (0.28 + bp * 0.42).toFixed(3) + ')';
+        ctx.fillStyle = tiltedSeal
+          ? 'rgba(232, 138, 44, ' + (0.30 + bp * 0.38).toFixed(3) + ')'
+          : 'rgba(246, 206, 92, ' + (0.28 + bp * 0.42).toFixed(3) + ')';
         ctx.fillRect(-hw, -4.5, hw * 2, 5.5);
-        ctx.strokeStyle = 'rgba(255, 250, 224, ' + (0.56 + bp * 0.42).toFixed(3) + ')';
+        ctx.strokeStyle = tiltedSeal
+          ? 'rgba(255, 224, 152, ' + (0.62 + bp * 0.36).toFixed(3) + ')'
+          : 'rgba(255, 250, 224, ' + (0.56 + bp * 0.42).toFixed(3) + ')';
         ctx.lineWidth = 1.8;
+        if (tiltedSeal) ctx.setLineDash([4, 3]);
         ctx.beginPath();
         ctx.moveTo(-hw + 1, -1.5);
         ctx.lineTo(hw - 1, -1.5);
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
       }
 
@@ -2019,51 +2075,92 @@
           const mat = Caotai.MATERIALS[state.currentPieceType];
           const swingAng = clamp(-world.craneVx * 0.00055, -0.09, 0.09);
 
-          // Live wind-predicted dashed trajectory + razor-sharp landing crosshair '+' during play
+          // Live momentum + wind predicted trajectory arc & honest dashed landing shadow during play
           if (state.phase === 'playing') {
             const pred = world.getPredictedLanding(false);
             const surfaceDrawY = -(pred.surfaceY - camY);
             const pieceBotY = blockDrawY + mat.h * 0.5 + 2;
 
             if (surfaceDrawY > pieceBotY + 8) {
+              const support = world.getSupportSurface();
+              const predDeltaX = pred.x - support.worldX;
+              const predLocalX = support.prevX + predDeltaX;
+              const ovL = Math.max(predLocalX - mat.w * 0.5, support.prevX - support.prevW * 0.5);
+              const ovR = Math.min(predLocalX + mat.w * 0.5, support.prevX + support.prevW * 0.5);
+              const ovRatio = (ovR - ovL) / mat.w;
+              const isAligned = Math.abs(predDeltaX) <= 10;
+              const willSlip = ovRatio < 0.34;
+              const hasDrift = Math.abs(pred.dxTotal) > 2.0;
+
               ctx.save();
               ctx.setLineDash([4, 4]);
-              // Subtle vertical reference line (exact Heavy Slam trajectory)
-              ctx.strokeStyle = 'rgba(255, 251, 242, 0.44)';
-              ctx.lineWidth = 1.3;
-              ctx.beginPath();
-              ctx.moveTo(pred.straightX, pieceBotY);
-              ctx.lineTo(pred.straightX, surfaceDrawY - 2);
-              ctx.stroke();
 
-              // Curved amber wind-drift arc to exact Gentle Drop touchdown point
-              if (Math.abs(pred.dxWind) > 2.5) {
-                ctx.strokeStyle = 'rgba(238, 178, 42, 0.82)';
-                ctx.lineWidth = 1.6;
+              // Faint vertical reference line (exact Heavy Slam trajectory) when momentum/wind shifts landing
+              if (hasDrift) {
+                ctx.strokeStyle = 'rgba(255, 251, 242, 0.30)';
+                ctx.lineWidth = 1.1;
                 ctx.beginPath();
                 ctx.moveTo(pred.straightX, pieceBotY);
-                ctx.quadraticCurveTo(
-                  pred.straightX + pred.dxWind * 0.36,
-                  (pieceBotY + surfaceDrawY) * 0.5,
-                  pred.x,
-                  surfaceDrawY - 2
-                );
+                ctx.lineTo(pred.straightX, surfaceDrawY - 2);
                 ctx.stroke();
               }
+
+              // Exact parabolic dashed trajectory accounting for crane horizontal momentum + wind drift
+              ctx.strokeStyle = isAligned
+                ? 'rgba(56, 158, 92, 0.88)'
+                : (willSlip ? 'rgba(196, 54, 40, 0.78)' : 'rgba(232, 168, 42, 0.86)');
+              ctx.lineWidth = 1.7;
+              ctx.beginPath();
+              ctx.moveTo(pred.straightX, pieceBotY);
+              const segs = 8;
+              for (let k = 1; k <= segs; k++) {
+                const u = k / segs;
+                const tx = pred.straightX + pred.dxMomentum * u + pred.dxWind * u * u;
+                const ty = lerp(pieceBotY, surfaceDrawY - 2, u * u);
+                ctx.lineTo(tx, ty);
+              }
+              ctx.stroke();
+
+              // Honest dashed predicted landing shadow footprint (exact piece width & height!)
+              const shadowCx = pred.x;
+              const shadowTopY = surfaceDrawY - mat.h;
+              ctx.fillStyle = isAligned
+                ? 'rgba(72, 174, 106, 0.22)'
+                : (willSlip ? 'rgba(196, 54, 40, 0.16)' : 'rgba(232, 168, 56, 0.16)');
+              ctx.fillRect(shadowCx - mat.w * 0.5, shadowTopY, mat.w, mat.h);
+
+              ctx.strokeStyle = isAligned
+                ? 'rgba(34, 128, 68, 0.94)'
+                : (willSlip ? 'rgba(186, 42, 30, 0.88)' : 'rgba(166, 102, 14, 0.88)');
+              ctx.lineWidth = 1.6;
+              ctx.setLineDash([5, 3]);
+              ctx.strokeRect(shadowCx - mat.w * 0.5, shadowTopY, mat.w, mat.h);
               ctx.setLineDash([]);
 
-              // Razor-sharp landing crosshair '+' with warm golden aligned halo (<= 8u)!
-              const support = world.getSupportSurface();
-              const isAligned = Math.abs(pred.x - support.worldX) <= 8;
+              // Subtle momentum lead chevron on shadow edge when swinging fast
+              if (Math.abs(pred.dxTotal) > 3.5) {
+                const dir = Math.sign(pred.dxTotal);
+                const tipX = shadowCx + dir * (mat.w * 0.5 + 6);
+                const midY = shadowTopY + mat.h * 0.5;
+                ctx.strokeStyle = isAligned ? '#228044' : '#B86A0E';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(tipX - dir * 4, midY - 4);
+                ctx.lineTo(tipX, midY);
+                ctx.lineTo(tipX - dir * 4, midY + 4);
+                ctx.stroke();
+              }
+
+              // Razor-sharp landing crosshair '+' at predicted center
               const px = pred.x;
               const py = surfaceDrawY - 2;
 
               if (isAligned) {
-                ctx.fillStyle = 'rgba(246, 206, 86, 0.28)';
+                ctx.fillStyle = 'rgba(72, 174, 106, 0.26)';
                 ctx.beginPath();
                 ctx.arc(px, py, 11.5, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.strokeStyle = 'rgba(255, 224, 118, 0.92)';
+                ctx.strokeStyle = 'rgba(255, 226, 124, 0.94)';
                 ctx.lineWidth = 1.5;
                 ctx.beginPath();
                 ctx.arc(px, py, 7.6, 0, Math.PI * 2);
@@ -2077,7 +2174,7 @@
               ctx.moveTo(px, py - 8); ctx.lineTo(px, py + 4);
               ctx.stroke();
 
-              ctx.strokeStyle = isAligned ? '#FFE584' : (Math.abs(pred.dxWind) > 2.5 ? '#FFE07D' : '#FFFDF5');
+              ctx.strokeStyle = isAligned ? '#A9F5B8' : (willSlip ? '#FFABA0' : '#FFE38A');
               ctx.lineWidth = 1.8;
               ctx.beginPath();
               ctx.moveTo(px - 7, py); ctx.lineTo(px + 7, py);
@@ -2187,7 +2284,8 @@
         }
       }
 
-      // --- L. Razor-Sharp Zero-Overlap Panic Rescue Sign (Screen Space) ---
+      // --- L. In-World Leaning-Side Tilt Pill & Zero-Overlap Panic Rescue Sign (Screen Space) ---
+      drawTowerTiltBadge(world, state);
       drawPanicRescueSign(world, state);
 
       // --- M. Electric 90ms Hitstop Speed-Lines + Golden Saucer Ring ---
@@ -2465,7 +2563,7 @@
 
       const playTop = isDesktop
         ? (cssH <= 560 ? 14 : 18)
-        : (isLandscapePhone ? 10 : 58);
+        : (isLandscapePhone ? 10 : 88);
       const dockReserve = isDesktop
         ? 98
         : (isLandscapePhone ? 92 : (cssH <= 700 ? 168 : 182));
