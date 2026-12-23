@@ -196,11 +196,12 @@ html, body {
   text-decoration: line-through;
 }
 
-/* 底部独立孔版油印「吨！」圆戳：中心 y = H - 122px，外沿严高于底部 88px 安全区 */
+/* 底部独立孔版油印「吨！」圆戳：按课桌高度动态锚定 --gulp-top，外沿严高于底部 88px 安全区 */
 .gulp-dock {
   position: fixed;
   left: 0;
   right: 0;
+  top: var(--gulp-top, auto);
   bottom: 93px;
   bottom: calc(var(--safe-bottom) + 5px);
   display: flex;
@@ -210,10 +211,14 @@ html, body {
   pointer-events: none;
 }
 
+.gulp-dock.has-anchor {
+  bottom: auto;
+}
+
 .gulp-stamp {
   pointer-events: auto;
-  width: 58px;
-  height: 58px;
+  width: var(--gulp-size, 62px);
+  height: var(--gulp-size, 62px);
   min-width: 58px;
   min-height: 58px;
   border-radius: 50%;
@@ -234,23 +239,31 @@ html, body {
 
 .gulp-stamp:active,
 .gulp-stamp.is-pressed {
-  transform: scale(0.90);
+  transform: scale(0.92);
   background: var(--vermilion);
   color: var(--paper);
+}
+
+.gulp-stamp.is-pouring {
+  border-color: var(--cobalt);
+  background: rgba(92, 174, 232, 0.28);
+  color: var(--cobalt-dark);
+  box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--water), 3px 3px 0 2px var(--ink);
+  transform: scale(0.95);
 }
 
 .gulp-stamp.is-golden {
   border-color: var(--cobalt);
   background: var(--cobalt);
   color: var(--paper);
-  box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--gold), 3px 3px 0 3px var(--ink);
+  box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--gold), 3px 3px 0 3px var(--ink);
 }
 
 .gulp-stamp.is-godlike {
   border-color: var(--vermilion);
   background: var(--gold);
   color: var(--ink);
-  box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--vermilion), 3px 3px 0 3px var(--ink);
+  box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--vermilion), 3px 3px 0 3px var(--ink);
 }
 
 .gulp-stamp.is-cooldown {
@@ -260,15 +273,16 @@ html, body {
 .gulp-char {
   font-size: 20px;
   font-weight: 900;
-  line-height: 1.05;
+  line-height: 1.04;
   letter-spacing: -0.02em;
 }
 
 .gulp-sub {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
   line-height: 1.1;
   margin-top: 1px;
+  white-space: nowrap;
 }
 
 /* 通用弹层与安全区：老内核 88px 硬兜底 + max() */
@@ -758,17 +772,6 @@ html, body {
   white-space: nowrap;
 }
 
-/* 桌面端宽屏：HUD 居中对齐主舞台上方，彻底留出左右双翼图鉴与账单 */
-@media (min-width: 960px) {
-  .hud-top {
-    left: 50%;
-    right: auto;
-    width: 356px;
-    max-width: 356px;
-    transform: translateX(-50%);
-  }
-}
-
 /* 桌面矮窗（如 1280x500）极致紧凑防裁切，且绝不压盖左右双翼 */
 @media (max-height: 560px) and (min-width: 720px) {
   .overlay-title {
@@ -884,6 +887,34 @@ html, body {
   }
 }
 
+/* 桌面端宽屏（置于 min-width:480px 之后防级联覆盖！）：HUD 居中对齐主舞台上方，彻底留出左右双翼图鉴与账单 */
+@media (min-width: 960px) {
+  .hud-top {
+    top: 12px;
+    left: 50%;
+    right: auto;
+    width: 380px;
+    max-width: calc(100vw - 260px);
+    transform: translateX(-50%);
+  }
+  .hud-readout {
+    padding: 5px 10px;
+  }
+  .hud-row {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .hud-row-sub {
+    font-size: 11.5px;
+  }
+  .gulp-char {
+    font-size: 23px;
+  }
+  .gulp-sub {
+    font-size: 11px;
+  }
+}
+
 /* 移动端横屏（如 844x390 / 896x414）无遮挡直接可玩：舞台居中完整等比展示，左右排布海报与「吨！」圆戳 */
 @media (orientation: landscape) and (max-height: 480px) and (max-width: 919px) {
   .overlay {
@@ -922,7 +953,9 @@ html, body {
     margin-top: 6px;
     font-size: 10px;
   }
-  .gulp-dock {
+  .gulp-dock,
+  .gulp-dock.has-anchor {
+    top: auto;
     left: auto;
     right: 28px;
     right: max(28px, calc(25% - 58px));
