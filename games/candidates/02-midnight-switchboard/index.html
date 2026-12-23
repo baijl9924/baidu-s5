@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>零点接线员</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d221c'/%3E%3Ccircle cx='32' cy='32' r='20' fill='%23d5a147'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%230b120f'/%3E%3Ccircle cx='32' cy='10' r='4' fill='%23ff6b4a'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
@@ -13,30 +14,38 @@
     <div id="stage-frame">
       <div id="exchange-bg" aria-hidden="true"></div>
 
-      <!-- 顶部次安全区状态栏（单行永不折行，桌面端全宽均衡） -->
+      <!-- 顶部次安全区状态栏（移动端严格避让右上 116x56 胶囊） -->
       <header id="hud-bar" class="hidden" aria-label="值班状态栏">
         <div class="clock-pill">
           <span class="clock-dot"></span>
           <strong id="hud-time">00:05</strong>
         </div>
-        <div class="meter-group">
-          <div class="mini-meter" title="警觉值：监听遭遇杂音尖峰会暴涨，关闭监听会缓慢回落">
-            <span>警觉</span>
-            <div class="bar-bg"><div class="bar-fill danger" id="bar-suspicion"></div></div>
-          </div>
-          <div class="mini-meter" title="已获核心证词">
-            <span>证词</span>
-            <strong id="hud-clues">0/5</strong>
-          </div>
-        </div>
         <div class="hud-btns">
-          <button type="button" class="icon-btn" id="btn-dossier" aria-label="案情卷宗">卷</button>
+          <button type="button" class="icon-btn icon-btn-wide" id="btn-pause" aria-label="暂停值班" aria-pressed="false">暂停</button>
+          <button type="button" class="icon-btn icon-btn-wide" id="btn-dossier" aria-label="案情卷宗">卷宗</button>
           <button type="button" class="icon-btn" id="btn-mute" aria-label="开关声音">音</button>
         </div>
       </header>
 
       <!-- 主值班交互区 -->
       <section id="play-area" class="hidden" aria-label="民国值班接线台">
+        <!-- 独立黄铜遥测条：醒目显示警觉百分比（含危险阈值）与证词计数 -->
+        <div class="telemetry-bar" id="telemetry-bar" aria-label="警觉与证词仪表">
+          <div class="alert-gauge" id="alert-gauge" title="警觉值：命中监听尖峰将暴涨 +26%，触及 100% 触发暗桩破门危机">
+            <span class="gauge-label">警觉</span>
+            <div class="bar-bg">
+              <div class="bar-fill danger" id="bar-suspicion"></div>
+              <span class="bar-thresh" aria-hidden="true"></span>
+            </div>
+            <strong class="alert-pct" id="hud-suspicion-pct">0%</strong>
+            <span class="alert-delta hidden" id="hud-alert-delta"></span>
+          </div>
+          <div class="clue-counter" id="clue-counter" title="已收录核心证词">
+            <span class="gauge-label">证词</span>
+            <strong id="hud-clues">0/5</strong>
+          </div>
+        </div>
+
         <!-- 上半：来电铭牌示波器 + 实时监听通话转录 -->
         <div class="transcript-panel" id="transcript-panel">
           <div class="call-header">
@@ -51,11 +60,23 @@
               <div class="caller-name" id="caller-name">博物院 · 沈知行</div>
               <div class="caller-status" id="caller-status">线路振铃中 · 等待插线转接</div>
             </div>
-            <canvas id="scope-canvas" width="104" height="32" aria-label="线路声波示波器"></canvas>
+            <canvas id="scope-canvas" width="192" height="60" aria-label="线路声波示波器"></canvas>
           </div>
 
-          <!-- 窃听流式截获进度条与杂音尖峰警报 -->
-          <div class="intercept-bar hidden" id="intercept-bar">
+          <!-- 首班开局三步操作引导（完成首次接线与监听后自动隐退） -->
+          <div class="onboarding-guide hidden" id="onboarding-guide" aria-label="夜班接线指引">
+            <div class="guide-steps">
+              <span class="guide-step active" id="guide-step-1">1. 拖动或点击亮灯插孔接通专线</span>
+              <span class="guide-arrow" aria-hidden="true">→</span>
+              <span class="guide-step" id="guide-step-2">2. 点监听钮窃听线索</span>
+              <span class="guide-arrow" aria-hidden="true">→</span>
+              <span class="guide-step" id="guide-step-3">3. 示波器红峰预警时立刻拔线/切离避险</span>
+            </div>
+            <button type="button" class="guide-dismiss" id="btn-dismiss-guide" aria-label="收起新手指引">✕</button>
+          </div>
+
+          <!-- 窃听流式截获进度条与 1.5s 杂音尖峰预警 -->
+          <div class="intercept-bar hidden" id="intercept-bar" role="status" aria-live="polite">
             <div class="intercept-head">
               <span id="intercept-status">截获密谈中……</span>
               <span id="intercept-pct">0%</span>
@@ -82,7 +103,7 @@
             </button>
           </div>
           <canvas id="board-canvas" aria-label="黄铜插线接线盘画布"></canvas>
-          <div class="board-hint" id="board-hint">拖线或依次点两孔接通（键盘 1-6 / E 键监听）</div>
+          <div class="board-hint" id="board-hint">拖线或依次点两孔接通（1-6 选孔 · E/空格监听 · Esc 暂停）</div>
         </div>
       </section>
 
@@ -115,8 +136,25 @@
         </div>
 
         <div class="title-cta">
+          <button type="button" class="btn-primary hidden" id="btn-resume-shift">继续值班 · 回到上次班次</button>
           <button type="button" class="btn-primary" id="btn-start-shift">戴上耳机 · 开始零点值班</button>
           <p class="unlock-note" id="title-unlock-note">已解锁结局：0 / 5</p>
+        </div>
+      </section>
+
+      <!-- 暂停菜单弹层（Esc 或点击暂停钮开启） -->
+      <section id="screen-pause" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+        <div class="dossier-card pause-card">
+          <div class="dossier-head">
+            <h2 id="pause-heading">值班已暂停</h2>
+            <button type="button" class="close-btn" id="btn-close-pause" aria-label="继续值班">✕</button>
+          </div>
+          <p class="pause-summary" id="pause-summary">当前进度已自动保存，计时器与示波器已冻结。</p>
+          <div class="pause-actions">
+            <button type="button" class="btn-primary" id="btn-pause-resume">继续值班（Esc）</button>
+            <button type="button" class="btn-secondary" id="btn-pause-restart">重开本局 · 重回 00:05</button>
+            <button type="button" class="btn-ghost" id="btn-pause-title">保存进度并返回封面</button>
+          </div>
         </div>
       </section>
 
@@ -127,7 +165,7 @@
             <h2 id="dossier-heading">海澄夜班 · 案情卷宗</h2>
             <button type="button" class="close-btn" id="btn-close-dossier" aria-label="关闭卷宗">✕</button>
           </div>
-          <p class="dossier-sub">接通后拨动「监听拨钮」实时截获密谈（见红灯杂音尖峰及时关钮避险），点击金色证词即可收录归档。</p>
+          <p class="dossier-sub">接通后拨动「监听拨钮」实时截获密谈（示波器出现 1.5 秒尖峰预警时请立刻切离避险），截获完毕自动归档卷宗。</p>
           <div class="clue-list" id="dossier-clue-list"></div>
           <div class="dossier-chars">
             <h3>总机分机档案</h3>
@@ -147,8 +185,8 @@
         </div>
       </section>
 
-      <!-- 终局报纸结算弹层 -->
-      <section id="screen-result" class="overlay-screen modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="result-heading">
+      <!-- 终局报纸结算弹层（含 700ms 过渡锁与错位底部重开按钮，杜绝双击穿透！） -->
+      <section id="screen-result" class="overlay-screen modal-backdrop result-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="result-heading">
         <div class="newspaper-card">
           <div class="paper-masthead">海澄晨报 · 民国二十五年特刊</div>
           <div class="ending-tag" id="res-ending-tag">真结局 1/5</div>
@@ -156,9 +194,11 @@
           <p class="paper-body" id="res-story"></p>
           <div class="paper-meta" id="res-meta"></div>
           <div class="result-actions">
-            <button type="button" class="btn-primary" id="btn-replay">重回 00:05 · 探索别样结局</button>
-            <button type="button" class="btn-secondary" id="btn-res-endings">查看结局图鉴</button>
-            <button type="button" class="btn-ghost" id="btn-res-title">返回封面</button>
+            <div class="result-actions-row">
+              <button type="button" class="btn-secondary" id="btn-res-endings">结局图鉴</button>
+              <button type="button" class="btn-ghost" id="btn-res-title">返回封面</button>
+            </div>
+            <button type="button" class="btn-primary result-replay-btn" id="btn-replay">重回 00:05 · 探索别样结局</button>
           </div>
         </div>
       </section>
