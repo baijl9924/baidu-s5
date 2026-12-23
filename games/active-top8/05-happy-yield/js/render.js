@@ -16,7 +16,8 @@
   var SLAB_REFLECTOR = 7;
   var SLAB_IRON_SOLID = 8;
   var SLAB_IRON_CRACK = 9;
-  var SLAB_COUNT = 10;
+  var SLAB_ARROW_ORANGE = 10;
+  var SLAB_COUNT = 11;
 
   // Hoisted setLineDash arrays to guarantee zero hot-loop array allocation
   var DASH_EMPTY = [];
@@ -24,19 +25,22 @@
   var DASH_RAY = [8, 6];
   var DASH_GHOST = [7, 7];
   var DASH_DOMINO = [5, 6];
+  var DASH_TEA_RING = [9, 6];
+  var DASH_BAIT = [5, 4];
   var DASH_CHARGE_TMP = [0, 0];
 
   var SLAB_SPECS = [
     { faceTop: '#EB7D60', face: '#E06B4F', faceBot: '#C95439', base: '#9B3A26', hi: 'rgba(255, 253, 245, 0.68)', rivets: false }, // 0 arrow calm
-    { faceTop: '#EA5842', face: '#DB4732', faceBot: '#C1331F', base: '#8E2216', hi: 'rgba(255, 248, 238, 0.70)', rivets: false }, // 1 arrow charging
-    { faceTop: '#F59E3A', face: '#EB8C28', faceBot: '#D17415', base: '#9E4B11', hi: 'rgba(255, 252, 234, 0.78)', rivets: false }, // 2 arrow golden
-    { faceTop: '#FBC03E', face: '#F2A922', faceBot: '#D98E0E', base: '#A6630D', hi: 'rgba(255, 254, 240, 0.84)', rivets: false }, // 3 arrow blazing
+    { faceTop: '#E8533D', face: '#D63D28', faceBot: '#B82B19', base: '#841D11', hi: 'rgba(255, 248, 238, 0.70)', rivets: false }, // 1 arrow charging (RED)
+    { faceTop: '#FFE46B', face: '#F7C628', faceBot: '#DFA310', base: '#9E6A08', hi: 'rgba(255, 255, 240, 0.88)', rivets: false }, // 2 arrow golden dodge window (GOLD)
+    { faceTop: '#FFF088', face: '#F8BE24', faceBot: '#DC940C', base: '#A6630D', hi: 'rgba(255, 254, 242, 0.90)', rivets: false }, // 3 arrow blazing
     { faceTop: '#8F4165', face: '#7B3354', faceBot: '#652442', base: '#4B1A31', hi: 'rgba(255, 240, 246, 0.62)', rivets: false }, // 4 pair calm
     { faceTop: '#FCE076', face: '#F7D259', faceBot: '#E3B93B', base: '#C99A22', hi: 'rgba(255, 255, 240, 0.84)', rivets: false }, // 5 happy normal
     { faceTop: '#FFF099', face: '#FCE074', faceBot: '#E8BD38', base: '#C98A14', hi: 'rgba(255, 255, 244, 0.90)', rivets: false }, // 6 happy serene
     { faceTop: '#2E8B9B', face: '#237887', faceBot: '#1A6270', base: '#154C57', hi: 'rgba(220, 248, 252, 0.62)', rivets: false }, // 7 reflector
     { faceTop: '#636B76', face: '#535A64', faceBot: '#424852', base: '#2E333B', hi: 'rgba(225, 232, 240, 0.42)', rivets: true },  // 8 iron solid
-    { faceTop: '#8E8176', face: '#7B6F65', faceBot: '#655A51', base: '#2E333B', hi: 'rgba(255, 242, 212, 0.50)', rivets: true }   // 9 iron cracking
+    { faceTop: '#8E8176', face: '#7B6F65', faceBot: '#655A51', base: '#2E333B', hi: 'rgba(255, 242, 212, 0.50)', rivets: true },  // 9 iron cracking
+    { faceTop: '#F79A3E', face: '#EA7B20', faceBot: '#CE6210', base: '#964209', hi: 'rgba(255, 250, 236, 0.78)', rivets: false }  // 10 arrow orange warning (ORANGE)
   ];
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -651,20 +655,49 @@
       return y + (face - slabSkirtRef * 0.45 * scale) * 0.5;
     }
 
-    // Parametric rounded-rectangle perimeter countdown ring using setLineDash
-    function drawChargeBorder(cx, cy, face, frac, isGolden, pulsePhase) {
+    // Parametric rounded-rectangle perimeter countdown ring + pulsing gold halo (RED -> ORANGE -> GOLD)
+    function drawChargeBorder(cx, cy, face, frac, chargePhase, goldFrac, pulsePhase) {
       var half = face * 0.5;
       var topH = face - slabSkirtRef * 0.45;
       var bx = cx - half;
       var by = cy - half;
       var rad = Math.max(6, face * 0.17);
       var perim = 2 * (face + topH);
-      var remain = Math.max(0, Math.min(1, frac));
-      var pad = isGolden ? 2.5 + Math.sin(pulsePhase * 18) * 1.4 : 1.5;
+      var isGolden = chargePhase === 'GOLD';
+      var isOrange = chargePhase === 'ORANGE';
+      var remain = Math.max(0, Math.min(1, isGolden ? goldFrac : frac));
+      var pulse = Math.sin(pulsePhase * 15);
+      var pad = isGolden ? (3.2 + pulse * 1.6) : (isOrange ? 2.2 + Math.sin(pulsePhase * 10) * 0.8 : 1.5);
 
       ctx.save();
-      ctx.lineWidth = isGolden ? 3.4 : 2.6;
-      ctx.strokeStyle = isGolden ? '#F5BD2E' : '#D93B26';
+      // High-contrast pulsing outer gold halo & radial countdown arc during GOLD dodge window!
+      if (isGolden) {
+        var ringR = face * (0.62 + 0.05 * pulse);
+        ctx.strokeStyle = '#FFE266';
+        ctx.globalAlpha = 0.48 + 0.25 * (0.5 + 0.5 * pulse);
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy - face * 0.02, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.96;
+        ctx.strokeStyle = '#C97A06';
+        ctx.lineWidth = 5.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy - face * 0.02, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * remain);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FFF199';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy - face * 0.02, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * remain);
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = 1.0;
+      ctx.lineWidth = isGolden ? 3.8 : (isOrange ? 3.1 : 2.6);
+      ctx.strokeStyle = isGolden ? '#F7C222' : (isOrange ? '#EA7B20' : '#D93B26');
       ctx.lineCap = 'round';
       DASH_CHARGE_TMP[0] = perim * remain;
       DASH_CHARGE_TMP[1] = perim;
@@ -717,10 +750,13 @@
     }
 
     // Swiss-Metro arrow + expressive forehead angry eyes with specular catchlights
-    function drawArrowPiece(cx, cy, face, dir, isPair, isCharging, isGolden, isBlazing, isDizzy, chargeFrac, clock, steamPhase) {
+    function drawArrowPiece(cx, cy, face, dir, isPair, isCharging, chargePhase, isBlazing, isDizzy, chargeFrac, goldFrac, clock, steamPhase) {
+      var isGolden = chargePhase === 'GOLD';
+      var isOrange = chargePhase === 'ORANGE';
       var slabIdx = isPair ? SLAB_PAIR_CALM : SLAB_ARROW_CALM;
       if (isBlazing) slabIdx = SLAB_ARROW_BLAZE;
       else if (isGolden) slabIdx = SLAB_ARROW_GOLD;
+      else if (isOrange) slabIdx = SLAB_ARROW_ORANGE;
       else if (isCharging) slabIdx = SLAB_ARROW_CHARGE;
 
       var midY = drawBakedSlab(cx, cy, face, slabIdx);
@@ -824,7 +860,7 @@
 
       // Charging steam wisps + perimeter countdown ring (zero rgba string concat!)
       if (isCharging) {
-        drawChargeBorder(cx, cy, face, chargeFrac, isGolden, clock);
+        drawChargeBorder(cx, cy, face, chargeFrac, chargePhase, goldFrac, clock);
         var puff = (steamPhase % 3.14) / 3.14;
         var bx = cx - face * 0.5;
         var rSteam = face * (0.068 + puff * 0.042);
@@ -1193,26 +1229,27 @@
         ctx.restore();
       }
 
-      // 2. Highlight safe orthogonal escape cells around H when H is under fire (zero rgba concat!)
+      // 2. Highlight honest safe orthogonal escape cells around H when H is under fire (zero rgba concat!)
       var halfS = pitch * 0.36;
       var brk = pitch * 0.14;
       var spulse = 0.55 + 0.35 * Math.sin(simState.clock * 7);
+      var inGoldCoach = simState.coach && simState.coach.phase === 'GOLD';
       if (simState.safeNeighbors.length > 0) {
         ctx.save();
-        ctx.fillStyle = '#1E6E54';
-        ctx.strokeStyle = '#1E6E54';
-        ctx.lineWidth = 2.2;
+        ctx.fillStyle = inGoldCoach ? '#F5BD2E' : '#1E6E54';
+        ctx.strokeStyle = inGoldCoach ? '#D98614' : '#1E6E54';
+        ctx.lineWidth = inGoldCoach ? 2.8 : 2.2;
         ctx.lineCap = 'round';
         for (var sn = 0; sn < simState.safeNeighbors.length; sn++) {
           var safe = simState.safeNeighbors[sn];
           var scx = bx0 + (safe.c + 0.5) * pitch;
           var scy = by0 + (safe.r + 0.5) * pitch;
 
-          ctx.globalAlpha = 0.09 + 0.05 * spulse;
+          ctx.globalAlpha = inGoldCoach ? (0.16 + 0.10 * spulse) : (0.09 + 0.05 * spulse);
           roundRectPath(ctx, scx - halfS, scy - halfS, halfS * 2, halfS * 2, 7);
           ctx.fill();
 
-          ctx.globalAlpha = 0.45 + 0.35 * spulse;
+          ctx.globalAlpha = inGoldCoach ? (0.72 + 0.25 * spulse) : (0.45 + 0.35 * spulse);
           ctx.beginPath();
           ctx.moveTo(scx - halfS, scy - halfS + brk);
           ctx.lineTo(scx - halfS, scy - halfS);
@@ -1230,11 +1267,129 @@
           ctx.lineTo(scx + halfS, scy + halfS);
           ctx.lineTo(scx + halfS, scy + halfS - brk);
           ctx.stroke();
+
+          // During GOLD window, draw a crisp outward directional chevron inside each safe escape cell!
+          if (inGoldCoach) {
+            var chx = scx;
+            var chy = scy;
+            var ddx = DC[safe.dir];
+            var ddy = DR[safe.dir];
+            var pxv = -ddy;
+            var pyv = ddx;
+            var cLen = pitch * 0.13;
+            ctx.strokeStyle = '#1E6E54';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(chx - ddx * cLen * 0.5 + pxv * cLen, chy - ddy * cLen * 0.5 + pyv * cLen);
+            ctx.lineTo(chx + ddx * cLen * 0.7, chy + ddy * cLen * 0.7);
+            ctx.lineTo(chx - ddx * cLen * 0.5 - pxv * cLen, chy - ddy * cLen * 0.5 - pyv * cLen);
+            ctx.stroke();
+            ctx.strokeStyle = '#D98614';
+            ctx.lineWidth = 2.8;
+          }
         }
         ctx.restore();
       }
 
-      // 3. Refracted dotted trajectory rays + alpha 0.42 ghost kill-line behind H
+      // 2b. Subtle crimson warning mark on adjacent empty cells that are STILL in a charging/domino kill line
+      if (simState.dangerNeighbors && simState.dangerNeighbors.length > 0 && simState.mode === 'PLAYING') {
+        ctx.save();
+        ctx.strokeStyle = '#C93824';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.34;
+        var xSz = pitch * 0.11;
+        for (var dn = 0; dn < simState.dangerNeighbors.length; dn++) {
+          var dng = simState.dangerNeighbors[dn];
+          var dcx = bx0 + (dng.c + 0.5) * pitch;
+          var dcy = by0 + (dng.r + 0.5) * pitch;
+          ctx.beginPath();
+          ctx.moveTo(dcx - xSz, dcy - xSz);
+          ctx.lineTo(dcx + xSz, dcy + xSz);
+          ctx.moveTo(dcx + xSz, dcy - xSz);
+          ctx.lineTo(dcx - xSz, dcy + xSz);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 2c. Visible Tea-Bait Effect Radius Ring + Lured-Target Tethers
+      if (simState.teaBait && simState.teaBait.active && simState.teaBait.timer > 0) {
+        var tb = simState.teaBait;
+        var tbFrac = Math.max(0, Math.min(1, tb.timer / Math.max(0.1, tb.maxTimer)));
+        var tbx = bx0 + (tb.c + 0.5) * pitch;
+        var tby = by0 + (tb.r + 0.5) * pitch;
+        var tbPulse = 0.5 + 0.5 * Math.sin(simState.clock * 9);
+        var radiusR = pitch * (1.58 + 0.08 * tbPulse);
+        var hasMulti = tb.targetCount >= 2;
+
+        ctx.save();
+        // Translucent warm jade/gold aroma disc
+        ctx.fillStyle = hasMulti ? '#F4C23E' : '#1E6E54';
+        ctx.globalAlpha = (hasMulti ? 0.11 : 0.09) * Math.min(1, tbFrac * 2.2);
+        ctx.beginPath();
+        ctx.arc(tbx, tby, radiusR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer crisp rotating dashed effect radius ring
+        ctx.strokeStyle = hasMulti ? '#D98614' : '#1E6E54';
+        ctx.globalAlpha = 0.78 * Math.min(1, tbFrac * 1.8);
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash(DASH_TEA_RING);
+        ctx.lineDashOffset = -dashShift * 0.9;
+        ctx.beginPath();
+        ctx.arc(tbx, tby, radiusR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner anchor tea-aroma ring
+        ctx.setLineDash(DASH_EMPTY);
+        ctx.strokeStyle = '#FAF6EC';
+        ctx.globalAlpha = 0.65 * Math.min(1, tbFrac * 2.0);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(tbx, tby, pitch * (0.56 + 0.06 * tbPulse), 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Subtle pulse rings around every lured target arrow so player immediately sees who took the bait!
+        if (tb.targetIds && tb.targetIds.length > 0) {
+          ctx.strokeStyle = hasMulti ? '#E69F18' : '#1E6E54';
+          ctx.lineWidth = 2.4;
+          ctx.globalAlpha = 0.72 * Math.min(1, tbFrac * 2.0);
+          for (var ti = 0; ti < simState.entities.length; ti++) {
+            var te = simState.entities[ti];
+            if (!te.alive) continue;
+            if (tb.targetIds.indexOf(te.id) !== -1) {
+              var tex = bx0 + (te.c + 0.5) * pitch;
+              var tey = by0 + (te.r + 0.5) * pitch;
+              ctx.beginPath();
+              ctx.arc(tex, tey, pitch * (0.48 + 0.05 * tbPulse), 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
+      } else if (simState.mode === 'PLAYING' && simState.flying.length === 0 &&
+                 (simState.teaReadyCount >= 2 || (simState.coach && simState.coach.showTeaReady))) {
+        // Gentle tea-ready aroma ring around Happy when drinking tea here will lure 2+ arrows!
+        var htx = bx0 + (simState.happy.c + 0.5) * pitch;
+        var hty = by0 + (simState.happy.r + 0.5) * pitch;
+        ctx.save();
+        ctx.strokeStyle = '#1E6E54';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash(DASH_TEA_RING);
+        ctx.lineDashOffset = -dashShift * 0.6;
+        for (var rk = 0; rk < 2; rk++) {
+          var rp = (simState.clock * 0.85 + rk * 0.5) % 1.0;
+          ctx.globalAlpha = (1 - rp) * 0.62;
+          ctx.beginPath();
+          ctx.arc(htx, hty, pitch * (0.46 + rp * 0.65), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.setLineDash(DASH_EMPTY);
+        ctx.restore();
+      }
+
+      // 3. Refracted dotted trajectory rays (RED -> ORANGE -> GOLD) + alpha 0.42 ghost kill-line behind H
       for (var p = 0; p < previews.length; p++) {
         var pr = previews[p];
         if (!pr.ent || !pr.ent.alive || pr.cells.length === 0) continue;
@@ -1244,7 +1399,7 @@
         var limitIdx = pr.truncateAtIndex >= 0 ? pr.truncateAtIndex : pr.cells.length - 1;
         var baseColor = pr.hypothetical
           ? 'rgba(35, 120, 135, 0.55)'
-          : (pr.isGolden ? '#E69F18' : '#CC3B28');
+          : (pr.chargePhase === 'GOLD' ? '#F2B212' : (pr.chargePhase === 'ORANGE' ? '#E87416' : '#CC3B28'));
 
         // Find crossing index if ray passes through H
         var hCrossIdx = -1;
@@ -1258,7 +1413,7 @@
 
         ctx.save();
         ctx.strokeStyle = baseColor;
-        ctx.lineWidth = pr.isGolden ? 4.2 : 3.2;
+        ctx.lineWidth = pr.chargePhase === 'GOLD' ? 4.6 : (pr.chargePhase === 'ORANGE' ? 3.8 : 3.2);
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.setLineDash(DASH_RAY);
@@ -1272,8 +1427,8 @@
 
         // Ghost kill-line behind H at alpha 0.42
         if (hCrossIdx >= 0 && hCrossIdx < limitIdx && pr.truncateAtIndex < 0) {
-          ctx.globalAlpha = 0.42;
-          ctx.strokeStyle = pr.isGolden ? '#E69F18' : '#CC3B28';
+          ctx.globalAlpha = 0.45;
+          ctx.strokeStyle = pr.chargePhase === 'GOLD' ? '#F2B212' : (pr.chargePhase === 'ORANGE' ? '#E87416' : '#CC3B28');
           ctx.lineWidth = 3.2;
           ctx.setLineDash(DASH_GHOST);
           ctx.beginPath();
@@ -1299,9 +1454,9 @@
             var seg = pr.dominoSegments[ds];
             if (seg.pts.length < 2) continue;
             ctx.save();
-            ctx.globalAlpha = Math.min(0.65, (0.36 - seg.hop * 0.09) * boostA);
+            ctx.globalAlpha = Math.min(0.68, (0.38 - seg.hop * 0.055) * boostA);
             ctx.strokeStyle = '#1E6E54';
-            ctx.lineWidth = Math.max(1.8, 2.8 - seg.hop * 0.4);
+            ctx.lineWidth = Math.max(1.8, 2.9 - seg.hop * 0.25);
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
             ctx.setLineDash(DASH_DOMINO);
@@ -1361,31 +1516,106 @@
     }
 
     // =========================================================================
-    // OUT-OF-BOARD ONBOARDING PILLS (NEVER COVER GRID TILES OR BRACKETS)
+    // SINGLE UNIFIED OUT-OF-BOARD ENAMEL COACH BANNER (NEVER COVERS GRID TILES)
     // + Cached text width (ZERO per-frame ctx.measureText!)
     // =========================================================================
     var PILL_FONT = '700 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    function drawOutOfBoardPill(text, bgColor, textColor) {
+    var BADGE_FONT = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+
+    var COACH_TONES = {
+      green:  { bg: '#1E6E54', badgeBg: '#FAF6EC', badgeTxt: '#134A38', txt: '#FAF6EC', border: '#FAF6EC' },
+      teal:   { bg: '#1D6472', badgeBg: '#FAF6EC', badgeTxt: '#154C57', txt: '#FAF6EC', border: '#FAF6EC' },
+      red:    { bg: '#9E2A1C', badgeBg: '#FFF0EC', badgeTxt: '#A62314', txt: '#FFFBF2', border: '#F5C4B8' },
+      orange: { bg: '#C66010', badgeBg: '#FFF4DE', badgeTxt: '#A84D08', txt: '#FFFBF2', border: '#FFE0A3' },
+      gold:   { bg: '#D68608', badgeBg: '#26221E', badgeTxt: '#FFE36E', txt: '#FFFDF2', border: '#FFF0A0' },
+      purple: { bg: '#6C2A49', badgeBg: '#FAF6EC', badgeTxt: '#5A1F3B', txt: '#FFFBF2', border: '#F2D0E0' },
+      ink:    { bg: '#26221E', badgeBg: '#F4C23E', badgeTxt: '#26221E', txt: '#FAF6EC', border: '#FAF6EC' }
+    };
+
+    function drawUnifiedCoachBanner(coach, clock) {
+      if (!coach || !coach.text) return;
+      var style = COACH_TONES[coach.tone] || COACH_TONES.green;
+      var badge = coach.badge || '';
+      var text = coach.text;
       var tw = getCachedTextWidth(PILL_FONT, text);
-      var pw = tw + 22;
-      var ph = 24;
+      var bw = badge ? (getCachedTextWidth(BADGE_FONT, badge) + 12) : 0;
+      var gap = badge ? 8 : 0;
+      var padX = 12;
+      var maxAllowedW = Math.max(200, view.cssW - 18);
+      var pw = Math.min(maxAllowedW, padX * 2 + bw + gap + tw);
+      var ph = 27;
       var boardCX = view.boardX + view.boardSize * 0.5;
-      var px = Math.max(10, Math.min(view.cssW - pw - 10, boardCX - pw * 0.5));
-      var py = Math.min(view.cssH - 88 - ph - 6, view.pillY - ph * 0.5);
+      var px = Math.max(9, Math.min(view.cssW - pw - 9, boardCX - pw * 0.5));
+      var py = Math.min(view.cssH - 88 - ph - 5, view.pillY - ph * 0.5);
 
       ctx.save();
-      ctx.fillStyle = bgColor || 'rgba(38, 34, 30, 0.90)';
-      roundRectPath(ctx, px, py, pw, ph, 12);
+      if (coach.tone === 'gold') {
+        var gp = 0.5 + 0.5 * Math.sin(clock * 14);
+        ctx.fillStyle = '#FFE36E';
+        ctx.globalAlpha = 0.34 + gp * 0.24;
+        roundRectPath(ctx, px - 3, py - 3, pw + 6, ph + 6, 15);
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+      }
+
+      ctx.fillStyle = style.bg;
+      roundRectPath(ctx, px, py, pw, ph, 13);
       ctx.fill();
-      ctx.strokeStyle = '#FAF6EC';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = style.border;
+      ctx.lineWidth = coach.tone === 'gold' ? 2.0 : 1.4;
       ctx.stroke();
 
+      var curX = px + padX;
+      var midY = py + ph * 0.5 + 0.5;
+      if (badge) {
+        var bh = 18;
+        ctx.fillStyle = style.badgeBg;
+        roundRectPath(ctx, curX - 2, py + (ph - bh) * 0.5, bw, bh, 9);
+        ctx.fill();
+        ctx.font = BADGE_FONT;
+        ctx.fillStyle = style.badgeTxt;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badge, curX - 2 + bw * 0.5, midY);
+        curX += bw + gap - 2;
+      }
+
       ctx.font = PILL_FONT;
-      ctx.fillStyle = textColor || '#FAF6EC';
-      ctx.textAlign = 'center';
+      ctx.fillStyle = style.txt;
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, px + pw * 0.5, py + ph * 0.5 + 0.5);
+      var availTextW = Math.max(60, px + pw - padX - curX);
+      ctx.fillText(text, curX, midY, availTextW);
+      ctx.restore();
+    }
+
+    function drawBaitFootprint(cx, cy, pitch, clock) {
+      var pulse = 0.5 + 0.5 * Math.sin(clock * 8.5);
+      var half = pitch * 0.40;
+      ctx.save();
+      ctx.fillStyle = '#F5BD2E';
+      ctx.globalAlpha = 0.16 + 0.12 * pulse;
+      roundRectPath(ctx, cx - half, cy - half, half * 2, half * 2, 8);
+      ctx.fill();
+
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = '#C97A06';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash(DASH_BAIT);
+      ctx.lineDashOffset = -(clock * 26) % 18;
+      roundRectPath(ctx, cx - half, cy - half, half * 2, half * 2, 8);
+      ctx.stroke();
+      ctx.setLineDash(DASH_EMPTY);
+
+      // Twin crisp footprint soles inside the bait tile
+      var fW = pitch * 0.105;
+      var fH = pitch * 0.175;
+      ctx.fillStyle = '#26221E';
+      ctx.globalAlpha = 0.72 + 0.22 * pulse;
+      ctx.beginPath();
+      ctx.ellipse(cx - pitch * 0.12, cy - pitch * 0.04, fW, fH, -0.14, 0, Math.PI * 2);
+      ctx.ellipse(cx + pitch * 0.12, cy + pitch * 0.06, fW, fH, 0.14, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -1394,9 +1624,11 @@
       var pitch = view.cellPitch;
       var bx0 = view.boardX + view.gridPad;
       var by0 = view.boardY + view.gridPad;
+      var coach = simState.coach;
+      if (!coach) return;
 
-      // Wave 1: Animated translucent swipe arc inviting upward sidestep (zero rgba concat!)
-      if (simState.wave === 1 && !simState.hintWave1Done && simState.flying.length === 0) {
+      // 1. Wave 1: Animated translucent swipe arc inviting upward sidestep (shown on live title & playing until 1st move)
+      if (coach.showSwipeArc && simState.flying.length === 0) {
         var hcx = bx0 + (simState.happy.c + 0.5) * pitch;
         var hcy = by0 + (simState.happy.r + 0.5) * pitch;
         var upY = by0 + (Math.max(0, simState.happy.r - 1) + 0.5) * pitch;
@@ -1425,24 +1657,20 @@
         ctx.fill();
         ctx.stroke();
         ctx.restore();
-
-        if (simState.mode === 'PLAYING') {
-          drawOutOfBoardPill('上下滑动任意处，滑步让开红箭');
-        }
       }
 
       if (simState.mode !== 'PLAYING') return;
 
-      // Wave 2: Pulsing ring + chevron on reflector (2,4) until tapped; pill strictly BELOW board
-      if (simState.wave === 2 && !simState.hintWave2Tapped) {
-        var rcx = bx0 + 4.5 * pitch;
-        var rcy = by0 + 2.5 * pitch;
+      // 2. Highlighted target reflector (W2 or W5 ONLY when that reflector still needs flipping!)
+      if (coach.highlightCell && simState.flying.length === 0) {
+        var rcx = bx0 + (coach.highlightCell.c + 0.5) * pitch;
+        var rcy = by0 + (coach.highlightCell.r + 0.5) * pitch;
         var bob = Math.sin(t * 7.5) * 4;
         var rPulse = 0.5 + 0.5 * Math.sin(t * 6);
         ctx.save();
         ctx.strokeStyle = '#E6A825';
-        ctx.globalAlpha = 0.45 + rPulse * 0.45;
-        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.50 + rPulse * 0.45;
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
         ctx.arc(rcx, rcy, pitch * (0.46 + rPulse * 0.08), 0, Math.PI * 2);
         ctx.stroke();
@@ -1460,60 +1688,60 @@
         ctx.fill();
         ctx.stroke();
         ctx.restore();
-
-        drawOutOfBoardPill('轻点湖蓝折返牌翻面，再滑步五连清场', '#1E6E54', '#FAF6EC');
       }
 
-      // Wave 3: Golden border cue pill strictly BELOW board
-      if (simState.wave === 3 && simState.flying.length === 0) {
-        var charger = null;
-        for (var i = 0; i < simState.entities.length; i++) {
-          var e = simState.entities[i];
-          if (e.alive && e.type === 'ARROW' && e.chargeState === 'CHARGING') {
-            charger = e;
-            break;
+      // 3. Wave 3 Bait Tile Footprint when Happy is outside the charger's line
+      if (coach.baitCell && simState.flying.length === 0) {
+        var bcx = bx0 + (coach.baitCell.c + 0.5) * pitch;
+        var bcy = by0 + (coach.baitCell.r + 0.5) * pitch;
+        drawBaitFootprint(bcx, bcy, pitch, t);
+      }
+
+      // 4. High-contrast pulsing Gold Dodge Ring right around Happy whenever an aimed charger is in GOLD!
+      if (coach.phase === 'GOLD' && simState.flying.length === 0) {
+        var minGoldFrac = 1.0;
+        var foundGold = false;
+        var gw = simState.GOLDEN_WINDOW || 1.25;
+        for (var gi = 0; gi < simState.previews.length; gi++) {
+          var gp = simState.previews[gi];
+          if (gp.isCharging && gp.hitsHappy && gp.chargePhase === 'GOLD' && gp.ent) {
+            var gf = Math.max(0, Math.min(1, gp.ent.chargeTime / gw));
+            if (gf < minGoldFrac) minGoldFrac = gf;
+            foundGold = true;
           }
         }
-        if (charger) {
-          var isGold = charger.chargeTime <= 0.60;
-          drawOutOfBoardPill(
-            isGold ? '金光亮了！快滑步退让！' : '等边框亮起金光再滑步退让',
-            isGold ? '#D98614' : 'rgba(38, 34, 30, 0.88)',
-            '#FFFBF0'
-          );
-        }
-      }
-
-      // Wave 4: 2-step Tea-Taunt + Swipe-Aside onboarding; pill strictly BELOW board
-      if (simState.wave === 4 && simState.flying.length === 0) {
-        if (!simState.hintWave4Taunted) {
-          var h4x = bx0 + (simState.happy.c + 0.5) * pitch;
-          var h4y = by0 + (simState.happy.r + 0.5) * pitch;
+        if (foundGold) {
+          var hx = bx0 + (simState.happy.vx + 0.5) * pitch;
+          var hy = by0 + (simState.happy.vy + 0.5) * pitch;
+          var gPulse = 0.5 + 0.5 * Math.sin(t * 16);
+          var gRad = pitch * (0.56 + 0.05 * gPulse);
           ctx.save();
-          ctx.strokeStyle = '#1E6E54';
-          ctx.lineWidth = 2.4;
-          for (var k = 0; k < 2; k++) {
-            var rp = (t * 0.9 + k * 0.5) % 1.0;
-            ctx.globalAlpha = (1 - rp) * 0.72;
-            ctx.beginPath();
-            ctx.arc(h4x, h4y, pitch * (0.38 + rp * 0.44), 0, Math.PI * 2);
-            ctx.stroke();
-          }
+          ctx.strokeStyle = '#FFE36E';
+          ctx.globalAlpha = 0.42 + 0.30 * gPulse;
+          ctx.lineWidth = 5.5;
+          ctx.beginPath();
+          ctx.arc(hx, hy, gRad, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.96;
+          ctx.strokeStyle = '#C97A06';
+          ctx.lineWidth = 4.6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(hx, hy, gRad, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * minGoldFrac);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#FFF7B8';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(hx, hy, gRad, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * minGoldFrac);
+          ctx.stroke();
           ctx.restore();
-          drawOutOfBoardPill('轻点主角喝茶引双箭，红线锁定后立刻滑步让开！', '#1E6E54', '#FAF6EC');
-        } else {
-          var w4Charging = 0;
-          for (var w4i = 0; w4i < simState.entities.length; w4i++) {
-            var w4e = simState.entities[w4i];
-            if (w4e.alive && (w4e.type === 'ARROW' || w4e.type === 'PAIR') && w4e.chargeState === 'CHARGING') {
-              w4Charging++;
-            }
-          }
-          if (simState.happy.teaTriggerTimer > 0 || (w4Charging >= 2 && simState.safeNeighbors.length > 0)) {
-            drawOutOfBoardPill('红线已锁定！立刻滑步让开引爆互撞！', '#D98614', '#FFFBF0');
-          }
         }
       }
+
+      // 5. Single Unified Enamel Coach Banner strictly BELOW board
+      drawUnifiedCoachBanner(coach, t);
     }
 
     // =========================================================================
@@ -1700,19 +1928,21 @@
           drawIronPiece(ptx + jx, pty + jy, face, ent);
         } else {
           var isCh = ent.chargeState === 'CHARGING';
-          var isGold = isCh && ent.chargeTime <= 0.60;
+          var cPh = isCh ? (ent.chargePhase || 'RED') : 'NONE';
           var frac = isCh ? (ent.chargeTime / Math.max(0.1, ent.chargeMax)) : 1;
+          var gWin = simState.GOLDEN_WINDOW || 1.25;
+          var gFrac = isCh ? Math.max(0, Math.min(1, ent.chargeTime / gWin)) : 1;
           drawArrowPiece(
             ptx + jx, pty + jy, face, ent.dir,
-            ent.type === 'PAIR', isCh, isGold, false, false, frac, clk, ent.steamPhase
+            ent.type === 'PAIR', isCh, cPh, false, false, frac, gFrac, clk, ent.steamPhase
           );
         }
       }
 
-      // 10. Draw Happy Protagonist (H)
+      // 10. Draw Happy Protagonist (H) + Grace / Invuln / Hit Rings
       var hpx = bx0 + (simState.happy.vx + 0.5) * pitch;
       var hpy = by0 + (simState.happy.vy + 0.5) * pitch;
-      var blinkAlpha = (simState.happy.invulnTimer > 0 && Math.floor(clk * 14) % 2 === 0) ? 0.58 : 1.0;
+      var blinkAlpha = (simState.happy.invulnTimer > 0 && simState.graceTimer <= 0 && Math.floor(clk * 14) % 2 === 0) ? 0.58 : 1.0;
       if (blinkAlpha < 1.0) {
         ctx.save();
         ctx.globalAlpha = blinkAlpha;
@@ -1720,6 +1950,42 @@
         ctx.restore();
       } else {
         drawHappyPiece(hpx, hpy, face, simState.happy, simState.sereneTimer > 0, clk);
+      }
+
+      // Wave-start & resume 1.2s grace shield halo around Happy
+      if (simState.mode === 'PLAYING' && (simState.graceTimer > 0 || simState.resumeFreezeTimer > 0)) {
+        var grMax = 1.2;
+        var grCur = Math.max(simState.graceTimer, simState.resumeFreezeTimer);
+        var grFrac = Math.max(0, Math.min(1, grCur / grMax));
+        ctx.save();
+        ctx.strokeStyle = '#1E6E54';
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 4.0;
+        ctx.beginPath();
+        ctx.arc(hpx, hpy, face * 0.56, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#2EA37B';
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(hpx, hpy, face * 0.56, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * grFrac);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Clear hit-flash vermilion ring when Happy takes damage
+      if (simState.happy.hitAnimTimer > 0) {
+        var hf = simState.happy.hitAnimTimer / 0.55;
+        ctx.save();
+        ctx.strokeStyle = '#CC3D28';
+        ctx.globalAlpha = hf * 0.92;
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.arc(hpx, hpy, face * (0.50 + (1 - hf) * 0.24), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
 
       // 10b. Rotating Dual-Color Crossfire Interchange Diamond Beacon
@@ -1784,7 +2050,7 @@
         ctx.scale(fHoriz ? 1.07 : 0.94, fHoriz ? 0.94 : 1.07);
         drawArrowPiece(
           0, 0, face * (fp.isBlazing ? 1.04 : 0.96), fp.dir,
-          fp.entityType === 'PAIR', false, fp.isBlazing, fp.isBlazing, true, 1, clk, 0
+          fp.entityType === 'PAIR', false, fp.isBlazing ? 'GOLD' : 'NONE', fp.isBlazing, true, 1, 1, clk, 0
         );
         ctx.restore();
       }
@@ -1808,7 +2074,7 @@
           ctx.scale(spScale, spScale);
           drawArrowPiece(
             0, 0, face, spObj.dir,
-            spObj.entityType === 'PAIR', false, spObj.isBlazing, spObj.isBlazing, true, 1, clk, 0
+            spObj.entityType === 'PAIR', false, spObj.isBlazing ? 'GOLD' : 'NONE', spObj.isBlazing, true, 1, 1, clk, 0
           );
           ctx.restore();
 

@@ -115,10 +115,20 @@
     var lastMode = '';
     var lastScore = -1;
     var lastWave = -1;
+    var lastTip = '';
     var lastHearts = -1;
     var lastMult = -1;
     var lastSereneInt = -1;
     var lastSereneActive = false;
+
+    function blurActiveButton() {
+      try {
+        var ae = document.activeElement;
+        if (ae && ae.tagName === 'BUTTON' && typeof ae.blur === 'function') {
+          ae.blur();
+        }
+      } catch (_) {}
+    }
 
     function syncUI() {
       var s = sim.state;
@@ -127,6 +137,9 @@
         lastMode = s.mode;
         var modeClass = s.mode === 'TITLE_LIVE' ? 'state-title' : ('state-' + s.mode.toLowerCase());
         document.body.className = modeClass;
+        if (s.mode === 'PLAYING') {
+          blurActiveButton();
+        }
 
         if (overlayTitle) {
           overlayTitle.setAttribute('aria-hidden', s.mode === 'TITLE_LIVE' ? 'false' : 'true');
@@ -180,7 +193,12 @@
       if (s.wave !== lastWave) {
         lastWave = s.wave;
         if (elWave) elWave.textContent = '第 ' + s.wave + ' 波';
-        if (elSideTip) elSideTip.textContent = s.tip;
+      }
+
+      var curTip = (s.coach && s.coach.text) ? s.coach.text : s.tip;
+      if (curTip !== lastTip) {
+        lastTip = curTip;
+        if (elSideTip) elSideTip.textContent = curTip;
       }
 
       if (s.score !== lastScore) {
@@ -242,9 +260,10 @@
     }
 
     // =========================================================================
-    // 0ms UNCONDITIONAL BLIND ANYWHERE-SWIPE + TAP CONTROLLER
-    // Any touchdown (including on a Reflector) swipes in 0ms once dist >= 14px;
-    // Reflector/Hero/Arrow tap triggers cleanly on pointerup if maxDist < 14px.
+    // DECOUPLED TAP / SWIPE CONTROLLER
+    // - Clicking/tapping a blue REFLECTOR tile NEVER moves the player on jitter
+    //   or rapid clicks (mouse/pen strictly locked to flip; touch requires >=44px).
+    // - Dragging from board / Happy still responds immediately as a sidestep.
     // =========================================================================
     var activePointerId = null;
     var downX = 0;
@@ -252,11 +271,41 @@
     var downTime = 0;
     var maxDist = 0;
     var gestureConsumed = false;
+    var downKind = 'BOARD'; // 'REFLECTOR' | 'HAPPY' | 'PIECE' | 'BOARD' | 'OUTSIDE_NEAR' | 'OUTSIDE_FAR'
+    var downCellR = -1;
+    var downCellC = -1;
+    var downPointerType = 'mouse';
 
     function resetPointer() {
       activePointerId = null;
       gestureConsumed = false;
       maxDist = 0;
+      downKind = 'BOARD';
+      downCellR = -1;
+      downCellC = -1;
+    }
+
+    function classifyTouchdown(clientX, clientY) {
+      var cell = renderer.clientToGrid(clientX, clientY);
+      if (cell.inBoard) {
+        if (cell.r === sim.state.happy.r && cell.c === sim.state.happy.c) {
+          return { kind: 'HAPPY', r: cell.r, c: cell.c };
+        }
+        var ent = sim.state.grid[cell.r] && sim.state.grid[cell.r][cell.c];
+        if (ent && ent.alive && ent.type === 'REFLECTOR') {
+          return { kind: 'REFLECTOR', r: cell.r, c: cell.c };
+        }
+        if (ent && ent.alive) {
+          return { kind: 'PIECE', r: cell.r, c: cell.c };
+        }
+        return { kind: 'BOARD', r: cell.r, c: cell.c };
+      }
+      // Allow comfortable near-board mobile thumb swipes while ignoring far desktop side-wall drags
+      var v = renderer.view;
+      var pad = v.isDesktop ? 42 : 76;
+      var near = cell.x >= v.boardX - pad && cell.x <= v.boardX + v.boardSize + pad &&
+                 cell.y >= v.boardY - pad && cell.y <= v.boardY + v.boardSize + pad;
+      return { kind: near ? 'OUTSIDE_NEAR' : 'OUTSIDE_FAR', r: -1, c: -1 };
     }
 
     canvas.addEventListener('pointerdown', function (e) {
@@ -264,6 +313,7 @@
       if (activePointerId !== null) return;
       if (sim.state.mode === 'PAUSED' || sim.state.mode === 'GAMEOVER') return;
 
+      blurActiveButton();
       audio.unlock();
       activePointerId = e.pointerId;
       downX = e.clientX;
@@ -271,6 +321,12 @@
       downTime = performance.now();
       maxDist = 0;
       gestureConsumed = false;
+      downPointerType = e.pointerType || 'mouse';
+
+      var hit = classifyTouchdown(e.clientX, e.clientY);
+      downKind = hit.kind;
+      downCellR = hit.r;
+      downCellC = hit.c;
 
       try {
         canvas.setPointerCapture(e.pointerId);
@@ -286,12 +342,21 @@
       var dist = Math.sqrt(dx * dx + dy * dy);
       if (dist > maxDist) maxDist = dist;
 
-      // 0ms blind anywhere-swipe on >= 14px (works even when drag starts on a Reflector!)
-      if (dist >= 14) {
+      // Never convert far off-board drags into unintended player moves
+      if (downKind === 'OUTSIDE_FAR') return;
+
+      // CRITICAL DECOUPLE: Pointerdowns on blue REFLECTOR tiles NEVER move player on mouse/pen,
+      // and on touch require a deliberate long swipe (>= 44px) so rapid blue-tile clicks never kill Happy!
+      if (downKind === 'REFLECTOR') {
+        if (downPointerType !== 'touch' || dist < 44) return;
+      }
+
+      var swipeMin = downKind === 'HAPPY' ? 18 : 14;
+      if (dist >= swipeMin) {
         var ax = Math.abs(dx);
         var ay = Math.abs(dy);
         var ratio = Math.max(ax, ay) / Math.max(0.001, Math.min(ax, ay));
-        if (ratio >= 1.303 || dist >= 22) {
+        if (ratio >= 1.303 || dist >= swipeMin + 8) {
           var dir;
           if (ax >= ay) {
             dir = dx > 0 ? 1 : 3; // R : L
@@ -313,11 +378,20 @@
       var dist = Math.sqrt(dx * dx + dy * dy);
       if (dist > maxDist) maxDist = dist;
 
-      if (!gestureConsumed && maxDist < 14 && elapsed < 380) {
-        var cell = renderer.clientToGrid(e.clientX, e.clientY);
-        if (cell.inBoard) {
-          sim.tapCell(cell.r, cell.c);
-          syncUI();
+      if (!gestureConsumed) {
+        if (downKind === 'REFLECTOR') {
+          // Generous click tolerance on blue reflector tile without ever triggering movement!
+          var upCell = renderer.clientToGrid(e.clientX, e.clientY);
+          if ((upCell.inBoard && upCell.r === downCellR && upCell.c === downCellC) || (maxDist < 36 && elapsed < 480)) {
+            sim.tapCell(downCellR, downCellC);
+            syncUI();
+          }
+        } else if (maxDist < (downKind === 'HAPPY' ? 18 : 14) && elapsed < 380) {
+          var cell = renderer.clientToGrid(e.clientX, e.clientY);
+          if (cell.inBoard) {
+            sim.tapCell(cell.r, cell.c);
+            syncUI();
+          }
         }
       }
       resetPointer();
@@ -340,13 +414,14 @@
     });
 
     // =========================================================================
-    // DESKTOP KEYBOARD CONTROLS (Directional / Space / Enter / P / M / R)
+    // DESKTOP KEYBOARD CONTROLS (Capture-phase Space guard prevents button swallowing!)
     // =========================================================================
     global.addEventListener('keydown', function (e) {
       var code = e.code || '';
       var key = (e.key || '').toLowerCase();
+      var isSpace = (code === 'Space' || e.key === ' ' || key === 'spacebar');
 
-      if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight' || code === 'Space') {
+      if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight' || isSpace) {
         e.preventDefault();
       }
 
@@ -369,6 +444,7 @@
 
       if (code === 'Enter' && sim.state.mode === 'TITLE_LIVE') {
         e.preventDefault();
+        blurActiveButton();
         sim.beginPlay();
         syncUI();
         return;
@@ -377,6 +453,7 @@
       if (key === 'r' || (code === 'Enter' && sim.state.mode === 'GAMEOVER')) {
         if (sim.state.mode === 'PLAYING' || sim.state.mode === 'PAUSED' || sim.state.mode === 'GAMEOVER') {
           e.preventDefault();
+          blurActiveButton();
           sim.startNewRun(true);
           syncUI();
         }
@@ -386,29 +463,49 @@
       if (sim.state.mode === 'PAUSED' || sim.state.mode === 'GAMEOVER') return;
       audio.unlock();
 
+      if (isSpace) {
+        e.stopPropagation();
+        blurActiveButton();
+        sim.tryTeaTaunt();
+        syncUI();
+        return;
+      }
+
       if (code === 'ArrowUp' || key === 'w') {
+        blurActiveButton();
         sim.executeSidestep(0);
         syncUI();
       } else if (code === 'ArrowRight' || key === 'd') {
+        blurActiveButton();
         sim.executeSidestep(1);
         syncUI();
       } else if (code === 'ArrowDown' || key === 's') {
+        blurActiveButton();
         sim.executeSidestep(2);
         syncUI();
       } else if (code === 'ArrowLeft' || key === 'a') {
+        blurActiveButton();
         sim.executeSidestep(3);
         syncUI();
-      } else if (code === 'Space') {
-        sim.tryTeaTaunt();
-        syncUI();
       }
-    }, { passive: false });
+    }, { capture: true, passive: false });
+
+    // Prevent Space keyup from activating any previously focused HTML button during gameplay
+    global.addEventListener('keyup', function (e) {
+      var isSpace = (e.code === 'Space' || e.key === ' ');
+      if (isSpace && (sim.state.mode === 'PLAYING' || sim.state.mode === 'TITLE_LIVE')) {
+        e.preventDefault();
+        e.stopPropagation();
+        blurActiveButton();
+      }
+    }, { capture: true });
 
     // =========================================================================
-    // UI BUTTON HANDLERS
+    // UI BUTTON HANDLERS (blur() on click so Space/Arrows are never swallowed!)
     // =========================================================================
     if (btnStart) {
       btnStart.addEventListener('click', function () {
+        btnStart.blur();
         if (sim.state.mode === 'TITLE_LIVE') {
           sim.beginPlay();
           syncUI();
@@ -418,6 +515,7 @@
 
     if (btnPause) {
       btnPause.addEventListener('click', function () {
+        btnPause.blur();
         audio.unlock();
         if (sim.state.mode === 'PLAYING') {
           sim.pauseGame();
@@ -428,6 +526,7 @@
 
     if (btnResume) {
       btnResume.addEventListener('click', function () {
+        btnResume.blur();
         audio.unlock();
         sim.resumeGame();
         syncUI();
@@ -435,6 +534,7 @@
     }
 
     function handleRestart() {
+      blurActiveButton();
       audio.unlock();
       sim.startNewRun(true);
       syncUI();
@@ -445,6 +545,7 @@
 
     if (btnMute) {
       btnMute.addEventListener('click', function () {
+        btnMute.blur();
         audio.setMute(!audio.isMuted());
         updateMuteButton();
       });
