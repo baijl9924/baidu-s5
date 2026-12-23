@@ -18,15 +18,15 @@
       camScale: 1.00,
       mouthX: 188,
       mouthY: 378,
-      rHeat: 4.2,
+      rHeat: 3.2,
       inertia: 1.00,
-      torqueUp: 520,
-      springK: 230,
-      damp: 9.4,
-      sloshGain: 54,
-      comGain: 34,
-      maxPourRate: 152,
-      glugRate: 0.36,
+      torqueUp: 640,
+      springK: 245,
+      damp: 10.2,
+      sloshGain: 48,
+      comGain: 28,
+      maxPourRate: 96,
+      glugRate: 0.28,
       iceCount: 0,
       hotSwitch: false,
       isDispenser: false,
@@ -48,15 +48,15 @@
       camScale: 0.92,
       mouthX: 184,
       mouthY: 392,
-      rHeat: 6.6,
+      rHeat: 5.6,
       inertia: 1.42,
-      torqueUp: 650,
+      torqueUp: 670,
       springK: 280,
-      damp: 8.8,
-      sloshGain: 64,
-      comGain: 48,
-      maxPourRate: 162,
-      glugRate: 0.56,
+      damp: 9.2,
+      sloshGain: 60,
+      comGain: 44,
+      maxPourRate: 118,
+      glugRate: 0.48,
       iceCount: 0,
       hotSwitch: false,
       isDispenser: false,
@@ -78,15 +78,15 @@
       camScale: 0.78,
       mouthX: 168,
       mouthY: 410,
-      rHeat: 10.5,
+      rHeat: 8.8,
       inertia: 1.96,
       torqueUp: 810,
       springK: 345,
-      damp: 8.3,
-      sloshGain: 74,
-      comGain: 62,
-      maxPourRate: 172,
-      glugRate: 0.74,
+      damp: 8.6,
+      sloshGain: 70,
+      comGain: 58,
+      maxPourRate: 134,
+      glugRate: 0.66,
       iceCount: 2,
       hotSwitch: false,
       isDispenser: false,
@@ -108,15 +108,15 @@
       camScale: 0.66,
       mouthX: 160,
       mouthY: 424,
-      rHeat: 12.8,
+      rHeat: 11.0,
       inertia: 2.48,
       torqueUp: 950,
       springK: 400,
-      damp: 7.9,
-      sloshGain: 84,
-      comGain: 72,
-      maxPourRate: 182,
-      glugRate: 0.84,
+      damp: 8.1,
+      sloshGain: 80,
+      comGain: 68,
+      maxPourRate: 148,
+      glugRate: 0.76,
       iceCount: 2,
       hotSwitch: true,
       isDispenser: true,
@@ -139,15 +139,15 @@
       camScale: 0.66,
       mouthX: 160,
       mouthY: 424,
-      rHeat: 13.4,
+      rHeat: 12.0,
       inertia: 2.52,
       torqueUp: 980,
       springK: 410,
-      damp: 7.9,
-      sloshGain: 86,
-      comGain: 74,
-      maxPourRate: 188,
-      glugRate: 0.88,
+      damp: 8.1,
+      sloshGain: 82,
+      comGain: 70,
+      maxPourRate: 156,
+      glugRate: 0.80,
       iceCount: 2,
       hotSwitch: true,
       isDispenser: true,
@@ -357,6 +357,12 @@
     return Math.max(0, Math.min(100, Math.floor((val || 0) + 1e-6)));
   }
 
+  function getGoldMin(s) {
+    if (!s || s.tierIndex === 0) return 75;
+    if (s.tierIndex === 1) return 78;
+    return 80;
+  }
+
   function drinkPan(x) {
     return Math.max(-0.50, Math.min(0.50, ((x - 187.5) / 160) * 0.50));
   }
@@ -434,7 +440,7 @@
       overtimeTime: 0,
 
       // Core hydration & dignity
-      heat: 12,
+      heat: 8,
       mouth: 0,
       stamps: 3,
       fever: 0,
@@ -491,7 +497,11 @@
       postSwingPourLock: 0,
       swingBeatSynced: false,
       swingHitIds: [],
+      swingHitCount: 0,
+      lastWhiffPopupTime: -10,
       stunTimer: 0,
+      hurtGraceTimer: 0,
+      resumeGraceTimer: 0,
       hitstopTimer: 0,
       crushTimer: 0,
       crushPending: false,
@@ -570,7 +580,8 @@
       // Temptation drinks (max 2 concurrent)
       drinks: [],
       drinkIdSeq: 1,
-      nextDrinkTimer: 2.8,
+      firstDrinkSpawned: false,
+      nextDrinkTimer: 6.0,
       pendingPairTimer: 0,
       pendingPairSide: 1,
       pendingPairId: 0,
@@ -592,11 +603,12 @@
         milestone: 0
       },
 
-      // Zero-popup intuitive first-5s onboarding
+      // Zero-popup intuitive onboarding
       onboard: {
         elapsed: 0,
         didPour: false,
         didGulp: false,
+        gulpCount: 0,
         didSwing: false,
         sawDrink: false
       },
@@ -632,7 +644,7 @@
     s.tierIndex = Math.min(TIERS.length - 1, idx);
     var t = getTier(s);
     s.containerFill = 1.0;
-    s.theta = 6;
+    s.theta = idx === 0 ? 7 : 6;
     s.omega = 0;
     s.alpha = 0;
     s.valveOpen = false;
@@ -686,7 +698,7 @@
     s.isOvertime = false;
     s.overtimeTime = 0;
 
-    s.heat = 12;
+    s.heat = 8;
     s.mouth = 0;
     s.stamps = 3;
     s.fever = 0;
@@ -729,7 +741,11 @@
     s.postSwingPourLock = 0;
     s.swingBeatSynced = false;
     s.swingHitIds.length = 0;
+    s.swingHitCount = 0;
+    s.lastWhiffPopupTime = -10;
     s.stunTimer = 0;
+    s.hurtGraceTimer = 0;
+    s.resumeGraceTimer = 0;
     s.hitstopTimer = 0;
     s.crushTimer = 0;
     s.screenShake = 0;
@@ -759,7 +775,8 @@
     s.hazardMutex.lastHotEnd = -10;
 
     s.drinks.length = 0;
-    s.nextDrinkTimer = 3.0;
+    s.firstDrinkSpawned = false;
+    s.nextDrinkTimer = 6.0;
     s.pendingPairTimer = 0;
     s.pendingPairActive = false;
     s.pairFirstSwattedId = 0;
@@ -776,6 +793,7 @@
     s.onboard.elapsed = 0;
     s.onboard.didPour = false;
     s.onboard.didGulp = false;
+    s.onboard.gulpCount = 0;
     s.onboard.didSwing = false;
     s.onboard.sawDrink = false;
 
@@ -925,7 +943,7 @@
     if (kind === 'hot') hm.lastHotEnd = s.elapsed;
   }
 
-  function spawnDrink(s, forceKind, forceSide, isSecondOfPair, pairId) {
+  function spawnDrink(s, forceKind, forceSide, isSecondOfPair, pairId, isTutorial) {
     var activeCount = 0;
     for (var i = 0; i < s.drinks.length; i++) {
       if (s.drinks[i].alive && !s.drinks[i].batted) activeCount++;
@@ -957,16 +975,19 @@
     }
 
     var drinkKind = kind === 'coffee_pair' ? 'coffee' : kind;
+    var teleDur = isTutorial ? 1.65 : 1.25;
     var drink = {
       id: s.drinkIdSeq++,
       kind: drinkKind,
+      isTutorial: !!isTutorial,
       pairId: actualPairId,
       isPairLead: kind === 'coffee_pair' && !isSecondOfPair,
       isPairSecond: !!isSecondOfPair,
       side: side,
-      phase: 'TELEGRAPH', // TELEGRAPH(1.1s) -> SLIDE -> WINDUP(0.22s) -> LUNGE
-      telegraphTimer: 1.10,
-      windupTimer: 0.22,
+      phase: 'TELEGRAPH', // TELEGRAPH -> SLIDE -> WINDUP -> LUNGE
+      telegraphTimer: teleDur,
+      telegraphMax: teleDur,
+      windupTimer: isTutorial ? 0.42 : 0.28,
       alive: true,
       batted: false,
       hp: drinkKind === 'cheese' ? 2 : 1,
@@ -974,7 +995,7 @@
       price: drinkKind === 'cheese' ? 40 : (drinkKind === 'coffee' ? 27 : (drinkKind === 'refill' ? 0 : 32)),
       shortTag: drinkKind === 'cheese' ? '厚奶盖 ¥40' : (drinkKind === 'coffee' ? '冰美式 ¥27' : (drinkKind === 'refill' ? '店员投降·补水包' : '芋泥波波 ¥32')),
       x: side < 0 ? -36 : 411,
-      y: isSecondOfPair ? 178 : (drinkKind === 'coffee' ? 354 : 292 + (Math.random() - 0.5) * 32),
+      y: isSecondOfPair ? 178 : (drinkKind === 'coffee' ? 354 : (isTutorial ? 286 : 292 + (Math.random() - 0.5) * 32)),
       startY: isSecondOfPair ? 178 : 300,
       vx: 0,
       vy: 0,
@@ -1041,6 +1062,7 @@
   }
 
   function recordDrinkSaved(s, drink, bonusLabel, onBeat) {
+    s.onboard.didSwing = true;
     s.drinksBatted += 1;
     s.batStreak += 1;
     if (s.batStreak > s.maxBatStreak) s.maxBatStreak = s.batStreak;
@@ -1245,56 +1267,67 @@
     }
   }
 
-  // 挥桶单次命中集合 + 真实方向与近身宽容判定（防双帧秒杀 2-HP 厚奶盖！）
+  // 挥桶单次命中集合 + 宽容可读判定（单杯诱惑全屏任意横向拍飞，双杯优先同侧；防双帧秒杀 2-HP 厚奶盖！）
   function sweepSwingHits(s, onBeat) {
     var isHeavyDispenser = s.tierIndex >= 3;
     var d = s.swingDir || 1;
+    var strikeableCount = 0;
+    for (var sc = 0; sc < s.drinks.length; sc++) {
+      var cd = s.drinks[sc];
+      if (cd.alive && !cd.batted && !(cd.phase === 'TELEGRAPH' && cd.telegraphTimer > 0.45)) {
+        strikeableCount++;
+      }
+    }
+
     for (var di = 0; di < s.drinks.length; di++) {
       var drink = s.drinks[di];
       if (!drink.alive || drink.batted) continue;
-      if (drink.phase === 'TELEGRAPH' && drink.telegraphTimer > 0.18) continue;
+      if (drink.phase === 'TELEGRAPH' && drink.telegraphTimer > 0.45) continue;
       if (s.swingHitIds.indexOf(drink.id) !== -1) continue;
 
       var dx = drink.x - s.mouthX;
       var dy = drink.y - s.mouthY;
       var dist = Math.hypot(dx, dy);
-      // 真实方向判定（同侧广域 228px）+ 近身防漏容错（132px 双向可救）
-      var sameSide = (dx * d) >= -40;
-      if (!((sameSide && dist <= 228) || dist <= 132)) continue;
+      var sameSide = (dx * d) >= -60;
+      var hitOk = (sameSide && dist <= 275) || (strikeableCount <= 1 && dist <= 265) || dist <= 165;
+      if (!hitOk) continue;
 
+      // 无论玩家按 A 还是 D，单杯诱惑一律向杯体来侧外沿轰飞（视觉自然，绝不倒拍进脸里！）
+      var knockOutDir = (strikeableCount <= 1 && (dx * d) < -20) ? (drink.side < 0 ? -1 : 1) : d;
       s.swingHitIds.push(drink.id);
+      s.swingHitCount += 1;
 
       if (drink.kind === 'cheese' && drink.hp > 1) {
         if (isHeavyDispenser) {
           // 第 4 阶立式饮水机重抡一击破盾秒杀！42ms 顿帧 + 抛物线飞片奶盖
           drink.hp = 0;
-          spawnFlyingCap(s, drink.x, drink.y - 24, d, 1.45);
+          spawnFlyingCap(s, drink.x, drink.y - 24, knockOutDir, 1.45);
           s.hitstopTimer = Math.max(s.hitstopTimer, 0.042);
           s.screenShake = Math.max(s.screenShake, 11.5);
           s.containerSquash = 0.34;
           s.containerSquashV = -3.0;
           for (var c1 = 0; c1 < 16; c1++) {
-            spawnParticle(s, 'cheese', drink.x, drink.y - 22, d * (200 + Math.random() * 160), -125 - Math.random() * 100, 7 + Math.random() * 4, 0.70, '#FFF5D6');
+            spawnParticle(s, 'cheese', drink.x, drink.y - 22, knockOutDir * (200 + Math.random() * 160), -125 - Math.random() * 100, 7 + Math.random() * 4, 0.70, '#FFF5D6');
           }
-          knockOutDrink(s, drink, d, 1.60, 'oneshot', onBeat);
+          knockOutDrink(s, drink, knockOutDir, 1.60, 'oneshot', onBeat);
           requestSnapshot(s, 92, '饮水机轰碎奶盖', 'highlight', false);
         } else {
           // 第 1 甩削飞 Q 弹厚奶盖：严格按来向推离 drink.side * 52（绝不倒推向脸部！）+ 24ms 顿帧 + 抛物线飞片！
           drink.hp = 1;
           drink.hitFlash = 0.28;
           drink.phase = 'WINDUP';
-          drink.windupTimer = 0.34;
+          drink.windupTimer = 0.36;
           var knockDir = drink.side < 0 ? -1 : 1;
           drink.x = Math.max(32, Math.min(343, drink.x + knockDir * 52));
           drink.y = Math.max(150, drink.y - 12);
-          spawnFlyingCap(s, drink.x, drink.y - 24, d, 1.10);
+          spawnFlyingCap(s, drink.x, drink.y - 24, knockOutDir, 1.10);
           s.hitstopTimer = Math.max(s.hitstopTimer, 0.024);
           s.screenShake = Math.max(s.screenShake, 6.8);
           s.containerSquash = -0.22;
           s.containerSquashV = 2.4;
           spawnPopup(s, drink.x, drink.y - 34, '削飞厚奶盖！再来一甩！', '#E5A414', 1.08);
           for (var cp = 0; cp < 12; cp++) {
-            spawnParticle(s, 'cheese', drink.x, drink.y - 20, d * (180 + Math.random() * 145), -105 - Math.random() * 85, 6 + Math.random() * 4, 0.64, '#FFF5D6');
+            spawnParticle(s, 'cheese', drink.x, drink.y - 20, knockOutDir * (180 + Math.random() * 145), -105 - Math.random() * 85, 6 + Math.random() * 4, 0.64, '#FFF5D6');
           }
           if (SW.audio) SW.audio.playBatDrink('shield_peel', s.tierIndex, s.containerFill, onBeat, drinkPan(drink.x));
         }
@@ -1302,7 +1335,7 @@
         s.screenShake = Math.max(s.screenShake, isHeavyDispenser ? 9.5 : 6.2);
         s.containerSquash = -0.20;
         s.containerSquashV = 2.2;
-        knockOutDrink(s, drink, d, isHeavyDispenser ? 1.45 : 1.08, null, onBeat);
+        knockOutDrink(s, drink, knockOutDir, isHeavyDispenser ? 1.45 : 1.08, null, onBeat);
       }
     }
   }
@@ -1317,13 +1350,13 @@
 
     s.swingTimer = 0.25;
     s.swingDir = d;
-    s.swingCooldown = 0.14;     // 严格在 swingTimer <= 0 后才开始递减！
-    s.postSwingPourLock = 0.06; // 严格在 swingTimer <= 0 后才开始递减！
+    s.swingCooldown = 0.16;     // 严格在 swingTimer <= 0 后才开始递减！
+    s.postSwingPourLock = 0.08; // 严格在 swingTimer <= 0 后才开始递减！
     s.swingBeatSynced = onBeat; // 全挥桶有效帧完整保留 ±110ms 卡点加成！
     s.swingHitIds.length = 0;
-    s.onboard.didSwing = true;
+    s.swingHitCount = 0;
 
-    // 挥桶首帧强联锁：立即闭阀断流并清空 0.14s 尾流，在途水柱甩成横向雾珠
+    // 挥桶首帧强联锁：立即闭阀断流并清空尾流，在途水柱甩成横向雾珠（绝不同时倒水！）
     if (s.pouring || s.streamVisual > 0.08) {
       for (var i = 0; i < 12; i++) {
         spawnParticle(
@@ -1353,6 +1386,7 @@
     if (s.glugTimer > 0) {
       s.glugTimer = 0;
       s.glugSurge = false;
+      s.swingHitCount += 1;
       endBottleHazard(s, 'glug');
       spawnPopup(s, s.mouthX + 26, Math.max(92, s.mouthY - 102), '震散气压！', '#5CAEE8', 0.96);
     }
@@ -1367,6 +1401,7 @@
         cube.timer = 0;
         cube.progress = 0;
         shatteredIce = true;
+        s.swingHitCount += 1;
         s.score += Math.round(140 * getStageMult(s));
         endBottleHazard(s, 'ice');
         for (var sp = 0; sp < 12; sp++) {
@@ -1384,6 +1419,7 @@
       s.hotState = 'BLUE';
       s.hotTimer = 0;
       s.hotTiltAccum = 0;
+      s.swingHitCount += 1;
       s.score += Math.round(180 * getStageMult(s));
       endBottleHazard(s, 'hot');
       spawnPopup(s, s.mouthX + 22, Math.max(90, s.mouthY - 116), '急甩震回冷水蓝键！+180', '#1652B8', 1.12);
@@ -1398,6 +1434,31 @@
     // 挥桶命中饮品判定（带 ±110ms 卡点与立体声声像）
     sweepSwingHits(s, s.swingBeatSynced);
 
+    // 预判空挥零体面惩罚：给无害轻反馈（短冷却 + 微风粒子），绝不扣体面印章！
+    if (s.swingHitCount === 0) {
+      var hasTelegraphOnly = false;
+      for (var ti = 0; ti < s.drinks.length; ti++) {
+        if (s.drinks[ti].alive && !s.drinks[ti].batted && s.drinks[ti].phase === 'TELEGRAPH') {
+          hasTelegraphOnly = true;
+          break;
+        }
+      }
+      if (s.elapsed - s.lastWhiffPopupTime >= 0.75) {
+        s.lastWhiffPopupTime = s.elapsed;
+        spawnPopup(
+          s,
+          s.mouthX + d * 24,
+          Math.max(94, s.mouthY - 104),
+          hasTelegraphOnly ? '稍等现身再拍！' : '空挥 · 无诱惑',
+          '#5A626D',
+          0.86
+        );
+      }
+      for (var wp = 0; wp < 4; wp++) {
+        spawnParticle(s, 'steam', s.mouthX + d * 36, s.mouthY - 26 + (Math.random() - 0.5) * 26, d * (110 + Math.random() * 60), -18 + (Math.random() - 0.5) * 30, 4.5, 0.28, '#D4E1EC');
+      }
+    }
+
     // 吹歪哭丧脸店员纸牌并震掉珍珠
     shakeWaiter(s, d);
 
@@ -1408,9 +1469,30 @@
 
     s.charState = 'SWING_FIERCE';
     s.charTimer = 0.26;
-    s.screenShake = Math.max(s.screenShake, 4.2 + s.tierIndex * 1.1);
+    s.screenShake = Math.max(s.screenShake, s.swingHitCount > 0 ? (4.2 + s.tierIndex * 1.1) : 2.2);
     if (SW.audio) SW.audio.playSwing(s.tierIndex, s.containerFill, d * 0.50);
     return true;
+  }
+
+  function releasePourGulp(s) {
+    if (s.mode !== 'PLAYING') return false;
+    s.pourHeld = false;
+    s.valveOpen = false;
+    s.pouring = false;
+    s.pourRate = 0;
+    s.tailTimer = 0;
+    s.streamVisual = 0;
+    var m = getMouthPct(s.mouth);
+    if (m >= 5) {
+      if (s.swingTimer > 0 || s.gulpCooldown > 0 || s.crushTimer > 0 || s.stunTimer > 0) {
+        s.gulpBufferTimer = 0.24;
+      } else {
+        executeGulp(s);
+      }
+      return true;
+    }
+    s.mouth = 0;
+    return false;
   }
 
   function requestGulp(s) {
@@ -1440,24 +1522,27 @@
 
     var skyY = Math.max(88, s.mouthY - 114); // 头顶纯纸白空域（headTop - 28px）
 
-    // m < 5% 空嘴保护：0.25s 轻咳冷却，不罚弱者抿水，不断连
+    // m < 5% 空嘴保护：轻量提示，不罚弱者抿水，不断连
     if (m < 5) {
       if (s.crushPending || s.containerFill <= 0.008) {
         advanceTierOrCrush(s);
         return;
       }
-      s.gulpCooldown = 0.25;
-      s.coughTimer = 0.25;
-      s.cheekSquash = -0.14;
-      s.screenShake = Math.max(s.screenShake, 2.2);
-      spawnPopup(s, s.mouthX, skyY, '嘴里没水 · 先按住倒水', '#4E5660', 0.92);
+      s.mouth = 0;
+      s.gulpCooldown = 0.16;
+      s.coughTimer = 0.20;
+      s.cheekSquash = -0.10;
+      s.screenShake = Math.max(s.screenShake, 1.8);
+      spawnPopup(s, s.mouthX, skyY, '按住灌水 · 亮金区松手咽下', '#4E5660', 0.92);
       if (SW.audio) SW.audio.playGulp(s.tierIndex, s.containerFill, 'empty', s.fever, false);
       return;
     }
 
     s.onboard.didGulp = true;
+    s.onboard.gulpCount += 1;
     s.throatAnim = 1.0;
 
+    var goldMin = getGoldMin(s);
     var beatInfo = SW.audio ? SW.audio.getBeatState() : null;
     var onBeat = !!(beatInfo && beatInfo.inWindow);
     var stageMult = getStageMult(s);
@@ -1467,26 +1552,27 @@
 
     if (m < 35) {
       // <35% 弱者抿水
-      deltaH = 2 + 4 * Math.pow(m / 35, 2);
-      s.gulpCooldown = 0.48;
+      deltaH = 3 + 4 * Math.pow(m / 35, 2);
+      s.gulpCooldown = 0.34;
       gainedScore = 15;
       s.fever = 0;
       s.gulpStreak = 0;
       s.weakSipCount += 1;
-      s.pinkyTimer = 0.82;
-      s.cheekSquash = -0.26;
+      s.pinkyTimer = 0.72;
+      s.cheekSquash = -0.24;
       s.containerSquash = 0.16;
       s.containerSquashV = -1.6;
       s.charState = 'WEAK_SIP';
-      s.charTimer = 0.82;
+      s.charTimer = 0.72;
       spawnPopup(s, s.mouthX, skyY, '弱者抿水 ' + m + '% +' + gainedScore, '#4E5660', 0.96);
       requestSnapshot(s, 50, '兰花指轻抿', 'highlight', false);
       if (SW.audio) SW.audio.playGulp(s.tierIndex, s.containerFill, 'weak', 0, false);
-    } else if (m < 80) {
-      // 35%-79% 稳健中口：基础分随 m 在 45..90 线性递增！
-      deltaH = 6.5 + 4.5 * Math.pow((m - 35) / 45, 1.5);
-      s.gulpCooldown = 0.36;
-      var baseMid = 45 + 45 * ((m - 35) / 44);
+    } else if (m < goldMin) {
+      // 35%-(goldMin-1)% 稳健中口：基础分随 m 线性递增！
+      var midSpan = Math.max(1, goldMin - 35);
+      deltaH = 7.5 + 5.5 * Math.pow((m - 35) / midSpan, 1.4);
+      s.gulpCooldown = 0.28;
+      var baseMid = 50 + 50 * ((m - 35) / midSpan);
       var midBeat = onBeat ? 1.12 : 1.0;
       gainedScore = Math.round(baseMid * stageMult * midBeat);
       s.gulpStreak += 1;
@@ -1502,13 +1588,14 @@
       spawnPopup(s, s.mouthX, skyY, '稳健中口 ' + m + '% +' + gainedScore + (onBeat ? ' ★+12%' : ''), '#1652B8', 1.0);
       if (SW.audio) SW.audio.playGulp(s.tierIndex, s.containerFill, 'mid', s.fever, onBeat);
     } else if (m < 97) {
-      // 80%-96% 黄金大口
-      deltaH = 24 + 6 * ((m - 80) / 16);
-      s.gulpCooldown = 0.24;
+      // goldMin%-96% 黄金大口（一阶宽容 75%-96%！）
+      var goldSpan = Math.max(1, 96 - goldMin);
+      deltaH = 24 + 7 * ((m - goldMin) / goldSpan);
+      s.gulpCooldown = 0.22;
       s.fever = Math.min(5, s.fever + 1);
       s.gulpStreak += 1;
       s.goldenCount += 1;
-      var goldBase = 210 + 55 * ((m - 80) / 16);
+      var goldBase = 210 + 55 * ((m - goldMin) / goldSpan);
       var goldBeat = onBeat ? 1.12 : 1.0;
       gainedScore = Math.round(goldBase * stageMult * feverMult * goldBeat);
       s.cheekSquash = -0.34;
@@ -1770,7 +1857,13 @@
       if (s.omega < 0) s.omega *= -0.22;
     }
 
-    // >78° 桶砸鼻梁！（带微硬直 stunTimer + 镜框歪斜 + 飞溅水花）
+    if (s.tierIndex === 0 && s.theta > 68) {
+      // 一阶 1.5L 轻瓶柔和限位，新手长按只学习黄金口/满溢机制，不叠加巨桶砸鼻双重惩罚
+      s.theta = 68;
+      if (s.omega > 0) s.omega = 0;
+    }
+
+    // >78° 桶砸鼻梁！（二阶及以上巨物带微硬直 stunTimer + 镜框歪斜 + 飞溅水花）
     if (s.theta > 78 && s.crushTimer <= 0 && s.stunTimer <= 0) {
       s.theta = 22;
       s.omega = -95;
@@ -1782,6 +1875,7 @@
       s.pourRate = 0;
       s.streamVisual = 0;
       s.stunTimer = 0.42;
+      s.hurtGraceTimer = Math.max(s.hurtGraceTimer, 0.95);
       s.glassesTilt = -0.24;
       s.containerSquash = 0.30;
       s.smashCount += 1;
@@ -1799,15 +1893,14 @@
     stepWaves(s, dt, s.alpha * DEG2RAD, s.omega * DEG2RAD);
     sampleVolLUT(s.tierIndex, Math.abs(s.theta), s.containerFill, s.lutSample);
 
-    // 3. 出水判定（gulpCooldown > 0 严禁向 mouth 注入任何余水；松手保留真实 0.14s 惯性尾流）
-    // 桶底最后 <12% 平滑放宽起流倾角阈值并削弱负向浪涌阻滞，避免最后一口被迫硬抬进 78° 砸鼻角
-    var pourThreshold = 19 + (1 - s.containerFill) * 14;
+    // 3. 出水判定（低起流角立即出水绝不卡0%，近黄金区柔和鼓腮阻尼，松手即停无暗中尾流溢呛）
+    var pourThreshold = (s.tierIndex === 0 ? 10 : 15) + (1 - s.containerFill) * 11;
     // waveH[0] > 0（瓶口处水面物理抬升）正向放大流速与起流倾角！
-    var waveBoost = Math.max(-5, Math.min(9, s.waveH[0] * 0.38));
-    if (s.containerFill < 0.12) {
-      var lf = (0.12 - s.containerFill) / 0.12;
+    var waveBoost = Math.max(-4, Math.min(9, s.waveH[0] * 0.36));
+    if (s.containerFill < 0.14) {
+      var lf = (0.14 - s.containerFill) / 0.14;
       var lowEase = lf * lf * (3 - 2 * lf);
-      pourThreshold -= lowEase * 13.5;
+      pourThreshold -= lowEase * 10.5;
       if (waveBoost < 0) {
         waveBoost *= (1 - lowEase * 0.85);
       }
@@ -1821,18 +1914,25 @@
       rate = 0;
     } else if (canPourInput && effectiveTilt > pourThreshold) {
       s.valveOpen = true;
-      s.tailTimer = 0.14;
-      var tiltExcess = Math.max(0.06, (effectiveTilt - pourThreshold) / 28);
-      var waveMod = 1 + Math.max(-0.18, Math.min(0.24, s.waveH[0] * 0.015));
-      rate = t.maxPourRate * Math.min(1.62, 0.44 + tiltExcess * 0.92) * waveMod;
+      s.tailTimer = 0.05;
+      var tiltExcess = Math.max(0.08, (effectiveTilt - pourThreshold) / 28);
+      var waveMod = 1 + Math.max(-0.15, Math.min(0.20, s.waveH[0] * 0.012));
+      rate = t.maxPourRate * Math.min(1.42, 0.56 + tiltExcess * 0.72) * waveMod;
+      // 鼓腮液压阻尼：进入亮金区前平缓减速，让一阶 75%-96% 黄金窗达到 ~400ms 爽滑可控！
+      if (s.mouth >= 68) {
+        var goldBrake = s.tierIndex === 0 ? 0.44 : (s.tierIndex === 1 ? 0.60 : 0.74);
+        var brakeBlend = Math.min(1, (s.mouth - 68) / 8);
+        rate *= (1 - brakeBlend * (1 - goldBrake));
+      }
       s.lastActivePourRate = rate;
     } else {
       s.valveOpen = false;
-      if (s.tailTimer > 0 && s.containerFill > 0.001) {
+      if (s.tailTimer > 0 && s.containerFill > 0.001 && s.pourHeld) {
         s.tailTimer = Math.max(0, s.tailTimer - dt);
-        var tailFrac = s.tailTimer / 0.14;
-        rate = Math.max(26, s.lastActivePourRate) * 0.66 * tailFrac * tailFrac;
+        var tailFrac = s.tailTimer / 0.05;
+        rate = Math.max(18, s.lastActivePourRate) * 0.35 * tailFrac * tailFrac;
       } else {
+        s.tailTimer = 0;
         rate = 0;
       }
     }
@@ -1904,11 +2004,14 @@
           advanceTierOrCrush(s);
           return;
         }
-        spawnPopup(s, s.mouthX, Math.max(88, s.mouthY - 114), '桶已见底！拍「吨！」换桶', '#1652B8', 1.06);
+        spawnPopup(s, s.mouthX, Math.max(88, s.mouthY - 114), '桶已见底！松手咽下换桶', '#1652B8', 1.06);
       }
+    } else if (!s.pourHeld && s.mouth > 0 && s.swingTimer <= 0 && s.gulpBufferTimer <= 0) {
+      // 未按住灌水时残留水位自然回落清零，彻底杜绝跨次按压残留导致瞬呛
+      s.mouth = Math.max(0, s.mouth - 55 * dt);
     }
 
-    // >100% 满溢呛水双孔花洒！（带微硬直 stunTimer + 镜框歪斜）
+    // >100% 满溢呛水双孔花洒！（首呛扣1体面+清晰指引+短暂受击保护，绝不瞬间猝死）
     if (s.mouth > 100.5) {
       s.mouth = 0;
       s.pourHeld = false;
@@ -1918,13 +2021,15 @@
       s.pouring = false;
       s.pourRate = 0;
       s.streamVisual = 0;
-      s.stunTimer = 0.42;
+      s.stunTimer = 0.36;
+      s.hurtGraceTimer = Math.max(s.hurtGraceTimer, 1.0);
       s.glassesTilt = 0.20;
-      s.heat = Math.min(99, s.heat + 8);
+      var isFirstChoke = s.chokeCount === 0;
       s.chokeCount += 1;
-      s.chokeTimer = 0.92;
+      s.heat = Math.min(99, s.heat + (isFirstChoke ? 3 : 7));
+      s.chokeTimer = 0.85;
       s.charState = 'CHOKE';
-      s.charTimer = 0.92;
+      s.charTimer = 0.85;
       for (var fn = 0; fn < 26; fn++) {
         var sideN = fn % 2 === 0 ? -1 : 1;
         spawnParticle(
@@ -1939,7 +2044,7 @@
           '#5CAEE8'
         );
       }
-      loseStamp(s, 'choke', '呛水喷泉！', 100, '双孔高压花洒');
+      loseStamp(s, 'choke', isFirstChoke ? '满溢呛水！亮金区松手咽下' : '呛水喷泉！', 100, '双孔高压花洒');
     }
   }
 
@@ -1968,8 +2073,13 @@
     s.mouthX += (t.mouthX - s.mouthX) * camLerp;
     s.mouthY += (t.mouthY - s.mouthY) * camLerp;
 
-    // 90.0s 下课电铃倒计时
-    s.timeLeft = Math.max(0, s.timeLeft - dt);
+    if (s.resumeGraceTimer > 0) s.resumeGraceTimer = Math.max(0, s.resumeGraceTimer - dt);
+    if (s.hurtGraceTimer > 0) s.hurtGraceTimer = Math.max(0, s.hurtGraceTimer - dt);
+
+    // 90.0s 下课电铃倒计时（恢复缓冲期短暂停表）
+    if (s.resumeGraceTimer <= 0) {
+      s.timeLeft = Math.max(0, s.timeLeft - dt);
+    }
     if (s.timeLeft <= 5.0 && s.timeLeft > 0) {
       var sec = Math.ceil(s.timeLeft);
       if (sec < s.lastCountdownSec) {
@@ -2037,14 +2147,16 @@
       }
     }
 
-    // 红温上涨（飞升加时严格封顶 14.5%/s）
+    // 红温上涨（首口教学完成前/18秒内冻结红温给足呼吸空间，飞升加时封顶 13.5%/s）
     var rHeat = t.rHeat;
     if (s.isOvertime) {
       s.overtimeTime += dt;
-      rHeat = Math.min(14.5, 13.4 + s.overtimeTime * 0.05);
+      rHeat = Math.min(13.5, 12.0 + s.overtimeTime * 0.05);
     }
-    if (s.crushTimer <= 0) {
-      s.heat = Math.min(100, s.heat + rHeat * dt);
+    var heatFrozen = (!s.onboard.didGulp && s.elapsed < 18.0) || s.resumeGraceTimer > 0 || s.crushTimer > 0;
+    if (!heatFrozen) {
+      var rampMult = (s.tierIndex === 0 && s.elapsed < 24.0) ? 0.55 : 1.0;
+      s.heat = Math.min(100, s.heat + rHeat * rampMult * dt);
     }
     if (s.heat >= 100) {
       requestSnapshot(s, 120, '彻底红温冒烟', 'heat', true);
@@ -2140,18 +2252,29 @@
       }
     }
 
-    // 诱惑饮品刷出与轨迹更新
-    if (s.pendingPairActive) {
-      s.pendingPairTimer -= dt;
+    // 诱惑饮品刷出与轨迹更新：首杯延后至完成 2 口常规咽水后（或 16s 兜底），教学期先学会喝水再防诱惑！
+    if (!s.firstDrinkSpawned) {
+      if (((s.onboard.gulpCount >= 2 && s.elapsed >= 5.5) || s.elapsed >= 16.0) && s.crushTimer <= 0 && s.resumeGraceTimer <= 0) {
+        if (spawnDrink(s, 'boba', 1, false, 0, true)) {
+          s.firstDrinkSpawned = true;
+          s.nextDrinkTimer = 6.2;
+        }
+      }
+    } else if (s.pendingPairActive) {
+      if (s.resumeGraceTimer <= 0) {
+        s.pendingPairTimer -= dt;
+      }
       if (s.pendingPairTimer <= 0) {
         s.pendingPairActive = false;
-        spawnDrink(s, 'coffee', s.pendingPairSide, true, s.pendingPairId);
+        spawnDrink(s, 'coffee', s.pendingPairSide, true, s.pendingPairId, false);
       }
     } else {
-      s.nextDrinkTimer -= dt;
-      if (s.nextDrinkTimer <= 0 && s.crushTimer <= 0) {
-        var spawned = spawnDrink(s, null, null, false, 0);
-        var baseGap = Math.max(2.3, 4.4 - s.tierIndex * 0.52 - (s.isOvertime ? 0.35 : 0));
+      if (s.resumeGraceTimer <= 0) {
+        s.nextDrinkTimer -= dt;
+      }
+      if (s.nextDrinkTimer <= 0 && s.crushTimer <= 0 && s.resumeGraceTimer <= 0) {
+        var spawned = spawnDrink(s, null, null, false, 0, false);
+        var baseGap = Math.max(2.6, 5.2 - s.tierIndex * 0.65 - (s.isOvertime ? 0.35 : 0));
         s.nextDrinkTimer = spawned ? (baseGap + Math.random() * 1.2) : 0.85;
       }
     }
@@ -2175,6 +2298,10 @@
         continue;
       }
 
+      if (s.resumeGraceTimer > 0 && d.kind !== 'refill') {
+        continue;
+      }
+
       if (d.phase === 'TELEGRAPH') {
         // 双向错峰 HazardMutex：瓶内机关（负压/浮冰/红灯烫水）活跃期间挂起待袭甜饮 >= 0.24s，杜绝无解双杀！
         if (d.kind !== 'refill' && s.hazardMutex.active !== null) {
@@ -2188,12 +2315,12 @@
         }
       } else if (d.phase === 'SLIDE') {
         var stopX = d.side < 0 ? 78 : 297;
-        var speed = d.highArc ? 230 : 200;
+        var speed = d.isTutorial ? 135 : (d.highArc ? 225 : 190);
         d.x += (d.side < 0 ? 1 : -1) * speed * dt;
         if ((d.side < 0 && d.x >= stopX) || (d.side > 0 && d.x <= stopX)) {
           d.x = stopX;
           d.phase = 'WINDUP';
-          d.windupTimer = 0.22;
+          d.windupTimer = d.isTutorial ? 0.42 : 0.28;
         }
       } else if (d.phase === 'WINDUP') {
         d.windupTimer -= dt;
@@ -2204,7 +2331,7 @@
           var dx = s.mouthX - d.x;
           var dy = s.mouthY - d.y;
           var dist = Math.hypot(dx, dy) || 1;
-          var lungeSpd = d.highArc ? 325 : (d.kind === 'cheese' ? 250 : 288);
+          var lungeSpd = d.isTutorial ? 185 : (d.highArc ? 315 : (d.kind === 'cheese' ? 245 : 272));
           d.vx = (dx / dist) * lungeSpd;
           d.vy = (dy / dist) * lungeSpd;
         }
@@ -2214,6 +2341,14 @@
         if (d.highArc) d.vy += 115 * dt;
         var hitDist = Math.hypot(d.x - s.mouthX, d.y - s.mouthY);
         if (hitDist < 34) {
+          if (d.kind !== 'refill' && s.hurtGraceTimer > 0) {
+            // 刚呛水/受击短暂无敌缓冲，温和弹回蓄力位杜绝连环瞬死
+            d.phase = 'WINDUP';
+            d.windupTimer = 0.36;
+            d.x = d.side < 0 ? 78 : 297;
+            d.y = d.startY;
+            continue;
+          }
           d.alive = false;
           if (d.kind === 'refill') {
             s.heat = Math.max(0, s.heat - 18);
@@ -2223,12 +2358,13 @@
           } else {
             s.batStreak = 0;
             s.drinkHitCount += 1;
-            s.heat = Math.min(99, s.heat + 10);
+            s.heat = Math.min(99, s.heat + 8);
             s.glassesTilt = d.side * 0.22;
             s.charState = 'SMASHED';
             s.charTimer = 0.56;
             s.smashTimer = 0.56;
             s.stunTimer = Math.max(s.stunTimer, 0.34);
+            s.hurtGraceTimer = Math.max(s.hurtGraceTimer, 0.95);
             s.containerSquash = 0.22;
             s.containerSquashV = -2.4;
             loseStamp(s, 'drink', '吸管戳嘴破防！', 82, '被甜饮偷袭');
@@ -2432,11 +2568,13 @@
     getTier: getTier,
     getStageMult: getStageMult,
     getMouthPct: getMouthPct,
+    getGoldMin: getGoldMin,
     getContainerPivot: getContainerPivot,
     getDispenserCordAnchor: getDispenserCordAnchor,
     sampleVolLUT: sampleVolLUT,
     triggerSwing: triggerSwing,
     requestGulp: requestGulp,
+    releasePourGulp: releasePourGulp,
     step: step,
     evaluateMedicalReport: evaluateMedicalReport
   };

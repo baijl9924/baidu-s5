@@ -322,16 +322,80 @@
 
       var deskScreenY = view.offsetY + DESK_Y * view.scale;
       if (deskScreenY < view.cssH) {
+        var deskH = view.cssH - deskScreenY;
         bgCtx.fillStyle = COL.paperWarm;
-        bgCtx.fillRect(0, deskScreenY, view.cssW, view.cssH - deskScreenY);
+        bgCtx.fillRect(0, deskScreenY, view.cssW, deskH);
+
+        // 孔版印刷书桌台面纹理：柔和半调暗边 + 桌沿厚板线 + 浅木纹横线，杜绝“画布硬裁切”错觉
+        if (htCobalt) {
+          bgCtx.save();
+          bgCtx.globalAlpha = 0.08;
+          bgCtx.fillStyle = htCobalt;
+          bgCtx.fillRect(0, deskScreenY + 7 * view.scale, view.cssW, Math.min(26 * view.scale, deskH));
+          bgCtx.restore();
+        }
+        bgCtx.strokeStyle = 'rgba(138, 124, 98, 0.22)';
+        bgCtx.lineWidth = 1;
+        bgCtx.beginPath();
+        var grainGap = Math.max(18, Math.round(22 * view.scale));
+        for (var wy = deskScreenY + grainGap * 1.4; wy < view.cssH; wy += grainGap) {
+          var pyw = Math.round(wy) + 0.5;
+          bgCtx.moveTo(0, pyw);
+          bgCtx.lineTo(view.cssW, pyw);
+        }
+        bgCtx.stroke();
+
+        // 桌面中央孔版垫板框（为「吨！」圆戳提供自然落位区）
+        var matW = Math.min(view.cssW - 36, Math.round(256 * view.scale));
+        var matH = Math.min(Math.max(48, Math.round(88 * view.scale)), Math.max(36, deskH - 20));
+        var matX = Math.round((view.cssW - matW) * 0.5);
+        var matY = Math.round(deskScreenY + Math.max(10, 12 * view.scale));
+        if (matY + 24 < view.cssH) {
+          bgCtx.fillStyle = 'rgba(244, 239, 228, 0.42)';
+          bgCtx.fillRect(matX, matY, matW, matH);
+          bgCtx.strokeStyle = 'rgba(22, 82, 184, 0.22)';
+          bgCtx.lineWidth = 1.5;
+          bgCtx.setLineDash([5, 4]);
+          bgCtx.strokeRect(matX + 0.5, matY + 0.5, matW, matH);
+          bgCtx.setLineDash([]);
+        }
+
+        // 桌面双翼角落文具简笔装饰（桌面宽屏增强“教室书桌”代入感）
+        if (view.cssW >= 920) {
+          var pencilY = deskScreenY + Math.min(44 * view.scale, deskH * 0.32);
+          if (pencilY + 14 < view.cssH) {
+            bgCtx.save();
+            bgCtx.strokeStyle = 'rgba(30, 35, 41, 0.35)';
+            bgCtx.fillStyle = 'rgba(229, 164, 20, 0.32)';
+            bgCtx.lineWidth = 1.5;
+            // 左侧铅笔
+            bgCtx.fillRect(34, pencilY, 96, 7);
+            bgCtx.strokeRect(34, pencilY, 96, 7);
+            bgCtx.beginPath();
+            bgCtx.moveTo(130, pencilY);
+            bgCtx.lineTo(142, pencilY + 3.5);
+            bgCtx.lineTo(130, pencilY + 7);
+            bgCtx.closePath();
+            bgCtx.fillStyle = 'rgba(244, 239, 228, 0.7)';
+            bgCtx.fill();
+            bgCtx.stroke();
+            // 右侧橡皮擦与作文本边角
+            bgCtx.fillStyle = 'rgba(92, 174, 232, 0.24)';
+            bgCtx.fillRect(view.cssW - 146, pencilY - 6, 112, 22);
+            bgCtx.strokeRect(view.cssW - 146, pencilY - 6, 112, 22);
+            bgCtx.restore();
+          }
+        }
+
+        // 书桌前缘粗墨线 + 钴蓝套印副线
         bgCtx.strokeStyle = COL.ink;
-        bgCtx.lineWidth = Math.max(2, 2.4 * view.scale);
+        bgCtx.lineWidth = Math.max(2, 2.6 * view.scale);
         bgCtx.beginPath();
         bgCtx.moveTo(0, deskScreenY);
         bgCtx.lineTo(view.cssW, deskScreenY);
         bgCtx.stroke();
-        bgCtx.strokeStyle = 'rgba(22, 82, 184, 0.25)';
-        bgCtx.lineWidth = 1.5;
+        bgCtx.strokeStyle = 'rgba(22, 82, 184, 0.28)';
+        bgCtx.lineWidth = Math.max(1.5, 1.8 * view.scale);
         bgCtx.beginPath();
         bgCtx.moveTo(0, deskScreenY + 7 * view.scale);
         bgCtx.lineTo(view.cssW, deskScreenY + 7 * view.scale);
@@ -406,10 +470,8 @@
         canvas.height = bufH;
       }
 
+      // 全视口等比缩放：宽屏按高度自然放大，彻底告别 1920x959 底部大空带与孤悬按钮！
       var scale = Math.min(cssW / DESIGN_W, cssH / DESIGN_H);
-      if (cssW >= 960 && cssH >= DESIGN_H) {
-        scale = Math.min(scale, 1.0);
-      }
 
       view.left = rect.left;
       view.top = rect.top;
@@ -419,7 +481,31 @@
       view.scale = scale;
       view.offsetX = (cssW - DESIGN_W * scale) * 0.5;
       view.offsetY = (cssH - DESIGN_H * scale) * 0.5;
-      view.isDesktopWide = cssW >= 920 && view.offsetX >= 210;
+      view.isDesktopWide = cssW >= 960 && view.offsetX >= 210;
+
+      // 动态把「吨！」圆戳锚定到课桌表面紧贴角色下方，同时严格守住底部 >= 92px (>86px) 安全区
+      var stageNode = canvas.parentElement;
+      var gulpDockNode = document.getElementById('gulp-dock');
+      if (stageNode && stageNode.style) {
+        var isMobileLand = cssH <= 480 && cssW <= 919 && cssW > cssH;
+        if (!isMobileLand) {
+          var deskYScr = view.offsetY + DESK_Y * scale;
+          var btnSz = cssW >= 960
+            ? Math.round(Math.max(66, Math.min(82, 58 * scale)))
+            : (cssH <= 680 ? 60 : 66);
+          var maxTop = Math.max(80, cssH - 92 - btnSz);
+          var desiredTop = Math.round(deskYScr + Math.max(10, 16 * scale));
+          var gulpTop = Math.min(maxTop, desiredTop);
+          stageNode.style.setProperty('--gulp-top', gulpTop + 'px');
+          stageNode.style.setProperty('--gulp-size', btnSz + 'px');
+          if (gulpDockNode) gulpDockNode.classList.add('has-anchor');
+        } else {
+          stageNode.style.removeProperty('--gulp-top');
+          stageNode.style.removeProperty('--gulp-size');
+          if (gulpDockNode) gulpDockNode.classList.remove('has-anchor');
+        }
+      }
+
       wDirty = true;
       fullBgCleanMode = '';
       bakeStaticBackground();
@@ -667,16 +753,19 @@
     }
 
     function drawDesktopWings(g, state) {
-      // 确保在 1280x500 矮窗下左右双翼也严格避开居中 344px 弹层卡片（保留 >=28px 留白！）
+      // 确保在 1280x500 / 1280x720 / 1920x959 下左右双翼都与主舞台比例和谐且绝不压盖弹层卡片
       var centerHalf = Math.max(DESIGN_W * view.scale * 0.5, 198);
       var availW = view.cssW * 0.5 - centerHalf - 34;
-      var wingW = Math.min(316, availW);
+      var maxWingW = Math.round(316 * Math.min(1.20, Math.max(1, view.scale * 0.88)));
+      var wingW = Math.min(maxWingW, availW);
       if (wingW < 180) return;
 
       var leftX = Math.max(20, view.cssW * 0.5 - centerHalf - wingW - 22);
       var rightX = view.cssW * 0.5 + centerHalf + 22;
-      var topY = Math.max(66, view.offsetY + 24);
-      var panelH = Math.min(466, view.cssH - topY - 94);
+      var topY = Math.max(66, Math.round(view.offsetY + 24 * view.scale));
+      var deskLimitY = Math.round(view.offsetY + DESK_Y * view.scale) - 10;
+      var maxPanelH = Math.min(Math.round(480 * Math.min(1.30, Math.max(1, view.scale * 0.94))), view.cssH - topY - 96);
+      var panelH = Math.max(220, Math.min(maxPanelH, Math.max(260, deskLimitY - topY)));
       if (panelH < 220) return;
 
       g.save();
@@ -762,8 +851,8 @@
         g.setLineDash([]);
         g.fillStyle = COL.ink;
         g.font = FONT_800_11;
-        g.fillText('桌面键鼠：左键 / 空格 举桶倾倒', leftX + 12, footY + 17);
-        g.fillText('右键 / S / 回车 吨咽 · A / D 横甩抽飞', leftX + 12, footY + 35);
+        g.fillText('操作：按住左键 /「吨！」/ 空格 灌水', leftX + 12, footY + 17);
+        g.fillText('亮金区松手咽下 · A / D 或横滑拍飞', leftX + 12, footY + 35);
       }
 
       // RIGHT WING: 热敏小票风 · 今日消费清醒账单（预印 3 行带手绘小图标的甜饮黑名单！）
@@ -897,7 +986,8 @@
 
       g.fillStyle = COL.inkSoft;
       g.font = FONT_800_10;
-      var motto = state.fever >= 3 ? '气场全开：店员已开始怀疑人生' : (state.isOvertime ? '飞升加时：1.5× 功力冲榜中！' : '秘诀：贴紧 80%-96% 黄金线拍「吨！」');
+      var wingGoldMin = SW.physics.getGoldMin(state);
+      var motto = state.fever >= 3 ? '气场全开：店员已开始怀疑人生' : (state.isOvertime ? '飞升加时：1.5× 功力冲榜中！' : ('秘诀：按住灌水 → ' + wingGoldMin + '%-96% 亮金区松手咽下'));
       g.fillText(motto, rightX + 14, topY + panelH - 13);
 
       g.restore();
@@ -2144,8 +2234,8 @@
         if (d.phase === 'TELEGRAPH') {
           var isLeft = d.side < 0;
           var tx = isLeft ? 34 : 363;
-          var tagW = d.kind === 'refill' ? 110 : 94;
-          var tagH = 34;
+          var tagW = d.kind === 'refill' ? 114 : 104;
+          var tagH = 36;
           var boxX = isLeft ? 0 : -tagW;
 
           var ty;
@@ -2217,7 +2307,7 @@
           ctx.fillRect(boxX, -tagH * 0.5, tagW, tagH);
           ctx.strokeRect(boxX, -tagH * 0.5, tagW, tagH);
 
-          var prog = Math.max(0, d.telegraphTimer / 1.10);
+          var prog = Math.max(0, d.telegraphTimer / (d.telegraphMax || 1.25));
           ctx.fillStyle = COL.gold;
           ctx.fillRect(boxX + 2, tagH * 0.5 - 5, (tagW - 4) * prog, 3.5);
 
@@ -2225,9 +2315,9 @@
           ctx.font = FONT_900_105;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(d.shortTag, boxX + tagW * 0.5, -4);
+          ctx.fillText(d.shortTag, boxX + tagW * 0.5, -5);
           ctx.font = FONT_800_9;
-          ctx.fillText(d.kind === 'refill' ? '免费补水 -18%红温' : (isLeft ? '来袭 →' : '← 来袭'), boxX + tagW * 0.5, 8);
+          ctx.fillText(d.kind === 'refill' ? '免费补水 -18%红温' : (isLeft ? '← A/横滑 拍飞!' : '拍飞! D/横滑 →'), boxX + tagW * 0.5, 8);
           ctx.restore();
           continue;
         }
@@ -2235,6 +2325,20 @@
         ctx.save();
         ctx.translate(d.x, d.y);
         ctx.rotate(d.rot);
+
+        // 可拍飞击退窗口期：鲜明朱红虚线脉冲靶圈，让防御判定窗口一眼可读
+        if (!d.batted && d.kind !== 'refill' && (d.phase === 'SLIDE' || d.phase === 'WINDUP' || d.phase === 'LUNGE')) {
+          var haloR = 31 + Math.sin(state.elapsed * 20) * 3;
+          ctx.save();
+          ctx.strokeStyle = d.phase === 'LUNGE' ? COL.vermilion : 'rgba(216, 58, 42, 0.78)';
+          ctx.lineWidth = d.phase === 'LUNGE' ? 2.6 : 2.0;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.arc(0, 2, haloR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
 
         if (d.kind === 'refill') {
           ctx.fillStyle = COL.water;
@@ -2608,21 +2712,28 @@
       ctx.strokeText(Math.round(state.heat) + '%', tx + 4, tyTop + th + 24);
       ctx.fillStyle = state.heat > 65 ? COL.vermilion : COL.ink;
       ctx.fillText(Math.round(state.heat) + '%', tx + 4, tyTop + th + 24);
+      if (!state.onboard.didGulp && state.elapsed < 18.0 && state.mode === 'PLAYING') {
+        ctx.font = FONT_900_85;
+        ctx.strokeText('缓温', tx + 4, tyTop + th + 37);
+        ctx.fillStyle = COL.cobalt;
+        ctx.fillText('缓温', tx + 4, tyTop + th + 37);
+      }
       ctx.restore();
 
-      // 2. 嘴侧量杯（3px 纸白护圈 + 四分拍同步脉冲外环 + 统一整数口径！）
+      // 2. 嘴侧量杯（3px 纸白护圈 + 四分拍同步脉冲外环 + 动态亮金区口径！）
       var gx = Math.max(42, state.mouthX - 102);
       var gy = state.mouthY - 62;
       var gw = 20;
       var gh = 92;
       var mClamped = Math.max(0, Math.min(100, state.mouth));
       var mPct = SW.physics.getMouthPct(state.mouth);
+      var goldMin = SW.physics.getGoldMin(state);
 
       ctx.save();
       // 四分拍同步律动外环脉冲！
       if (beat.pulse > 0.08 && state.mode === 'PLAYING') {
         var exp = 2 + beat.pulse * 3.5;
-        ctx.strokeStyle = mPct >= 80 ? 'rgba(229, 164, 20,' + (beat.pulse * 0.85).toFixed(2) + ')' : 'rgba(22, 82, 184,' + (beat.pulse * 0.45).toFixed(2) + ')';
+        ctx.strokeStyle = mPct >= goldMin ? 'rgba(229, 164, 20,' + (beat.pulse * 0.90).toFixed(2) + ')' : 'rgba(22, 82, 184,' + (beat.pulse * 0.45).toFixed(2) + ')';
         ctx.lineWidth = 2.2;
         drawRoundRectPath(ctx, gx - exp, gy - exp, gw + exp * 2, gh + exp * 2, 7);
         ctx.stroke();
@@ -2638,30 +2749,32 @@
       drawRoundRectPath(ctx, gx, gy, gw, gh, 5);
       ctx.fill();
 
-      var hGod = gh * 0.06;
-      var hGold = gh * 0.17;
-      ctx.fillStyle = 'rgba(229, 164, 20, 0.72)';
+      var godFrac = 0.04;
+      var goldBottomFrac = (100 - goldMin) / 100;
+      var hGod = gh * godFrac;
+      var hGold = gh * Math.max(0.05, goldBottomFrac - godFrac);
+      ctx.fillStyle = 'rgba(229, 164, 20, 0.82)';
       ctx.fillRect(gx + 1, gy + 1, gw - 2, hGod);
-      ctx.fillStyle = 'rgba(22, 82, 184, 0.24)';
+      ctx.fillStyle = 'rgba(229, 164, 20, 0.34)';
       ctx.fillRect(gx + 1, gy + hGod, gw - 2, hGold);
 
       var mfH = gh * (mClamped / 100);
-      var mfCol = mPct >= 97 ? COL.gold : (mPct >= 80 ? COL.cobalt : (mPct >= 35 ? COL.water : '#9AA4B0'));
+      var mfCol = mPct >= 97 ? COL.gold : (mPct >= goldMin ? COL.cobalt : (mPct >= 35 ? COL.water : '#9AA4B0'));
       ctx.fillStyle = mfCol;
       ctx.fillRect(gx + 2, gy + gh - mfH, gw - 4, mfH);
 
-      ctx.strokeStyle = COL.ink;
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = mPct >= goldMin ? COL.gold : COL.ink;
+      ctx.lineWidth = mPct >= goldMin ? 2.8 : 2.2;
       drawRoundRectPath(ctx, gx, gy, gw, gh, 5);
       ctx.stroke();
 
-      // 80% 黄金线
-      var y80 = gy + gh * 0.20;
+      // 亮金区底线刻度（一阶 75%，二阶 78%，三阶起 80%）
+      var yGold = gy + gh * goldBottomFrac;
       ctx.strokeStyle = COL.vermilion;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(gx - 3, y80);
-      ctx.lineTo(gx + gw + 3, y80);
+      ctx.moveTo(gx - 4, yGold);
+      ctx.lineTo(gx + gw + 4, yGold);
       ctx.stroke();
 
       ctx.font = FONT_900_11;
@@ -2671,11 +2784,11 @@
       ctx.strokeStyle = COL.paper;
       var mLabel = mPct + '%';
       ctx.strokeText(mLabel, gx + gw * 0.5, gy - 11);
-      ctx.fillStyle = mPct >= 97 ? COL.vermilion : (mPct >= 80 ? COL.cobalt : COL.ink);
+      ctx.fillStyle = mPct >= 97 ? COL.vermilion : (mPct >= goldMin ? COL.cobalt : COL.ink);
       ctx.fillText(mLabel, gx + gw * 0.5, gy - 11);
 
-      if (mPct >= 80) {
-        var tagTxt = mPct >= 97 ? '贴边!' : '黄金!';
+      if (mPct >= goldMin) {
+        var tagTxt = mPct >= 97 ? '贴边松手!' : '亮金松手!';
         ctx.strokeText(tagTxt, gx + gw * 0.5, gy + gh + 13);
         ctx.fillStyle = mPct >= 97 ? COL.vermilion : COL.cobalt;
         ctx.fillText(tagTxt, gx + gw * 0.5, gy + gh + 13);
@@ -2687,83 +2800,153 @@
       ctx.restore();
     }
 
-    // 零门槛 3 秒动态虚线引导（严格互斥，纯天空留白区）
+    // 孔版油印动态开局引导：首口呼吸期亮金区箭头指引 + 首杯甜饮拍飞预警 + 恢复缓冲标签
     function drawIntuitiveOnboarding(state) {
       if (state.mode !== 'PLAYING') return;
       var ob = state.onboard;
-      var isDesk = view.isDesktopWide;
+      var goldMin = SW.physics.getGoldMin(state);
+      var mPct = SW.physics.getMouthPct(state.mouth);
 
       ctx.save();
-      if (ob.sawDrink && !ob.didSwing && state.drinks.length > 0 && ob.elapsed < 12.0) {
-        var swOff = Math.sin(state.elapsed * 8) * 34;
-        ctx.globalAlpha = 0.94;
+
+      // 恢复缓冲提示（切后台/暂停归来 0.8s 保护期）
+      if (state.resumeGraceTimer > 0) {
+        ctx.fillStyle = 'rgba(244, 239, 228, 0.94)';
+        ctx.strokeStyle = COL.cobalt;
+        ctx.lineWidth = 2;
+        drawRoundRectPath(ctx, 128, 86, 120, 24, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = COL.cobalt;
+        ctx.font = FONT_900_11;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('恢复缓冲中…', 188, 98);
+      }
+
+      // 判断当前是否存在未击飞的敌人甜饮
+      var activeEnemyDrink = null;
+      for (var di = 0; di < state.drinks.length; di++) {
+        var dd = state.drinks[di];
+        if (dd.alive && !dd.batted && dd.kind !== 'refill') {
+          activeEnemyDrink = dd;
+          break;
+        }
+      }
+
+      // 阶段二：首杯甜饮到来时给醒目「← A / D → 拍飞诱惑!」预警横幅 + 横扫动效
+      if (ob.sawDrink && !ob.didSwing && activeEnemyDrink) {
+        var swOff = Math.sin(state.elapsed * 8.5) * 38;
+        var pulseS = 1 + Math.sin(state.elapsed * 14) * 0.03;
+
+        ctx.save();
+        ctx.translate(188, 126);
+        ctx.scale(pulseS, pulseS);
+        ctx.fillStyle = COL.ink;
+        ctx.fillRect(-108 + 3, -18 + 3, 216, 36);
+        ctx.fillStyle = COL.vermilion;
+        ctx.strokeStyle = COL.ink;
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(-108, -18, 216, 36);
+        ctx.strokeRect(-108, -18, 216, 36);
+
+        ctx.fillStyle = COL.paper;
+        ctx.font = FONT_900_13;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('← A / D → 拍飞诱惑!', 0, -4);
+        ctx.font = FONT_800_9;
+        ctx.fillStyle = '#FFE8B0';
+        ctx.fillText('按 A / D 键 或 左右横滑拍飞甜饮', 0, 10);
+        ctx.restore();
+
+        // 横扫弧线动效
         ctx.strokeStyle = COL.vermilion;
         ctx.lineWidth = 2.6;
         ctx.setLineDash([6, 4]);
         ctx.beginPath();
-        ctx.moveTo(116, 152);
-        ctx.quadraticCurveTo(188, 134, 260, 152);
+        ctx.moveTo(116, 164);
+        ctx.quadraticCurveTo(188, 148, 260, 164);
         ctx.stroke();
         ctx.setLineDash([]);
-
         ctx.fillStyle = COL.vermilion;
         ctx.beginPath();
-        ctx.arc(188 + swOff, 143, 6, 0, Math.PI * 2);
+        ctx.arc(188 + swOff, 156, 6, 0, Math.PI * 2);
         ctx.fill();
+      } else if (!ob.didGulp) {
+        // 阶段一：首口完成前全程常驻，展示亮金区高亮框 + 动态箭头 + 「按住灌水 → 亮金区松手咽下」
+        var inGold = mPct >= goldMin;
+        var bounce = Math.sin(state.elapsed * 9.5) * 4.5;
+        var gx = Math.max(42, state.mouthX - 102);
+        var gy = state.mouthY - 62;
+        var gw = 20;
+        var gh = 92;
+        var goldH = gh * ((100 - goldMin) / 100);
 
-        ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+        // 亮金区外围呼吸脉冲高亮框
+        ctx.save();
+        ctx.strokeStyle = inGold ? COL.vermilion : COL.gold;
+        ctx.lineWidth = inGold ? 3.2 : 2.5;
+        var pad = 3 + Math.sin(state.elapsed * 12) * 1.5;
+        drawRoundRectPath(ctx, gx - pad, gy - pad, gw + pad * 2, goldH + pad * 2, 5);
+        ctx.stroke();
+
+        // 左侧「亮金」小标牌（处于体温管 x=24 与量杯 gx=86 之间纯白空域，零重叠！）
+        var badgeX = Math.max(34, gx - 30);
+        var badgeY = gy + goldH * 0.5;
+        ctx.fillStyle = inGold ? COL.vermilion : COL.gold;
+        ctx.strokeStyle = COL.ink;
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(badgeX - 16, badgeY - 9, 32, 18);
+        ctx.strokeRect(badgeX - 16, badgeY - 9, 32, 18);
+        ctx.fillStyle = inGold ? COL.paper : COL.ink;
+        ctx.font = FONT_900_9;
         ctx.textAlign = 'center';
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = COL.paper;
-        var t3 = isDesk ? '按 A / D 或横划抽飞奶茶！' : '左右横甩！一桶抽飞奶茶！';
-        ctx.strokeText(t3, 188, 122);
-        ctx.fillStyle = COL.vermilion;
-        ctx.fillText(t3, 188, 122);
-      } else if (!ob.didGulp && state.mouth >= 52 && ob.elapsed < 8.5) {
-        var bounce = Math.sin(state.elapsed * 12) * 5;
-        ctx.globalAlpha = 0.94;
-        ctx.strokeStyle = COL.vermilion;
+        ctx.textBaseline = 'middle';
+        ctx.fillText('亮金', badgeX, badgeY);
+
+        // 动态虚线弯箭头：从顶部横幅指向嘴侧量杯亮金区！
+        var tipX = gx + gw * 0.5;
+        var tipY = gy - 23 + bounce;
+        ctx.strokeStyle = inGold ? COL.vermilion : COL.cobalt;
         ctx.lineWidth = 2.6;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        ctx.moveTo(188, 474 + bounce);
-        ctx.lineTo(188, 504 + bounce);
+        ctx.moveTo(148, 146);
+        ctx.quadraticCurveTo(96, 188, tipX, tipY);
         ctx.stroke();
         ctx.setLineDash([]);
+        ctx.fillStyle = inGold ? COL.vermilion : COL.cobalt;
         ctx.beginPath();
-        ctx.moveTo(179, 496 + bounce);
-        ctx.lineTo(188, 506 + bounce);
-        ctx.lineTo(197, 496 + bounce);
-        ctx.stroke();
+        ctx.moveTo(tipX, tipY + 6);
+        ctx.lineTo(tipX - 6, tipY - 5);
+        ctx.lineTo(tipX + 6, tipY - 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
 
-        ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = COL.paper;
-        var t2 = state.mouth >= 80 ? '满八成！快拍「吨！」或下滑吞咽' : '蓄满80%拍「吨！」大口咽';
-        ctx.strokeText(t2, 188, 128 + bounce * 0.4);
-        ctx.fillStyle = COL.vermilion;
-        ctx.fillText(t2, 188, 128 + bounce * 0.4);
-      } else if (!ob.didPour && ob.elapsed < 5.5) {
-        var a1 = Math.min(1, (5.5 - ob.elapsed) * 1.4);
-        var r1 = 20 + Math.sin(state.elapsed * 7) * 5;
-        ctx.globalAlpha = a1 * 0.92;
-        ctx.strokeStyle = COL.cobalt;
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        ctx.arc(188, 152, r1, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        // 顶部油印引导签（下移至 y=126，彻底避开上方「课间补水档案 NO.090」水印！）
+        var bannerW = 232;
+        var bannerH = 38;
+        ctx.save();
+        ctx.translate(188, 126);
+        ctx.fillStyle = inGold ? COL.vermilion : COL.cobalt;
+        ctx.fillRect(-bannerW * 0.5 + 3, -bannerH * 0.5 + 3, bannerW, bannerH);
+        ctx.fillStyle = inGold ? '#FFF4D4' : COL.paper;
+        ctx.strokeStyle = inGold ? COL.vermilion : COL.ink;
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(-bannerW * 0.5, -bannerH * 0.5, bannerW, bannerH);
+        ctx.strokeRect(-bannerW * 0.5, -bannerH * 0.5, bannerW, bannerH);
 
-        ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = COL.paper;
-        var t1 = isDesk ? '按住左键 / 空格 举桶倾倒' : '按住画面 举桶倾倒';
-        ctx.strokeText(t1, 188, 122);
-        ctx.fillStyle = COL.cobalt;
-        ctx.fillText(t1, 188, 122);
+        ctx.textBaseline = 'middle';
+        ctx.font = FONT_900_13;
+        ctx.fillStyle = inGold ? COL.vermilion : COL.cobalt;
+        ctx.fillText(inGold ? '亮金区！现在松手咽下！' : '按住灌水 → 亮金区松手咽下', 0, -5);
+        ctx.font = FONT_800_9;
+        ctx.fillStyle = COL.inkSoft;
+        ctx.fillText(inGold ? '松开手指 / 空格 立即触发黄金大口' : '长按「吨！」/ 画面 / 空格（教学期已缓温）', 0, 10);
+        ctx.restore();
       }
       ctx.restore();
     }
@@ -2904,21 +3087,17 @@
       // 哭丧脸店员绘于课桌遮挡带之前，零 ctx.clip 自然桌沿裁切！
       drawCryingWaiter(state);
 
-      // 课桌前景遮挡带（零 ctx.clip 开销！自然裁切躯干下摆与哭丧脸店员下沿，绝不越线压「吨！」圆戳）
-      ctx.fillStyle = COL.paperWarm;
-      ctx.fillRect(0, DESK_Y, DESIGN_W, 96);
-      ctx.strokeStyle = COL.ink;
-      ctx.lineWidth = Math.max(2 / Math.max(0.25, view.scale), 2.4);
-      ctx.beginPath();
-      ctx.moveTo(0, DESK_Y);
-      ctx.lineTo(DESIGN_W, DESK_Y);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(22, 82, 184, 0.25)';
-      ctx.lineWidth = 1.5 / Math.max(0.25, view.scale);
-      ctx.beginPath();
-      ctx.moveTo(0, DESK_Y + 7);
-      ctx.lineTo(DESIGN_W, DESK_Y + 7);
-      ctx.stroke();
+      // 课桌前景遮挡带：直接无缝回贴预烘焙书桌中央列，100% 像素对齐木纹/垫板/桌沿，绝不覆盖双翼且零接缝！
+      var deskPxY = Math.max(0, Math.floor((view.offsetY + DESK_Y * view.scale - 2) * view.dpr));
+      var deskPxX = Math.max(0, Math.floor(view.offsetX * view.dpr));
+      var deskPxW = Math.min(canvas.width - deskPxX, Math.ceil(DESIGN_W * view.scale * view.dpr));
+      var deskPxH = canvas.height - deskPxY;
+      if (deskPxW > 0 && deskPxH > 0) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(bgCanvas, deskPxX, deskPxY, deskPxW, deskPxH, deskPxX, deskPxY, deskPxW, deskPxH);
+        ctx.restore();
+      }
 
       drawTitleTeaseDrink(state);
       drawDrinks(state);
