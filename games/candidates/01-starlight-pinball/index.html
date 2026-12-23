@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>星炉弹珠</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
@@ -19,11 +20,11 @@
           <span class="chip-label">星炉</span>
           <strong class="chip-val" id="hud-stage">1/6</strong>
         </div>
-        <div class="hud-chip gold-chip">
-          <span class="chip-label">金星</span>
+        <div class="hud-chip gold-chip" id="hud-gold-chip">
+          <span class="chip-label">星钉</span>
           <strong class="chip-val" id="hud-gold">0/8</strong>
         </div>
-        <div class="hud-chip">
+        <div class="hud-chip" id="hud-balls-chip">
           <span class="chip-label">星珠</span>
           <strong class="chip-val" id="hud-balls">8</strong>
         </div>
@@ -37,7 +38,14 @@
         </div>
       </header>
 
-      <!-- 已装配遗物徽章条 -->
+      <!-- 开局单行目标引导条（避开 HUD 与炮口，前 1-2 发后柔和淡出） -->
+      <div id="opening-hint" class="top-status-bar hidden" aria-live="polite">拖动瞄准松手发射 → 击碎所有橙色星钉过关！</div>
+
+      <!-- 残钉猎杀辅助横幅（仅剩 ≤2 颗目标星钉时亮起） -->
+      <div id="hunt-banner" class="top-status-bar hunt-bar hidden" aria-live="polite">✦ 残钉猎杀 · 弹道延长 + 微磁引</div>
+
+      <!-- 已装配遗物徽章条与悬浮详情 -->
+      <div id="relic-tooltip" class="hidden" role="tooltip"></div>
       <div id="relic-strip" class="hidden" aria-label="已装备星象遗物"></div>
 
       <!-- 顶部轻提示条（开火即柔隐，绝不遮挡瞄准弹道） -->
@@ -78,20 +86,20 @@
           <div class="rules-box">
             <div class="rule-item">
               <span class="rule-dot gold">1</span>
-              <span>拖动瞄准可预览真实撞钉反弹，单发连击 2 颗金星触发「星轨光弦」</span>
+              <span>按住拖动瞄准、松手发射（拖回炮口或按 Esc 取消），击碎所有橙色星钉过关</span>
             </div>
             <div class="rule-item">
               <span class="rule-dot cyan">2</span>
-              <span>飞行中轻点屏幕施放定向「星引脉冲」变轨，底舟接珠免消耗</span>
+              <span>星珠飞行中再次轻点屏幕或按空格释放「星引脉冲」，底舟接珠免消耗</span>
             </div>
             <div class="rule-item">
               <span class="rule-dot amber">3</span>
-              <span>每过一炉三选一「星象遗物」，构筑分裂、星轨、烈焰超级流派</span>
+              <span>每过一炉三选一「星象遗物」，通关后携全套构筑续战无尽星海</span>
             </div>
           </div>
 
           <div class="cta-col">
-            <button type="button" class="btn-primary" id="btn-start">启动星炉 · 重燃六座星座</button>
+            <button type="button" class="btn-primary" id="btn-start">点亮星炉 · 重燃六座星座</button>
             <button type="button" class="btn-secondary" id="btn-start-endless">无尽星海试炼</button>
             <p class="best-line" id="title-best">历史最高星辉：0</p>
           </div>
