@@ -8,12 +8,12 @@
   var CELL_EMPTY = 0;
   var CELL_WALL = 1;
 
-  // 4 Distinct Campus Meme Barriers (unified obsidian solid wall base + signature color rim & custom illustration)
+  // 4 Distinct Campus Solid Ice-Block Barriers (player-placed solid walls, unmistakable from dark preset rocks & translucent traps!)
   var BARRIER_STICKERS = [
-    { id: 'math', label: '高数', full: '高数课本', bg: '#22243d', rim: '#60a5fa', tag: '#2563eb', accent: '#fde047', ink: '#fffbeb' },
-    { id: 'dorm', label: '宿管', full: '查寝宿管', bg: '#22243d', rim: '#fbbf24', tag: '#ef4444', accent: '#fef08a', ink: '#fffbeb' },
-    { id: 'dot',  label: '红点', full: '导师红点', bg: '#22243d', rim: '#fb7185', tag: '#ff1e56', accent: '#ffe4e6', ink: '#fffbeb' },
-    { id: 'am8',  label: '早八', full: '早八闹钟', bg: '#22243d', rim: '#38bdf8', tag: '#facc15', accent: '#e0f2fe', ink: '#fffbeb' }
+    { id: 'math', label: '高数', full: '高数冰障', bg: '#bae6fd', rim: '#f59e0b', tag: '#2563eb', accent: '#fde047', ink: '#0f172a' },
+    { id: 'dorm', label: '宿管', full: '宿管冰障', bg: '#bae6fd', rim: '#f59e0b', tag: '#ef4444', accent: '#fef08a', ink: '#0f172a' },
+    { id: 'dot',  label: '门禁', full: '刷卡门禁', bg: '#bae6fd', rim: '#f59e0b', tag: '#0284c7', accent: '#e0f2fe', ink: '#0f172a' },
+    { id: 'am8',  label: '早八', full: '早八闹钟', bg: '#bae6fd', rim: '#f59e0b', tag: '#0ea5e9', accent: '#fef08a', ink: '#0f172a' }
   ];
 
   var SPECIAL_META = {
@@ -91,12 +91,12 @@
       id: 1,
       name: '早八点名·热身封锁',
       shortName: '第1关',
-      subtitle: '15 块校园路障 + 黄金环断网减速，先抓一只练手！',
-      tip: '提示：别贴脸追，隔格逼它踩「断网」更省步！',
+      subtitle: '15 块固定巨石 + 黄金环断网减速，先卡外围练手！',
+      tip: '提示：先卡外围出口，别贴脸追，隔格逼它踩「断网」！',
       seed: 11055,
       wallCount: 15,
       aiDepth: 1,
-      parSteps: 10,
+      parSteps: 12,
       specialSpec: { freeze: 2, slip: 0, portalPairs: 0 }
     },
     {
@@ -307,12 +307,13 @@
   };
 
   var EVENT_QUIPS = {
-    sealedAlert: '出口彻底封死！点【一键收网】拿下！',
+    sealedAlert: '可达出口归零！自动围捕拿下！',
     edgeDanger: '脚尖踩上绝杀线！快看【撤回】救场！',
+    edgeDangerNoUndo: '已踏校门线且无撤回！点【重开】马上反杀！',
     timeoutLoss: '30秒倒计时归零！逃课主角溜走了！',
     doubleSealReady: '双封充能满！点【双封就绪】连拍2块！',
     doubleSealHalf: '双封 1/2 生效！主角罚站，再拍1块！',
-    decoyArmed: '假校门已备！点内圈空绿格立牌（2格内强引诱）！'
+    decoyArmed: '假校门已备！点内圈空绿格立牌（高亮2格引诱圈）！'
   };
 
   var SKIN_RESULT_TITLES = {

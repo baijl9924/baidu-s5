@@ -759,6 +759,39 @@ body {
   justify-content: center;
 }
 
+/* Zero-Occlusion Top Board Toast Pill (strictly docked above row 0 hexes -> NEVER covers penguin!) */
+.board-toast {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  max-width: calc(100% - 14px);
+  padding: 2.5px 11px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fef08a;
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.board-toast.hidden {
+  display: none !important;
+}
+
+.app-shell.reduce-flash .board-toast,
+.app-shell.reduce-shake .board-toast {
+  transition: none;
+}
+
 #game-canvas {
   display: block;
   width: 100%;
@@ -1605,6 +1638,8 @@ body {
   }
 
   .dleg-pill b { font-weight: 900; }
+  .dleg-pill.tag-wall   { background: #e0f2fe; border-style: solid; border-color: #0284c7; color: #0c4a6e; }
+  .dleg-pill.tag-rock   { background: #334155; border-style: solid; border-color: #0f172a; color: #f8fafc; }
   .dleg-pill.tag-decoy  { background: #fef9c3; border-color: #b45309; color: #78350f; }
   .dleg-pill.tag-freeze { background: #e0f2fe; border-color: #0369a1; color: #0c4a6e; }
   .dleg-pill.tag-slip   { background: #ffedd5; border-color: #c2410c; color: #7c2d12; }
