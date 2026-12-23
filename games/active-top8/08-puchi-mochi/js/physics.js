@@ -96,12 +96,14 @@
         locked: false,
         lockedOnce: false,
         lockTimer: 0,
+        lockMax: 3.2,
         pendingIngredient: null,
         wx: 0,
         wy: 0
       });
     }
-    this.bubbleCooldown = 1.8;
+    this.bubbleCooldown = 1.5;
+    this.firstBubbleSpawned = false;
     this._tmpPos = { x: 0, y: 0 };
 
     // 封馅状态与物理改写标记
@@ -196,7 +198,8 @@
 
     this.firePower = 0.56;
     this.noriLockTimer = 0;
-    this.bubbleCooldown = 2.2;
+    this.bubbleCooldown = 1.6;
+    this.firstBubbleSpawned = false;
     for (var b = 0; b < MAX_BUBBLES; b++) {
       var bub = this.bubbles[b];
       bub.active = false;
@@ -530,7 +533,8 @@
     if (!best) return null;
     best.locked = true;
     best.lockedOnce = true;
-    best.lockTimer = 2.8;
+    best.lockTimer = 3.2;
+    best.lockMax = 3.2;
     best.pendingIngredient = ingId;
     this.setMood('cheer', 0.9);
     return best;
@@ -940,7 +944,7 @@
       }
     }
 
-    if (!this.flipActive && this.bubbleCooldown <= 0 && activeCount < 3 && (avgTemp > 0.30 || this.softness > 0.32)) {
+    if (!this.flipActive && this.bubbleCooldown <= 0 && activeCount < 3 && (avgTemp > 0.24 || this.softness > 0.24)) {
       var hotIdx = Math.floor(Math.random() * RING_N);
       var bestT = -1;
       for (var k = 0; k < 6; k++) {
@@ -953,22 +957,25 @@
       for (var s = 0; s < MAX_BUBBLES; s++) {
         var slot = this.bubbles[s];
         if (!slot.active) {
+          var isFirstGuideBub = !this.firstBubbleSpawned && this.sealed.length === 0;
+          this.firstBubbleSpawned = true;
           slot.active = true;
           slot.nodeIdx = hotIdx;
-          slot.localR = 0.42 + Math.random() * 0.28;
-          slot.radius = 4.5;
-          slot.maxRadius = 14.5 + Math.random() * 5.0;
-          slot.growthRate = 2.6 + Math.random() * 1.4;
+          slot.localR = isFirstGuideBub ? 0.46 : (0.42 + Math.random() * 0.28);
+          slot.radius = isFirstGuideBub ? 6.5 : 4.5;
+          slot.maxRadius = isFirstGuideBub ? 19.0 : (14.5 + Math.random() * 5.0);
+          slot.growthRate = isFirstGuideBub ? 1.55 : (2.6 + Math.random() * 1.4);
           slot.locked = false;
           slot.lockedOnce = false;
           slot.lockTimer = 0;
+          slot.lockMax = 3.2;
           slot.pendingIngredient = null;
           this.syncBubbleWorldPos(slot);
           this.bubbleCooldown = 2.6 + Math.random() * 1.8;
           if (!hasUnlocked && this.mood !== 'panic' && this.mood !== 'cheer') {
             this.setMood('puff', 0.85);
           }
-          if (callbacks && callbacks.onBubbleSpawn) callbacks.onBubbleSpawn();
+          if (callbacks && callbacks.onBubbleSpawn) callbacks.onBubbleSpawn(isFirstGuideBub);
           break;
         }
       }

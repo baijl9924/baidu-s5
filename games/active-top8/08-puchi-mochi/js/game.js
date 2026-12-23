@@ -67,6 +67,9 @@
     kinakoFlashTimer: 0,
     act3BannerTimer: 0,
     goldFlameTimer: 0,
+    sealGuideTimer: 0,
+    sealGuidePhase: 0, // 0=inactive, 1=drag-to-bubble, 2=pull-to-seal
+    sealGuideShown: false,
     physics: physics,
     dragIngredient: null,
     dexReturnMode: 'title'
@@ -267,6 +270,9 @@
     state.kinakoFlashTimer = 0;
     state.act3BannerTimer = 0;
     state.goldFlameTimer = 0;
+    state.sealGuideTimer = 0;
+    state.sealGuidePhase = 0;
+    state.sealGuideShown = false;
     state.dragIngredient = null;
 
     Audio.resetForNewRound();
@@ -298,6 +304,8 @@
 
   function handleSealedFillings(newlySealed) {
     if (!newlySealed || newlySealed.length === 0) return;
+    state.sealGuideTimer = 0;
+    state.sealGuidePhase = 0;
     var stagePos = grillLocalToStage(physics.cx, physics.cy - 28);
     var triggeredCombo = null;
     var foundCombo = Data.findAlchemyCombo(physics.sealed);
@@ -467,7 +475,17 @@
         Audio.playLockChime(ing.noteHz);
         Audio.playVoice('crave');
         Renderer.spawnSparkleBurst(sp.x, sp.y, 8, ing.color);
-        Renderer.spawnFloater('锁泡 2.8s！快按 F 或上拉翻面', sp.x, sp.y - 24, '#B83B2A');
+        if (physics.sealed.length === 0) {
+          state.sealGuideShown = true;
+          state.sealGuidePhase = 2;
+          state.sealGuideTimer = 3.2;
+        }
+        Renderer.spawnFloater(
+          layout.showKeyHints ? '锁泡 3.2s！快按 F 或上拉翻面' : '锁泡 3.2s！上拉糯叽翻面封馅',
+          sp.x,
+          sp.y - 24,
+          '#B83B2A'
+        );
         return;
       }
     }
@@ -890,7 +908,12 @@
           state.score += teaseBonus;
           physics.teaseBonusCount += 1;
         }
-        Renderer.spawnFloater(teaseBonus > 0 ? '馋嘴入泡！锁泡 2.8s 快翻面' : '锁泡 2.8s！上拉翻面封馅', sp.x, sp.y - 24, '#B83B2A');
+        if (physics.sealed.length === 0) {
+          state.sealGuideShown = true;
+          state.sealGuidePhase = 2;
+          state.sealGuideTimer = 3.2;
+        }
+        Renderer.spawnFloater(teaseBonus > 0 ? '馋嘴入泡！锁泡 3.2s 快翻面' : '锁泡 3.2s！上拉翻面封馅', sp.x, sp.y - 24, '#B83B2A');
       } else if (Math.hypot(dropLocal.x - physics.cx, dropLocal.y - physics.cy) <= physics.R0 * 1.28) {
         if (physics.surfaceSprinkled.indexOf(ing.id) === -1) {
           physics.surfaceSprinkled.push(ing.id);
@@ -1049,8 +1072,13 @@
         resetPointerState();
       }
     },
-    onBubbleSpawn: function () {
+    onBubbleSpawn: function (isFirstGuideBub) {
       Audio.playBubbleRise();
+      if ((isFirstGuideBub || !state.sealGuideShown) && physics.sealed.length === 0 && state.sealGuidePhase === 0) {
+        state.sealGuideShown = true;
+        state.sealGuidePhase = 1;
+        state.sealGuideTimer = 3.2;
+      }
     },
     onBubbleAutoBurst: function (lx, ly) {
       var p = grillLocalToStage(lx, ly);
@@ -1086,6 +1114,13 @@
       }
       if (state.goldFlameTimer > 0) {
         state.goldFlameTimer = Math.max(0, state.goldFlameTimer - rawDt);
+      }
+      if (state.sealGuideTimer > 0) {
+        state.sealGuideTimer = Math.max(0, state.sealGuideTimer - rawDt);
+        if (state.sealGuideTimer <= 0 || physics.sealed.length > 0) {
+          state.sealGuideTimer = 0;
+          state.sealGuidePhase = 0;
+        }
       }
 
       // 拉丝超限 ~0.085s 松手宽限缓冲：给玩家极限松手翻面的爽感机会
