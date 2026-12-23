@@ -14,6 +14,13 @@
   const G_EQ = 120;
   const M_MGR = 0.35;
   const UNITS_TO_METERS = 0.11;
+  const CRANE_MOMENTUM_CARRY = 0.18;
+  const TILT_YELLOW_DEG = 4.5;
+  const TILT_RED_DEG = 7.5;
+  const TILTED_SEAL_DISCOUNT = 0.7;
+  const SEAL_SETTLE_TIME = 0.32;
+  const SEAL_BUFFER_DURATION = 0.6;
+  const OPENING_GRACE_MAX_SEC = 15.0;
 
   function createPhysicsWorld(state, callbacks) {
     const cb = callbacks || {};
@@ -107,7 +114,8 @@
       bareTransforms.push({ x: 0, y: 0, angle: 0, topX: 0, topY: 0, w: 96, h: 32, effSqY: 1 });
     }
     const supportOut = { prevX: 0, prevW: BASE_WIDTH_GROUND, worldX: 0, topY: PEDESTAL_TOP_Y };
-    const predOut = { x: 0, straightX: 0, dxWind: 0, tDrop: 0.3, surfaceY: PEDESTAL_TOP_Y };
+    const predOut = { x: 0, straightX: 0, vx0: 0, dxMomentum: 0, dxWind: 0, dxTotal: 0, tDrop: 0.3, surfaceY: PEDESTAL_TOP_Y };
+    const tiltOut = { deg: 0, absDeg: 0, zone: 'safe', label: '绿稳', isTilted: false, norm: 0 };
 
     const world = {
       // Angular dynamics of unsealed bare stack
@@ -117,6 +125,12 @@
       isPanic: false,
       coyoteTimer: 0,
       timeSinceLastLand: 1.0,
+      sealBufferTimer: 0,
+      openingGraceActive: true,
+      openingGraceRemaining: OPENING_GRACE_MAX_SEC,
+      playerDroppedOnce: false,
+      playerDropCount: 0,
+      firstAutoDropDone: false,
       accumulator: 0,
 
       // Tactile juice & recoil springs
@@ -160,6 +174,7 @@
         vx: 0,
         vy: 0,
         trailY: 0,
+        isAutoOpening: false,
       },
 
       // Wind
@@ -441,21 +456,71 @@
       return supportOut;
     }
 
-    // Exact kinematic prediction of where a gentle or slam drop will touch down (vx = 0 + wind drift)
+    // Exact kinematic prediction accounting for crane horizontal momentum + wind drift
     function getPredictedLanding(isSlam) {
       const mat = Caotai.MATERIALS[state.currentPieceType] || Caotai.MATERIALS.STOOL;
       const topY = world.topSurfaceY;
       const targetCenterY = topY + mat.h * 0.5;
       const dy = Math.max(8, world.craneBlockY - targetCenterY);
-      const tDrop = Math.sqrt((2 * dy) / G_GENTLE);
+      const gMag = isSlam ? G_SLAM : G_GENTLE;
+      const v0Down = isSlam ? 180 : 0;
+      const tDrop = v0Down > 0
+        ? (-v0Down + Math.sqrt(v0Down * v0Down + 2 * gMag * dy)) / gMag
+        : Math.sqrt((2 * dy) / gMag);
+      const vx0 = isSlam ? 0 : world.craneVx * CRANE_MOMENTUM_CARRY;
       const ax = isSlam ? 0 : world.windAccel * mat.windFactor * 0.62;
+      const dxMomentum = vx0 * tDrop;
       const dxWind = 0.5 * ax * tDrop * tDrop;
-      predOut.x = world.craneX + dxWind;
+      const dxTotal = dxMomentum + dxWind;
+      predOut.x = world.craneX + dxTotal;
       predOut.straightX = world.craneX;
+      predOut.vx0 = vx0;
+      predOut.dxMomentum = dxMomentum;
       predOut.dxWind = dxWind;
+      predOut.dxTotal = dxTotal;
       predOut.tDrop = tDrop;
       predOut.surfaceY = topY;
       return predOut;
+    }
+
+    function getTeaCoolRate() {
+      return 6.5 + 0.85 * state.sealedTiers.length;
+    }
+
+    function getTeaRemainingSeconds() {
+      const rate = getTeaCoolRate();
+      return Math.max(0, state.teaTemp / rate);
+    }
+
+    function isTeaGraceFrozen() {
+      return (
+        state.phase === 'playing' &&
+        world.openingGraceActive &&
+        !world.playerDroppedOnce &&
+        world.openingGraceRemaining > 0 &&
+        !world.ending.active
+      );
+    }
+
+    function getTiltStatus() {
+      const deg = world.thetaDeg || 0;
+      const absDeg = Math.abs(deg);
+      let zone = 'safe';
+      let label = '绿稳';
+      if (world.isPanic || absDeg >= TILT_RED_DEG) {
+        zone = 'danger';
+        label = '红危斜';
+      } else if (absDeg >= TILT_YELLOW_DEG) {
+        zone = 'warn';
+        label = '黄微斜';
+      }
+      tiltOut.deg = deg;
+      tiltOut.absDeg = absDeg;
+      tiltOut.zone = zone;
+      tiltOut.label = label;
+      tiltOut.isTilted = zone === 'danger';
+      tiltOut.norm = Math.max(-1, Math.min(1, deg / 15));
+      return tiltOut;
     }
 
     function clearFloatTexts() {
@@ -477,7 +542,14 @@
       this.isPanic = false;
       this.coyoteTimer = 0;
       this.timeSinceLastLand = 1.0;
+      this.sealBufferTimer = 0;
+      this.openingGraceActive = true;
+      this.openingGraceRemaining = OPENING_GRACE_MAX_SEC;
+      this.playerDroppedOnce = false;
+      this.playerDropCount = 0;
+      this.firstAutoDropDone = false;
       this.accumulator = 0;
+      state.teaTemp = 100;
 
       this.stackCompress = 0;
       this.stackCompressVel = 0;
@@ -505,6 +577,7 @@
       this.craneReloadTimer = 0;
 
       this.falling.active = false;
+      this.falling.isAutoOpening = false;
       this.windTime = 0;
       this.windPhase = Math.random() * Math.PI * 2;
       this.windAccel = 0;
@@ -671,6 +744,7 @@
         state.teaTemp = Math.max(0, state.teaTemp - 22);
         state.segmentAllCentered = false;
         state.consecutiveCentered = 0;
+        world.sealBufferTimer = 0;
         spawnFloatText('空投啦!', piece.x, support.topY + 60, '#962217', '#FBF6EC', 0.96);
         if (cb.onAirDrop) cb.onAirDrop();
         world.craneReloadTimer = 0.16;
@@ -695,6 +769,7 @@
         state.teaTemp = Math.max(0, state.teaTemp - 15);
         state.segmentAllCentered = false;
         state.consecutiveCentered = 0;
+        world.sealBufferTimer = 0;
         world.shakeTimer = 0.12;
         world.shakeMag = 3.5;
         spawnFloatText('擦边滑脱!', piece.x, support.topY + 60, '#962217', '#FBF6EC', 0.96);
@@ -704,8 +779,9 @@
       }
 
       // Case 3: Valid landing!
+      const isAutoOpening = !!piece.isAutoOpening;
       let snappedPerfect = false;
-      if (Math.abs(deltaX) <= 5.5) {
+      if (Math.abs(deltaX) <= 7.0) {
         localX = support.prevX;
         deltaX = 0;
         snappedPerfect = true;
@@ -777,8 +853,8 @@
           world.omega *= 0.65;
         }
 
-        // Tea refill
-        state.teaTemp = Math.min(100, state.teaTemp + (isCentered ? 24 : 18));
+        // Tea refill (auto opening base stool preserves full 100% warmth)
+        state.teaTemp = isAutoOpening ? 100 : Math.min(100, state.teaTemp + (isCentered ? 24 : 18));
 
         // Steam recharge: every 2 gentle drops -> +1 steam (half-pip visible!)
         state.gentleDropHalf += 1;
@@ -805,7 +881,9 @@
         const curMult = Caotai.getGreedMultiplier(state.greedTier);
         if (curMult > state.highestMultiplier) state.highestMultiplier = curMult;
 
-        if (snappedPerfect) {
+        if (isAutoOpening) {
+          world.firstAutoDropDone = true;
+        } else if (snappedPerfect) {
           spawnFloatText('正中! ×' + curMult, landWorldX, landWorldY + 62, '#7A4200', '#FFF6D8', 0.96);
         }
 
@@ -942,10 +1020,17 @@
       world.craneReloadTimer = 0.10;
     }
 
-    world.triggerDrop = function triggerDrop(mode) {
+    world.triggerDrop = function triggerDrop(mode, isAutoOpening) {
       if (state.phase !== 'playing') return false;
       if (this.falling.active || this.sealing.active || this.ending.active || this.craneReloadTimer > 0) {
         return false;
+      }
+
+      const autoOpen = !!isAutoOpening;
+      if (!autoOpen) {
+        this.playerDroppedOnce = true;
+        this.openingGraceActive = false;
+        this.playerDropCount += 1;
       }
 
       if (mode === 'slam') {
@@ -963,18 +1048,23 @@
       this.falling.active = true;
       this.falling.type = mat.id;
       this.falling.mode = mode;
+      this.falling.isAutoOpening = autoOpen;
       this.falling.x = this.craneX;
       this.falling.y = this.craneBlockY;
       this.falling.trailY = this.craneBlockY;
       this.falling.w = mat.w;
       this.falling.h = mat.h;
-      // Zero unannounced horizontal drift: vx = 0 on both gentle and slam!
-      this.falling.vx = 0;
+      // Gentle drop carries honest crane horizontal momentum (predicted by landing shadow); slam drops straight down
+      this.falling.vx = (mode === 'slam' || autoOpen) ? 0 : this.craneVx * CRANE_MOMENTUM_CARRY;
       this.falling.vy = mode === 'slam' ? -180 : 0;
       return true;
     };
 
-    // Single-source-of-truth seal gate (forbids simultaneous panic + seal ready!)
+    function isTiltedForSeal() {
+      return world.isPanic || Math.abs(world.thetaDeg) >= TILT_RED_DEG;
+    }
+
+    // Single-source-of-truth seal gate: allows BOTH steady 100% seal and tilted 70% "斜塔特价封顶"!
     world.canSealNow = function canSealNow() {
       return (
         state.phase === 'playing' &&
@@ -982,40 +1072,40 @@
         !this.falling.active &&
         !this.sealing.active &&
         !this.ending.active &&
-        !this.isPanic &&
-        Math.abs(this.thetaDeg) < 7.5 &&
-        this.timeSinceLastLand >= 0.32
+        this.timeSinceLastLand >= SEAL_SETTLE_TIME
       );
+    };
+
+    world.canBufferSealNow = function canBufferSealNow() {
+      if (state.phase !== 'playing' || this.sealing.active || this.ending.active) return false;
+      const n = state.bareLayers.length;
+      if (n >= 3 && (this.falling.active || this.timeSinceLastLand < SEAL_SETTLE_TIME)) return true;
+      if (n === 2 && this.falling.active) return true;
+      return false;
     };
 
     world.canSeal = function canSeal() {
       const n = state.bareLayers.length;
-      if (n < 3) return { ok: false, reason: 'few' };
-      if (this.falling.active || this.sealing.active || this.ending.active) {
+      if (n < 3) {
+        if (n === 2 && this.falling.active) return { ok: false, reason: 'bufferable' };
+        return { ok: false, reason: 'few' };
+      }
+      if (this.sealing.active || this.ending.active) {
         return { ok: false, reason: 'busy' };
       }
-      if (!this.canSealNow()) {
-        return { ok: false, reason: 'unstable' };
+      if (this.falling.active || this.timeSinceLastLand < SEAL_SETTLE_TIME) {
+        return { ok: false, reason: 'bufferable' };
       }
-      return { ok: true, reason: 'ready' };
+      return { ok: true, reason: isTiltedForSeal() ? 'tilted' : 'ready' };
     };
 
-    world.triggerSeal = function triggerSeal() {
-      if (state.phase !== 'playing') return false;
-      const check = this.canSeal();
-      if (!check.ok) {
-        if (check.reason === 'unstable') {
-          spawnFloatText('先拍正!', world.topSurfaceX, world.topSurfaceY + 62, '#962217', '#FFF4E2', 1.05);
-          if (cb.onSealReject) cb.onSealReject();
-        }
-        return false;
-      }
-
+    function executeSeal() {
       const bare = state.bareLayers;
       const n = bare.length;
       const bareH = getBareHeight();
       const mult = Caotai.getGreedMultiplier(state.greedTier);
-      const payout = Caotai.calcSealPreview(bare, state.greedTier, state.segmentAllCentered);
+      const isTilted = isTiltedForSeal();
+      const payout = Caotai.calcSealPreview(bare, state.greedTier, state.segmentAllCentered, isTilted);
       const tierIndex = state.sealedTiers.length + 1;
       const styleIdx = (tierIndex - 1) % Caotai.FACADE_STYLES.length;
       const tierH = Math.min(112, 68 + n * 7);
@@ -1031,7 +1121,7 @@
           localX: Math.round(L.localX * 10) / 10,
           w: L.w,
           h: L.h,
-          frozenAngle: Math.round((this.theta * Math.pow(frac, 1.15)) * 1000) / 1000,
+          frozenAngle: Math.round((world.theta * Math.pow(frac, 1.15)) * 1000) / 1000,
           welded: !!L.welded,
         });
       }
@@ -1043,28 +1133,33 @@
         tierHeight: tierH,
         greedMultiplier: mult,
         tierScore: payout,
+        isTiltedSeal: isTilted,
+        discountRate: isTilted ? TILTED_SEAL_DISCOUNT : 1.0,
         cutawayCorner: tierIndex % 2 === 1 ? 'BR' : 'BL',
         stoolCount,
         snapshotLayers,
       };
 
-      this.sealing.active = true;
-      this.sealing.timer = 0;
-      this.sealing.duration = 0.28;
-      this.sealing.startY = getTowerBaseY();
-      this.sealing.bareHeight = bareH;
-      this.sealing.tierHeight = tierH;
-      this.sealing.tierRecord = tierRecord;
-      this.sealing.pendingPayout = payout;
-      this.camPunchY += 5.0;
-      this.camPunchVel += 20;
+      world.sealBufferTimer = 0;
+      world.sealing.active = true;
+      world.sealing.timer = 0;
+      world.sealing.duration = 0.28;
+      world.sealing.startY = getTowerBaseY();
+      world.sealing.bareHeight = bareH;
+      world.sealing.tierHeight = tierH;
+      world.sealing.tierRecord = tierRecord;
+      world.sealing.pendingPayout = payout;
+      world.camPunchY += 5.0;
+      world.camPunchVel += 20;
 
-      const colors = ['#E8AA22', '#FBF6EC', '#D93829', '#C79E6B'];
+      const colors = isTilted
+        ? ['#F0A030', '#FBF6EC', '#D97229', '#FFE099']
+        : ['#E8AA22', '#FBF6EC', '#D93829', '#C79E6B'];
       for (let i = 0; i < 24; i++) {
         spawnParticle(
           'confetti',
           (Math.random() - 0.5) * 140,
-          this.sealing.startY + bareH * (0.3 + Math.random() * 0.7),
+          world.sealing.startY + bareH * (0.3 + Math.random() * 0.7),
           (Math.random() - 0.5) * 165,
           68 + Math.random() * 115,
           4 + Math.random() * 3,
@@ -1075,6 +1170,24 @@
 
       if (cb.onSealStart) cb.onSealStart(tierRecord);
       return true;
+    }
+
+    world.triggerSeal = function triggerSeal() {
+      if (state.phase !== 'playing' || this.sealing.active || this.ending.active) return false;
+      if (this.canSealNow()) {
+        this.sealBufferTimer = 0;
+        return executeSeal();
+      }
+      if (this.canBufferSealNow()) {
+        this.sealBufferTimer = SEAL_BUFFER_DURATION;
+        return true;
+      }
+      if (state.bareLayers.length < 3) {
+        const need = 3 - state.bareLayers.length;
+        spawnFloatText('再叠 ' + need + ' 层可封顶', world.topSurfaceX, world.topSurfaceY + 62, '#7A4F00', '#FFF6DC', 0.96);
+        if (cb.onSealReject) cb.onSealReject();
+      }
+      return false;
     };
 
     function finishSeal() {
@@ -1086,6 +1199,8 @@
       state.sealedTiers.push(rec);
       state.sealedTotalH += rec.tierHeight;
       state.score += payout;
+      if (rec.isTiltedSeal) state.tiltedSealCount += 1;
+      state.markFirstSealDone();
       if (rec.greedMultiplier > state.highestMultiplier) {
         state.highestMultiplier = rec.greedMultiplier;
       }
@@ -1110,6 +1225,7 @@
       world.isPanic = false;
       world.coyoteTimer = 0;
       world.rescuePendingTimer = 0;
+      world.sealBufferTimer = 0;
       world.timeSinceLastLand = 1.0;
 
       computeBareTransforms();
@@ -1118,7 +1234,11 @@
       if (sealedMs && cb.onMilestone) cb.onMilestone(sealedMs);
 
       const styleLabel = Caotai.FACADE_NAMES[rec.facadeStyle] || '顶奢贴牌';
-      spawnFloatText(styleLabel + ' +' + Caotai.formatYen(payout).slice(1), 0, world.topSurfaceY + 62, '#7A4F00', '#FFF3C4', 1.12);
+      if (rec.isTiltedSeal) {
+        spawnFloatText('斜塔特价封顶 +' + Caotai.formatYen(payout).slice(1) + ' (7折)', 0, world.topSurfaceY + 62, '#7A3E00', '#FFE4A3', 1.12);
+      } else {
+        spawnFloatText(styleLabel + ' +' + Caotai.formatYen(payout).slice(1), 0, world.topSurfaceY + 62, '#7A4F00', '#FFF3C4', 1.12);
+      }
       if (cb.onSealComplete) cb.onSealComplete(rec);
     }
 
@@ -1134,6 +1254,7 @@
       world.ending.timer = 0;
       world.ending.delay = 1.22;
       world.ending.finished = false;
+      world.sealBufferTimer = 0;
       state.gameOverReason = 'collapse';
       state.lastCollapseWindLevel = world.windLevel;
 
@@ -1232,6 +1353,7 @@
       world.ending.timer = 0;
       world.ending.delay = 0.78;
       world.ending.finished = false;
+      world.sealBufferTimer = 0;
       state.gameOverReason = 'tea_cold';
       world.isPanic = false;
       spawnFloatText('茶凉撤资!', world.topSurfaceX, world.topSurfaceY + 48, '#2B5B7A', '#E6F2FA', 1.12);
@@ -1511,14 +1633,20 @@
       updateWind(dt);
       updateCraneGeometry(dt);
 
-      // Tea cooling while piece hangs on crane hook
+      // Tea cooling while piece hangs on crane hook (frozen during opening grace until player's first drop, max 15s)
       if (!this.falling.active) {
-        const F = state.sealedTiers.length;
-        const coolRate = 6.5 + 0.85 * F;
-        state.teaTemp = Math.max(0, state.teaTemp - coolRate * dt);
-        if (state.teaTemp <= 0) {
-          triggerTeaCold();
-          return;
+        if (isTeaGraceFrozen()) {
+          this.openingGraceRemaining = Math.max(0, this.openingGraceRemaining - dt);
+          if (this.openingGraceRemaining <= 0) {
+            this.openingGraceActive = false;
+          }
+        } else {
+          const coolRate = getTeaCoolRate();
+          state.teaTemp = Math.max(0, state.teaTemp - coolRate * dt);
+          if (state.teaTemp <= 0) {
+            triggerTeaCold();
+            return;
+          }
         }
       }
 
@@ -1536,6 +1664,7 @@
         if (this.falling.y <= targetY) {
           this.falling.active = false;
           applyLanding(this.falling, this.falling.mode);
+          this.falling.isAutoOpening = false;
         }
       }
 
@@ -1548,6 +1677,16 @@
       }
 
       computeBareTransforms();
+
+      // 0.6s Seal pre-input buffer: automatically execute seal the instant tower settles!
+      if (!this.ending.active && !this.sealing.active && this.sealBufferTimer > 0) {
+        this.sealBufferTimer = Math.max(0, this.sealBufferTimer - dt);
+        if (this.canSealNow()) {
+          this.sealBufferTimer = 0;
+          executeSeal();
+          return;
+        }
+      }
 
       // Coyote danger sparks
       if (!this.ending.active && Math.abs(this.thetaDeg) >= 16.0 && Math.random() < 0.45) {
@@ -1595,6 +1734,11 @@
     world.getDisplayHeightMeters = getDisplayHeightMeters;
     world.getSupportSurface = getSupportSurface;
     world.getPredictedLanding = getPredictedLanding;
+    world.getTeaCoolRate = getTeaCoolRate;
+    world.getTeaRemainingSeconds = getTeaRemainingSeconds;
+    world.isTeaGraceFrozen = isTeaGraceFrozen;
+    world.getTiltStatus = getTiltStatus;
+    world.isTiltedForSeal = isTiltedForSeal;
     world.computeBareTransforms = computeBareTransforms;
     world.clearFloatTexts = clearFloatTexts;
     world.PEDESTAL_TOP_Y = PEDESTAL_TOP_Y;
