@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>噗嗤！烤团子</title>
+  <meta name="description" content="捏泡抻丝翻烤萌团，封馅解锁手作图鉴！">
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVR42mP8z8Dw/z8DDwMjAyMDJgZGBgaG////MzAwMDCgA2wGjBoxasQwNYLxP8N/BgYGRkYGRkY0NQb///9n+M/AwMjIyMDIiCaGRsBoGIyGwWgYkG0AAGm/Eh2f8j/BAAAAAElFTkSuQmCC">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="噗嗤！烤团子炭炉舞台"></canvas>
+
+    <!-- 顶部木签 HUD：严格避让右上 116x56 胶囊区 -->
+    <header class="hud-top" id="hud-top">
+      <div class="wood-tag hud-act-tag">
+        <span class="act-dot" id="hud-act-dot"></span>
+        <span class="act-name" id="hud-act-name">午后斜阳</span>
+        <span class="hud-sep">|</span>
+        <span class="hud-timer" id="hud-timer">90s</span>
+      </div>
+      <div class="wood-tag hud-bake-tag" aria-label="正反火候">
+        <span class="bake-chip">面<i class="bake-swatch" id="swatch-top"></i></span>
+        <span class="bake-chip">底<i class="bake-swatch" id="swatch-bot"></i></span>
+        <span class="hud-score-num" id="hud-score">0</span>
+      </div>
+      <div class="hud-actions">
+        <button type="button" class="wood-btn" id="btn-mute" aria-label="切换声音">音</button>
+        <button type="button" class="wood-btn" id="btn-pause" aria-label="暂停游戏">停</button>
+      </div>
+    </header>
+
+    <!-- 主屏底部紧凑和纸名片浮层：完整露出中上部炭炉与打盹糯叽，底部无条件避让 >= 88px -->
+    <section class="overlay overlay-title" id="overlay-title">
+      <div class="washi-card title-card">
+        <div class="title-head">
+          <div class="title-head-main">
+            <div class="seal-badge">和果子手作炭炉</div>
+            <h1 class="game-title">噗嗤！烤团子</h1>
+          </div>
+          <p class="game-subtitle">捏泡抻丝翻烤萌团，封馅解锁手作图鉴！</p>
+        </div>
+        <div class="title-tips">
+          <div class="tip-pill"><span class="tip-key">滑揉</span><span>躲炭</span></div>
+          <div class="tip-pill"><span class="tip-key">拎边</span><span>翻面</span></div>
+          <div class="tip-pill"><span class="tip-key">投馅</span><span>锁泡</span></div>
+          <div class="tip-pill"><span class="tip-key">拍铃</span><span>出炉</span></div>
+        </div>
+        <div class="btn-row title-actions">
+          <button type="button" class="seal-btn primary-btn" id="btn-start">开炉烤团子</button>
+          <button type="button" class="paper-btn dex-open-btn" id="btn-open-dex">图鉴 (<span id="title-dex-count">0</span>/10)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 暂停浮层 -->
+    <section class="overlay is-hidden" id="overlay-pause">
+      <div class="washi-card pause-card">
+        <div class="seal-badge">炭火暂歇</div>
+        <h2 class="card-title">炭炉已盖火</h2>
+        <p class="card-desc">糯叽正趴在温热的烤网上打盹。桌面端支持方向键移团、空格扇风、F 翻面、1-5 投馅、Q/E 收口、Enter 拍铃。</p>
+        <div class="btn-row">
+          <button type="button" class="seal-btn primary-btn" id="btn-resume">继续烤制</button>
+          <button type="button" class="paper-btn" id="btn-pause-restart">重起一炉</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 结算浮层（底部无条件避让 >= 88px） -->
+    <section class="overlay is-hidden" id="overlay-result">
+      <div class="washi-card result-card">
+        <div class="result-head">
+          <div class="result-dish-wrap">
+            <canvas id="result-dish-canvas" width="180" height="180" aria-label="出炉团子展示"></canvas>
+          </div>
+          <div class="result-meta">
+            <div class="grade-seal" id="res-grade">S</div>
+            <h2 class="res-recipe-name" id="res-recipe-name">原味金黄糯团</h2>
+            <p class="res-recipe-tag" id="res-recipe-tag">外脆里糯 · 匀金出炉</p>
+            <div class="res-score-line">
+              <span class="res-score-big" id="res-score">0</span>
+              <span class="res-mult-pill" id="res-mult">×1.00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="telemetry-grid" id="res-telemetry">
+          <div class="tele-item">
+            <span class="tele-label">双面匀金</span>
+            <span class="tele-val" id="tele-golden">0</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label">封馅炼金</span>
+            <span class="tele-val" id="tele-alchemy">0</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label">蓬松拉丝</span>
+            <span class="tele-val" id="tele-stretch">0</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label">亲密安抚</span>
+            <span class="tele-val" id="tele-bond">0</span>
+          </div>
+        </div>
+
+        <div class="res-comment" id="res-comment"></div>
+
+        <div class="res-dex-bar">
+          <span class="dex-progress-text">手作图鉴已解锁 <strong id="res-dex-count">0</strong>/10</span>
+          <button type="button" class="mini-link-btn" id="btn-result-dex">翻看手账</button>
+        </div>
+
+        <div class="res-next-goal" id="res-next-goal"></div>
+
+        <div class="btn-row">
+          <button type="button" class="seal-btn primary-btn" id="btn-restart">再来一炉</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10 款手作手账图鉴浮层 -->
+    <section class="overlay is-hidden" id="overlay-dex">
+      <div class="washi-card dex-card">
+        <div class="dex-header">
+          <div>
+            <div class="seal-badge">和果子屋手账</div>
+            <h2 class="card-title">烤团子图鉴</h2>
+          </div>
+          <button type="button" class="wood-btn" id="btn-close-dex" aria-label="关闭图鉴">关</button>
+        </div>
+        <div class="dex-grid" id="dex-grid"></div>
+        <div class="dex-foot" id="dex-foot">封入不同馅料并甩翻流心，解锁 4 种隐藏双馅炼金款！</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 严格限定真机横屏矮窗提示旋转，绝不误杀桌面 1280x720 / 1280x500 -->
+  <div class="rotate-guard" aria-live="polite">
+    <div class="washi-card">
+      <div class="seal-badge">炭炉端平</div>
+      <h2 class="card-title">请竖屏端稳炭炉</h2>
+      <p class="card-desc">竖持手机可获得最舒展的拉丝与翻面空间。</p>
+    </div>
+  </div>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/physics.js"></script>
+  <script src="./js/bake.js"></script>
+  <script src="./js/render.js"></script>
+  <script src="./js/game.js"></script>
+</body>
+</html>
