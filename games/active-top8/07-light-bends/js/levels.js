@@ -339,7 +339,7 @@
       evalMode: 'l6_prism',
       shelves: [
         { y: 140, x1: 68, x2: 174 },
-        { y: 356, x1: 274, x2: 352 },
+        { y: 338, x1: 298, x2: 352 },
         { y: 424, x1: 118, x2: 352 }
       ],
       sources: [
@@ -372,13 +372,13 @@
       ],
       statics: [
         { kind: 'mirror', x: 196, y: 344, halfLen: 62, ang: 38.0, label: '折返宽镜' },
-        // 实体木质遮光暗箱顶壁与底壁（窄缝入光口 x=332, y∈[362,412]）
-        { kind: 'blocker', x1: 316, y1: 358, x2: 356, y2: 358 },
+        // 实体木质遮光暗箱顶壁与底壁（宽缝入光口 x=332, y∈[342,412]，需移动黑卡拦截绿光避免相纸过曝）
+        { kind: 'blocker', x1: 316, y1: 340, x2: 356, y2: 340 },
         { kind: 'blocker', x1: 316, y1: 416, x2: 356, y2: 416 }
       ],
       targets: [
-        { kind: 'darkbox', name: '暗箱黑白相纸', x: 332, yMin: 362, yMax: 412 },
-        { kind: 'algae', name: '水藻玻璃瓶', x: 332, yMin: 290, yMax: 344 }
+        { kind: 'darkbox', name: '暗箱黑白相纸', x: 332, yMin: 342, yMax: 412 },
+        { kind: 'algae', name: '水藻玻璃瓶', x: 332, yMin: 308, yMax: 338 }
       ],
       hazards: [],
       chime: { x: 156, y: 214, r: 16, name: '棱镜下风铃' },
@@ -462,7 +462,7 @@
       chime: { x: 116, y: 187, r: 14, name: '窗檐铜风铃' },
       initialState: { m1_ang: 51.0, polA_ang: 15.0, polB_ang: 60.0 },
       verifiedSolution: { m1_ang: 46.59, polA_ang: 90.0, polB_ang: 45.0 },
-      takeaway: '阳光以五十三点一度布鲁斯特角掠过水面，反光全变水平振动，竖直偏光镜一举抹平；两片偏振片成四十五度正好筛出五成柔光。',
+      takeaway: '阳光以约 53.1° 布鲁斯特角掠过水面时，反光趋近纯水平偏振，配竖直偏光镜即可抹平眩光；检偏片接近 45° 时依马吕斯定律筛出约五成柔光。',
       journal: {
         num: '七',
         title: '布鲁斯特角与马吕斯定律',

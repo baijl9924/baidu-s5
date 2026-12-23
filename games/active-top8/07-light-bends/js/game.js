@@ -80,9 +80,11 @@
 
   // ==================== 2. DOM 引用 ====================
   var appEl = document.getElementById('app');
+  var uiShellEl = document.getElementById('ui-shell');
   var canvas = document.getElementById('game-canvas');
   var ctx = canvas.getContext('2d', { alpha: false });
   var toastEl = document.getElementById('toast-banner');
+  var openingCueEl = document.getElementById('opening-cue');
 
   var btnStart = document.getElementById('btn-start');
   var btnSandbox = document.getElementById('btn-sandbox');
@@ -105,6 +107,10 @@
   var vernierTrackEl = document.getElementById('vernier-track');
   var vernierFillEl = document.getElementById('vernier-fill');
   var vernierThumbEl = document.getElementById('vernier-thumb');
+  var vernierMinLblEl = document.getElementById('vernier-min-lbl');
+  var vernierMaxLblEl = document.getElementById('vernier-max-lbl');
+  var vernierInputEl = document.getElementById('vernier-input');
+  var clearAchievedEl = document.getElementById('clear-achieved');
 
   var telLawEl = document.getElementById('tel-law');
   var telAngleEl = document.getElementById('tel-angle');
@@ -193,11 +199,21 @@
   var levelClearedOnce = false;
   var levelHadHazard = false;
   var levelUsedGuide = false;
+  var l1MirrorRotated = false;
+  var lastInputMs = 0;
+  var lastCardTouchMs = 0;
   var lastGlareClearState = false;
   var lastChimeHitState = false;
   var resumeClearAfterJournal = false;
   var continuousStopped = false;
   var modalRenderSkip = 0;
+
+  function blurActiveControl() {
+    var ae = document.activeElement;
+    if (ae && ae !== document.body && typeof ae.blur === 'function') {
+      ae.blur();
+    }
+  }
 
   var anim = {
     charge: 0,         // 0..1 (需稳态维持 1.2s)
@@ -229,14 +245,49 @@
   };
 
   var toastTimer = 0;
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add('show');
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      toastEl.classList.remove('show');
+  var toastKind = '';
+  function clearToast() {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
       toastTimer = 0;
-    }, 2400);
+    }
+    toastKind = '';
+    if (toastEl) {
+      toastEl.classList.remove('show', 'is-warn', 'is-danger');
+      toastEl.textContent = '';
+    }
+    syncOpeningCue();
+  }
+
+  function showToast(msg, kind, durationMs) {
+    if (!toastEl) return;
+    toastKind = kind || 'info';
+    toastEl.textContent = msg;
+    toastEl.classList.remove('is-warn', 'is-danger');
+    if (toastKind === 'warn') toastEl.classList.add('is-warn');
+    else if (toastKind === 'danger') toastEl.classList.add('is-danger');
+    toastEl.classList.add('show');
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = 0;
+    }
+    var dur = durationMs !== undefined ? durationMs : 2400;
+    if (dur > 0) {
+      toastTimer = setTimeout(function () {
+        clearToast();
+      }, dur);
+    }
+    syncOpeningCue();
+  }
+
+  function syncOpeningCue() {
+    if (!openingCueEl) return;
+    var show = appMode === 'playing' &&
+      activeLevel && activeLevel.id === 1 &&
+      !l1MirrorRotated &&
+      !hasOpenModal() &&
+      !(toastEl && toastEl.classList.contains('show'));
+    openingCueEl.classList.toggle('hidden', !show);
   }
 
   // ==================== 5. 关卡装载与沙盒操作 ====================
@@ -267,6 +318,9 @@
     levelClearedOnce = false;
     levelHadHazard = false;
     levelUsedGuide = false;
+    l1MirrorRotated = false;
+    lastInputMs = 0;
+    lastCardTouchMs = 0;
     lastGlareClearState = false;
     lastChimeHitState = false;
     anim.charge = 0;
@@ -277,6 +331,7 @@
     anim.hazardCooldown = 0;
     resumeClearAfterJournal = false;
     cancelRebound();
+    clearToast();
     audio.stopContinuous();
     continuousStopped = true;
 
@@ -288,6 +343,7 @@
 
     renderer.invalidateBg();
     retraceAndSyncUI();
+    syncOpeningCue();
   }
 
   var sandboxCounter = 10;
@@ -300,12 +356,14 @@
     state = cloneState(activeLevel.initialState);
     selectedIdx = 0;
     levelClearedOnce = false;
+    l1MirrorRotated = true;
     anim.charge = 0;
     anim.lastChargeStep = 0;
     anim.scorchProgress = 0;
     anim.hazardMeter = 0;
     resumeClearAfterJournal = false;
     cancelRebound();
+    clearToast();
     audio.stopContinuous();
     continuousStopped = true;
 
@@ -317,6 +375,7 @@
 
     renderer.invalidateBg();
     retraceAndSyncUI();
+    syncOpeningCue();
   }
 
   function addSandboxItem(kind) {
@@ -360,11 +419,17 @@
 
   // ==================== 6. 追踪求解与黄铜控制坞同步 ====================
   function retraceAndSyncUI() {
+    if (activeLevel && activeLevel.id === 1 && !l1MirrorRotated && state.m1_ang !== undefined) {
+      if (Math.abs(state.m1_ang - activeLevel.initialState.m1_ang) >= 0.2) {
+        l1MirrorRotated = true;
+      }
+    }
     Optics.traceScene(activeLevel, state, traceResult);
     uiOverlay.selectedIdx = selectedIdx;
     uiOverlay.showNormal = showNormal;
     syncDockUI();
     syncTelemetryUI();
+    syncOpeningCue();
   }
 
   function getSelectedItem() {
@@ -396,6 +461,12 @@
         val: disp,
         min: minV,
         max: maxV,
+        step: 0.25,
+        wrap: item.kind === 'polarizer' || (item.minAng === undefined && item.maxAng === undefined),
+        minLbl: Math.round(minV) + '°',
+        maxLbl: Math.round(maxV) + '°',
+        ariaLabel: item.kind === 'polarizer' ? '精密透光轴角度滑尺' : '精密黄铜角度微调尺',
+        valueText: disp.toFixed(1) + '°',
         leftTxt: '左转',
         rightTxt: '右转',
         label: (item.kind === 'polarizer' ? '透光轴 ' : '倾角 ') + disp.toFixed(1) + '°'
@@ -409,6 +480,12 @@
         val: v0,
         min: item.v0Min,
         max: item.v0Max,
+        step: 0.5,
+        wrap: false,
+        minLbl: '0%',
+        maxLbl: '100%',
+        ariaLabel: '水压精密滑尺',
+        valueText: '水压 ' + pct + '%',
         leftTxt: '减压',
         rightTxt: '增压',
         label: '水压 ' + pct + '%'
@@ -422,6 +499,12 @@
         val: x,
         min: item.minX,
         max: item.maxX,
+        step: 0.5,
+        wrap: false,
+        minLbl: '0%',
+        maxLbl: '100%',
+        ariaLabel: '木槽滑位尺',
+        valueText: '槽位 ' + pctX + '%',
         leftTxt: '左移',
         rightTxt: '右移',
         label: '槽位 ' + pctX + '%'
@@ -435,12 +518,40 @@
         val: y,
         min: item.minY,
         max: item.maxY,
+        step: 0.5,
+        wrap: false,
+        minLbl: '0%',
+        maxLbl: '100%',
+        ariaLabel: '黑卡高度滑尺',
+        valueText: '高度 ' + pctY + '%',
         leftTxt: '上移',
         rightTxt: '下移',
         label: '高度 ' + pctY + '%'
       };
     }
     return null;
+  }
+
+  function syncVernierSlider(info) {
+    var norm = Optics.clamp((info.val - info.min) / Math.max(1e-5, info.max - info.min), 0, 1);
+    vernierFillEl.style.width = (norm * 100).toFixed(1) + '%';
+    vernierThumbEl.style.left = (norm * 100).toFixed(1) + '%';
+    if (vernierMinLblEl) vernierMinLblEl.textContent = info.minLbl;
+    if (vernierMaxLblEl) vernierMaxLblEl.textContent = info.maxLbl;
+    if (vernierInputEl) {
+      var valFixed = String(Math.round(info.val * 100) / 100);
+      vernierInputEl.min = String(info.min);
+      vernierInputEl.max = String(info.max);
+      vernierInputEl.step = String(info.step || 0.25);
+      vernierInputEl.value = valFixed;
+      vernierInputEl.setAttribute('aria-label', info.ariaLabel || '精密黄铜微调尺');
+      vernierInputEl.setAttribute('aria-valuemin', String(info.min));
+      vernierInputEl.setAttribute('aria-valuemax', String(info.max));
+      vernierInputEl.setAttribute('aria-valuenow', valFixed);
+      vernierInputEl.setAttribute('aria-valuetext', info.valueText || valFixed);
+    }
+    btnRotLeft.classList.toggle('is-limit', !info.wrap && info.val <= info.min + 1e-4);
+    btnRotRight.classList.toggle('is-limit', !info.wrap && info.val >= info.max - 1e-4);
   }
 
   function syncDockUI() {
@@ -471,9 +582,7 @@
       btnWater.style.flex = '0 0 58px';
       btnRotLeft.textContent = info.leftTxt;
       btnRotRight.textContent = info.rightTxt;
-      var normB = Optics.clamp((info.val - info.min) / Math.max(1e-5, info.max - info.min), 0, 1);
-      vernierFillEl.style.width = (normB * 100).toFixed(1) + '%';
-      vernierThumbEl.style.left = (normB * 100).toFixed(1) + '%';
+      syncVernierSlider(info);
     } else if (info) {
       dockReadoutEl.textContent = idxTag + dockName + '·' + info.label;
       ctrlContinuousEl.classList.remove('hidden');
@@ -481,9 +590,7 @@
       btnWater.style.flex = '';
       btnRotLeft.textContent = info.leftTxt;
       btnRotRight.textContent = info.rightTxt;
-      var norm = Optics.clamp((info.val - info.min) / Math.max(1e-5, info.max - info.min), 0, 1);
-      vernierFillEl.style.width = (norm * 100).toFixed(1) + '%';
-      vernierThumbEl.style.left = (norm * 100).toFixed(1) + '%';
+      syncVernierSlider(info);
     } else {
       dockReadoutEl.textContent = idxTag + dockName + '·可直接在窗台拖动';
       ctrlContinuousEl.classList.add('hidden');
@@ -509,56 +616,103 @@
   function syncTelemetryUI() {
     var tel = traceResult.telemetry;
     var mode = activeLevel.evalMode;
-    var brewDeg = tel.brewsterIncDeg || tel.incDeg;
-    var isBrewster = !!tel.isBrewster && Math.abs(brewDeg - 53.13) <= 1.5;
+    var isBrewster = mode === 'l7_polar' && !!tel.isBrewster && Math.abs((tel.brewsterIncDeg || 0) - 53.13) <= 1.5;
     telAngleEl.classList.toggle('is-brewster', isBrewster);
 
     if (mode === 'l2_ball') {
-      telAngleEl.textContent = '汇聚光线 ' + tel.focusCount + '/13 道';
+      var focusClamped = Optics.clamp(tel.focusCount, 0, 13);
+      if (!tel.mirrorHit) {
+        telAngleEl.textContent = '未入射 · 0/13 道';
+      } else if (!tel.ballHit) {
+        telAngleEl.textContent = '未入射水球 · 0/13 道';
+      } else {
+        telAngleEl.textContent = '汇聚光线 ' + focusClamped + '/13 道';
+      }
       telMediumEl.textContent = (state.ball_filled !== false ? '清水 · 折射率 1.33' : '空气 · 折射率 1.00');
       telGoalEl.textContent = traceResult.mainTargetHit ? '铜翅风车加速中' : '需汇聚十道以上';
     } else if (mode === 'l3_tir') {
-      telAngleEl.textContent = '斜边入射 ' + tel.incDeg.toFixed(1) + '° · ' + (tel.eventKind === 3 ? '全反' : ('折射 ' + tel.refDeg.toFixed(1) + '°'));
-      telMediumEl.textContent = '临界角 ' + (tel.critDeg > 0 ? tel.critDeg.toFixed(1) + '°' : '41.1°');
+      if (!tel.tankHypHit) {
+        telAngleEl.textContent = '斜边未入射';
+        telMediumEl.textContent = '临界角 ' + (state.tankA_water ? '61.3°' : '41.1°');
+      } else {
+        telAngleEl.textContent = '斜边入射 ' + tel.tankIncDeg.toFixed(1) + '° · ' + (tel.tankEventKind === 3 ? '全反' : ('折射 ' + tel.tankRefDeg.toFixed(1) + '°'));
+        telMediumEl.textContent = '临界角 ' + tel.tankCritDeg.toFixed(1) + '°';
+      }
       telGoalEl.textContent = traceResult.mainTargetHit ? '八音盒正在蓄能' : '上干下湿破全反';
     } else if (mode === 'l4_stream') {
-      telAngleEl.textContent = '全反 ' + tel.streamBounces + ' 次 · 最小角 ' + tel.streamMinInc.toFixed(1) + '°';
+      if (!tel.bottleHit) {
+        telAngleEl.textContent = '水柱未入射';
+      } else if (tel.streamBounces === 0 && !traceResult.streamLeaked) {
+        telAngleEl.textContent = '已入水柱 · 未触壁';
+      } else {
+        telAngleEl.textContent = '全反 ' + tel.streamBounces + ' 次 · 最小角 ' + tel.streamMinInc.toFixed(1) + '°';
+      }
       telMediumEl.textContent = '水对空气临界角 48.6°';
       telGoalEl.textContent = traceResult.streamLeaked ? '曲率过急发生漏光' : (traceResult.mainTargetHit ? '锁光稳落苔藓瓶' : '调节水压滑尺');
+    } else if (mode === 'l5_fish') {
+      var tankFilled5 = state.tank_filled !== false;
+      if (!tankFilled5) {
+        telAngleEl.textContent = tel.mirrorHit ? ('空气直穿 · 镜入射 ' + tel.incDeg.toFixed(1) + '°') : '未入射';
+        telMediumEl.textContent = '空气 · 折射率 1.00';
+      } else if (!tel.waterSurfaceHit) {
+        telAngleEl.textContent = '水面未入射';
+        telMediumEl.textContent = '清水 · 折射率 1.33';
+      } else {
+        telAngleEl.textContent = '水面入射 ' + tel.waterIncDeg.toFixed(1) + '° · 折射 ' + tel.waterRefDeg.toFixed(1) + '°';
+        telMediumEl.textContent = '清水 · 折射率 1.33';
+      }
+      telGoalEl.textContent = traceResult.mainTargetHit ? '真钥匙正在蓄能' : '避开河豚瞄真钥匙';
     } else if (mode === 'l6_prism') {
-      telAngleEl.textContent = '棱镜倾角 ' + (state.p_rot || 0).toFixed(1) + '°';
+      if (!tel.prismHit) {
+        telAngleEl.textContent = '棱镜未入射';
+      } else {
+        telAngleEl.textContent = '棱镜倾角 ' + (state.p_rot || 0).toFixed(1) + '° · 入射 ' + tel.prismIncDeg.toFixed(1) + '°';
+      }
       telMediumEl.textContent = '重火石 1.72 至 1.76';
-      telGoalEl.textContent = (traceResult.redBoxHit && !traceResult.badBoxHit ? '红光入箱' : '待分红光') + ' · ' + (traceResult.algaeBlueHit ? '蓝光照藻' : '待引蓝光');
+      telGoalEl.textContent = traceResult.badBoxHit
+        ? '绿/蓝光入箱 · 移黑卡遮挡'
+        : ((traceResult.redBoxHit ? '红光入箱' : '待分红光') + ' · ' + (traceResult.algaeBlueHit ? '蓝光照藻' : '待引蓝光'));
     } else if (mode === 'l7_polar') {
-      telAngleEl.textContent = isBrewster
-        ? ('布鲁斯特角 ' + brewDeg.toFixed(1) + '°')
-        : ('水面入射 ' + tel.incDeg.toFixed(1) + '° · 折射 ' + tel.refDeg.toFixed(1) + '°');
-      telMediumEl.textContent = '眩光残留 ' + tel.glarePct.toFixed(1) + '%';
-      telGoalEl.textContent = '幽兰透光 ' + tel.orchidPct.toFixed(0) + '%';
+      if (!tel.waterSurfaceHit) {
+        telAngleEl.textContent = '水面未入射';
+        telMediumEl.textContent = '眩光未入画卷';
+        telGoalEl.textContent = '幽兰未入射';
+      } else {
+        telAngleEl.textContent = isBrewster
+          ? ('布鲁斯特角 ' + tel.waterIncDeg.toFixed(1) + '°')
+          : ('水面入射 ' + tel.waterIncDeg.toFixed(1) + '° · 折射 ' + tel.waterRefDeg.toFixed(1) + '°');
+        telMediumEl.textContent = traceResult.glareHitPainting ? ('眩光残留 ' + tel.glarePct.toFixed(1) + '%') : '眩光未入画卷';
+        telGoalEl.textContent = traceResult.orchidHit ? ('幽兰透光 ' + Math.round(tel.orchidPct) + '%') : '幽兰未入射';
+      }
     } else if (mode === 'l8_finale') {
-      telAngleEl.textContent = '已点亮 ' + traceResult.mainTargetCount + '/4 件珍藏';
-      telMediumEl.textContent = '幽兰透光 ' + tel.orchidPct.toFixed(0) + '%';
+      var litCount = Optics.clamp(traceResult.mainTargetCount, 0, 4);
+      telAngleEl.textContent = '已点亮 ' + litCount + '/4 件珍藏';
+      telMediumEl.textContent = traceResult.orchidHit ? ('幽兰透光 ' + Math.round(tel.orchidPct) + '%') : '幽兰未入射';
       telGoalEl.textContent = traceResult.mainTargetHit ? '四路稳态齐明' : '协调上下双光路';
-    } else if (isBrewster) {
-      telAngleEl.textContent = '布鲁斯特角 ' + brewDeg.toFixed(1) + '°';
-      telMediumEl.textContent = '清水 · 折射率 1.33';
-      telGoalEl.textContent = traceResult.mainTargetHit ? '目标正在蓄能' : '调整窗台器件';
     } else {
-      var evLbl = tel.eventKind === 2 ? '折射 ' : (tel.eventKind === 3 ? '全反 ' : '反射 ');
-      telAngleEl.textContent = '入射 ' + tel.incDeg.toFixed(1) + '° · ' + evLbl + tel.refDeg.toFixed(1) + '°';
-      telMediumEl.textContent = '折射率 ' + tel.mediumN.toFixed(2);
+      if (!tel.anyOpticalHit) {
+        telAngleEl.textContent = '未入射';
+        telMediumEl.textContent = '空气 · 折射率 1.00';
+      } else {
+        var evLbl = tel.eventKind === 2 ? '折射 ' : (tel.eventKind === 3 ? '全反 ' : '反射 ');
+        telAngleEl.textContent = '入射 ' + tel.incDeg.toFixed(1) + '° · ' + evLbl + tel.refDeg.toFixed(1) + '°';
+        telMediumEl.textContent = '折射率 ' + tel.mediumN.toFixed(2);
+      }
       telGoalEl.textContent = traceResult.mainTargetHit ? '目标正在蓄能' : '调整窗台器件';
     }
   }
 
   // ==================== 7. 精确参数步进调整 ====================
-  function adjustSelected(deltaSign, fine) {
+  function adjustSelected(deltaSign, fine, stepMult) {
     var item = getSelectedItem();
     if (!item) return;
     cancelRebound();
     state._touched = true;
+    lastInputMs = performance.now();
+    if (item.kind === 'card') lastCardTouchMs = lastInputMs;
+    var mult = stepMult || 1.0;
     if (item.rotatable) {
-      var step = fine ? 0.25 : 1.0;
+      var step = (fine ? 0.25 : 1.0) * mult;
       var next = (state[item.angKey] !== undefined ? state[item.angKey] : item.angDefault) + deltaSign * step;
       if (item.kind === 'polarizer') {
         next = Optics.normDeg(next) % 180;
@@ -572,15 +726,15 @@
       state[item.angKey] = Math.round(next * 100) / 100;
       audio.playBrassClick();
     } else if (item.pressureControl) {
-      var stepV = fine ? 1.0 : 3.0;
+      var stepV = (fine ? 1.0 : 3.0) * mult;
       state[item.v0Key] = Optics.clamp((state[item.v0Key] || item.v0Default) + deltaSign * stepV, item.v0Min, item.v0Max);
       audio.playBrassClick();
     } else if (item.railType === 'horiz') {
-      var stepX = fine ? 1.5 : 4.0;
+      var stepX = (fine ? 1.5 : 4.0) * mult;
       state[item.xKey] = Optics.clamp((state[item.xKey] || item.xDefault) + deltaSign * stepX, item.minX, item.maxX);
       audio.playBrassClick();
     } else if (item.railType === 'vert') {
-      var stepY = fine ? 1.0 : 3.0;
+      var stepY = (fine ? 1.0 : 3.0) * mult;
       state[item.yKey] = Optics.clamp((state[item.yKey] || item.yDefault) + deltaSign * stepY, item.minY, item.maxY);
       audio.playBrassClick();
     }
@@ -630,17 +784,71 @@
     retraceAndSyncUI();
   }
 
-  // ==================== 8. 画布多指隔离交互 (PointerEvent + pointerId + 变力臂阻尼 + 64px 准星) ====================
+  // ==================== 8. 画布多指隔离交互 (1:1 直控旋镜 + 关键光学角 ±1.5° 柔和吸附 + 64px 准星) ====================
   var drag = {
     pointerId: -1,
     mode: '', // 'move' | 'rotate'
     itemIdx: -1,
     lastAngle: 0,
+    rawAngle: 0,
+    hasAngle: false,
+    snappedKey: null,
     offsetX: 0,
     offsetY: 0,
     accumClickDeg: 0,
     isTouch: false
   };
+
+  function getKeyOpticalAngles(level, item, curState) {
+    if (!item || !item.rotatable) return [];
+    if (level.isSandbox) return [0, 45, 90, -45];
+    if (item.kind === 'polarizer') {
+      if (item.role === 1) return [0, 90];
+      if (item.role === 2) return [45, 135];
+      return [0, 45, 90, 135];
+    }
+    if (level.id === 1 && item.id === 'm1' && level.sources[0] && level.targets[0]) {
+      var mp = Optics.getItemPos(item, curState);
+      var src = level.sources[0];
+      var tgt = level.targets[0];
+      var inDeg = Math.atan2(mp.y - src.y, mp.x - src.x) * Optics.RAD;
+      var outDeg = Math.atan2(tgt.y - mp.y, tgt.x - mp.x) * Optics.RAD;
+      return [Math.round(((inDeg + outDeg) * 0.5) * 10) / 10];
+    }
+    if (level.verifiedSolution && level.verifiedSolution[item.angKey] !== undefined) {
+      return [level.verifiedSolution[item.angKey]];
+    }
+    return [];
+  }
+
+  function applyGentleOpticalSnap(rawAng, keyAngles, isPolarizer) {
+    if (!keyAngles || !keyAngles.length) return { ang: rawAng, snapped: null };
+    var bestKey = null;
+    var bestDiff = 999;
+    for (var i = 0; i < keyAngles.length; i++) {
+      var ka = keyAngles[i];
+      var d = rawAng - ka;
+      if (isPolarizer) {
+        d = ((d + 90) % 180 + 180) % 180 - 90;
+      }
+      var ad = Math.abs(d);
+      if (ad <= 1.5 && ad < bestDiff) {
+        bestDiff = ad;
+        bestKey = ka;
+      }
+    }
+    if (bestKey === null) return { ang: rawAng, snapped: null };
+    if (bestDiff <= 0.75) {
+      return { ang: bestKey, snapped: bestKey };
+    }
+    // 0.75°..1.5° 平滑柔和过渡，脱离吸附丝滑无卡顿
+    var t = (bestDiff - 0.75) / 0.75;
+    var diffSigned = rawAng - bestKey;
+    if (isPolarizer) {
+      diffSigned = ((diffSigned + 90) % 180 + 180) % 180 - 90;
+    }
+    return { ang: bestKey + diffSigned * t, snapped: bestKey };
+  }
 
   function findHitItem(lx, ly) {
     var bestIdx = -1;
@@ -658,33 +866,44 @@
     return bestIdx;
   }
 
+  function startCanvasRotate(e, idx, it, pt, cp) {
+    cancelRebound();
+    blurActiveControl();
+    var r0 = Math.hypot(pt.x - cp.x, pt.y - cp.y);
+    drag.pointerId = e.pointerId;
+    drag.mode = 'rotate';
+    drag.itemIdx = idx;
+    drag.hasAngle = r0 >= 6;
+    drag.lastAngle = drag.hasAngle ? (Math.atan2(pt.y - cp.y, pt.x - cp.x) * Optics.RAD) : 0;
+    drag.rawAngle = state[it.angKey] !== undefined ? state[it.angKey] : it.angDefault;
+    drag.snappedKey = null;
+    drag.accumClickDeg = 0;
+    drag.isTouch = (e.pointerType === 'touch');
+    if (it.kind === 'polarizer') audio.notifyPolarizerTouch();
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+
   canvas.addEventListener('pointerdown', function (e) {
     if (appMode !== 'playing' && appMode !== 'sandbox') return;
     audio.unlock();
+    blurActiveControl();
     if (drag.pointerId !== -1) return; // 主指针锁定，屏蔽多余手指
 
     var pt = clientToLogical(e.clientX, e.clientY);
     var curItem = getSelectedItem();
 
-    // 1. 优先判定是否按在当前选中可旋器件的 54px 黄铜刻度环上 (半径 30..78)
+    // 1. 当前选中可旋器件：固定件全身/刻度环(<=78px)直控旋转；可滑移圆镜中心(<=14px)滑槽、外侧镜缘与刻度环(14..78px)直控旋转
     if (curItem && curItem.rotatable) {
       var cp = Optics.getItemPos(curItem, state);
       var distC = Math.hypot(pt.x - cp.x, pt.y - cp.y);
-      if (distC >= 30 && distC <= 78) {
-        cancelRebound();
-        drag.pointerId = e.pointerId;
-        drag.mode = 'rotate';
-        drag.itemIdx = selectedIdx;
-        drag.lastAngle = Math.atan2(pt.y - cp.y, pt.x - cp.x) * Optics.RAD;
-        drag.accumClickDeg = 0;
-        drag.isTouch = (e.pointerType === 'touch');
-        if (curItem.kind === 'polarizer') audio.notifyPolarizerTouch();
-        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      var minRotR = curItem.movable ? 14 : 0;
+      if (distC >= minRotR && distC <= 78) {
+        startCanvasRotate(e, selectedIdx, curItem, pt, cp);
         return;
       }
     }
 
-    // 2. 点击器件本体：选中并进入拖拽/切换水阀
+    // 2. 点击器件本体：选中并进入拖拽/旋转/切换水阀
     var hit = findHitItem(pt.x, pt.y);
     if (hit >= 0) {
       var changed = (hit !== selectedIdx);
@@ -697,8 +916,11 @@
         return;
       }
 
-      if (it.movable) {
-        var p0 = Optics.getItemPos(it, state);
+      var p0 = Optics.getItemPos(it, state);
+      var distHit = Math.hypot(pt.x - p0.x, pt.y - p0.y);
+      if (it.rotatable && (!it.movable || distHit > 14)) {
+        startCanvasRotate(e, hit, it, pt, p0);
+      } else if (it.movable) {
         cancelRebound();
         drag.pointerId = e.pointerId;
         drag.mode = 'move';
@@ -714,17 +936,6 @@
           uiOverlay.touchCrosshair.targetY = p0.y;
         }
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-      } else if (it.rotatable) {
-        var cp2 = Optics.getItemPos(it, state);
-        cancelRebound();
-        drag.pointerId = e.pointerId;
-        drag.mode = 'rotate';
-        drag.itemIdx = hit;
-        drag.lastAngle = Math.atan2(pt.y - cp2.y, pt.x - cp2.x) * Optics.RAD;
-        drag.accumClickDeg = 0;
-        drag.isTouch = (e.pointerType === 'touch');
-        if (it.kind === 'polarizer') audio.notifyPolarizerTouch();
-        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
       }
       retraceAndSyncUI();
     }
@@ -736,6 +947,8 @@
     if (!item) return;
     var pt = clientToLogical(e.clientX, e.clientY);
     state._touched = true;
+    lastInputMs = performance.now();
+    if (item.kind === 'card') lastCardTouchMs = lastInputMs;
 
     if (drag.mode === 'rotate') {
       cancelRebound();
@@ -743,30 +956,52 @@
       var r = Math.hypot(pt.x - cp.x, pt.y - cp.y);
       if (r < 6) return;
       var angNow = Math.atan2(pt.y - cp.y, pt.x - cp.x) * Optics.RAD;
+      if (!drag.hasAngle) {
+        drag.lastAngle = angNow;
+        drag.hasAngle = true;
+        return;
+      }
       var diff = angNow - drag.lastAngle;
       if (diff > 180) diff -= 360;
       if (diff < -180) diff += 360;
       drag.lastAngle = angNow;
 
-      // 变力臂阻尼：手指拉远刻度环越精细；蓄能临门一脚轻增 15% 微阻尼（绝不锁角作弊）
-      var stepScale = Math.min(1.0, 54 / Math.max(r, 54));
-      if (traceResult.mainTargetHit && !traceResult.hazardType) {
-        stepScale *= 0.85;
-      }
+      // 1:1 顺滑跟手（仅在手指远拉 >96px 时平滑过渡到精密微调）
+      var stepScale = r > 96 ? (96 / r) : 1.0;
       var applied = diff * stepScale;
-      var nextA = (state[item.angKey] !== undefined ? state[item.angKey] : item.angDefault) + applied;
+      var rawNext = drag.rawAngle + applied;
       if (item.kind === 'polarizer') {
-        nextA = Optics.normDeg(nextA) % 180;
+        rawNext = Optics.normDeg(rawNext) % 180;
         audio.notifyPolarizerTouch();
       } else if (item.minAng !== undefined && item.maxAng !== undefined) {
-        nextA = Optics.clamp(nextA, item.minAng, item.maxAng);
+        rawNext = Optics.clamp(rawNext, item.minAng, item.maxAng);
       } else {
-        if (nextA > 180) nextA -= 360;
-        if (nextA < -180) nextA += 360;
+        if (rawNext > 180) rawNext -= 360;
+        if (rawNext < -180) rawNext += 360;
       }
-      state[item.angKey] = nextA;
+      drag.rawAngle = rawNext;
+
+      var finalAng = rawNext;
+      if (!e.shiftKey) {
+        var keyAngles = getKeyOpticalAngles(activeLevel, item, state);
+        var snapRes = applyGentleOpticalSnap(rawNext, keyAngles, item.kind === 'polarizer');
+        finalAng = snapRes.ang;
+        if (snapRes.snapped !== null && snapRes.snapped !== drag.snappedKey) {
+          audio.playBrassClick();
+        }
+        drag.snappedKey = snapRes.snapped;
+      } else {
+        drag.snappedKey = null;
+      }
+
+      if (item.kind === 'polarizer') {
+        finalAng = Optics.normDeg(finalAng) % 180;
+      } else if (item.minAng !== undefined && item.maxAng !== undefined) {
+        finalAng = Optics.clamp(finalAng, item.minAng, item.maxAng);
+      }
+      state[item.angKey] = Math.round(finalAng * 100) / 100;
       drag.accumClickDeg += Math.abs(applied);
-      if (drag.accumClickDeg >= 2.0) {
+      if (drag.accumClickDeg >= 2.5) {
         drag.accumClickDeg = 0;
         audio.playBrassClick();
       }
@@ -808,6 +1043,8 @@
     }
     drag.pointerId = -1;
     drag.mode = '';
+    drag.hasAngle = false;
+    drag.snappedKey = null;
     uiOverlay.touchCrosshair.active = false;
   }
 
@@ -822,8 +1059,31 @@
     adjustSelected(e.deltaY > 0 ? 1 : -1, e.shiftKey);
   }, { passive: false });
 
-  // ==================== 9. 底部黄铜游标尺拖拽 & 长按连发按钮 ====================
+  // ==================== 9. 1:1 绝对角度精密黄铜滑块 & 长按连发按钮 ====================
   var vernierPtr = -1;
+  function applyVernierValue(rawVal) {
+    var item = getSelectedItem();
+    var info = getItemRangeInfo(item);
+    if (!info || isNaN(rawVal)) return;
+    var val = Optics.clamp(rawVal, info.min, info.max);
+    cancelRebound();
+    state._touched = true;
+    lastInputMs = performance.now();
+    if (item.kind === 'card') lastCardTouchMs = lastInputMs;
+    if (info.mode === 'angle') {
+      state[item.angKey] = Math.round(val * 4) / 4;
+      if (item.kind === 'polarizer') audio.notifyPolarizerTouch();
+    } else if (info.mode === 'pressure') {
+      state[item.v0Key] = Math.round(val * 2) / 2;
+    } else if (info.mode === 'horiz') {
+      state[item.xKey] = Math.round(val * 2) / 2;
+    } else if (info.mode === 'vert') {
+      state[item.yKey] = Math.round(val * 2) / 2;
+    }
+    audio.playBrassClick();
+    retraceAndSyncUI();
+  }
+
   function updateVernierFromClientX(clientX) {
     var item = getSelectedItem();
     var info = getItemRangeInfo(item);
@@ -831,76 +1091,113 @@
     var rect = vernierTrackEl.getBoundingClientRect();
     var ratio = Optics.clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
     var val = info.min + ratio * (info.max - info.min);
-    cancelRebound();
-    state._touched = true;
-    if (info.mode === 'angle') {
-      state[item.angKey] = Math.round(val * 4) / 4;
-      if (item.kind === 'polarizer') audio.notifyPolarizerTouch();
-    } else if (info.mode === 'pressure') {
-      state[item.v0Key] = val;
-    } else if (info.mode === 'horiz') {
-      state[item.xKey] = val;
-    } else if (info.mode === 'vert') {
-      state[item.yKey] = val;
-    }
-    audio.playBrassClick();
-    retraceAndSyncUI();
+    applyVernierValue(val);
   }
 
-  vernierTrackEl.addEventListener('pointerdown', function (e) {
+  var vernierTargetEl = vernierInputEl || vernierTrackEl;
+  vernierTargetEl.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
     audio.unlock();
+    blurActiveControl();
     if (vernierPtr !== -1) return;
     vernierPtr = e.pointerId;
-    try { vernierTrackEl.setPointerCapture(e.pointerId); } catch (_) {}
+    try { vernierTargetEl.setPointerCapture(e.pointerId); } catch (_) {}
     updateVernierFromClientX(e.clientX);
   });
-  vernierTrackEl.addEventListener('pointermove', function (e) {
+  vernierTargetEl.addEventListener('pointermove', function (e) {
     if (vernierPtr !== e.pointerId) return;
     updateVernierFromClientX(e.clientX);
   });
   function clearVernierDrag(e) {
     if (e && e.pointerId !== undefined && vernierPtr !== -1 && e.pointerId !== vernierPtr) return;
     if (vernierPtr !== -1) {
-      try { vernierTrackEl.releasePointerCapture(vernierPtr); } catch (_) {}
+      try { vernierTargetEl.releasePointerCapture(vernierPtr); } catch (_) {}
     }
     vernierPtr = -1;
+    blurActiveControl();
   }
-  vernierTrackEl.addEventListener('pointerup', clearVernierDrag);
-  vernierTrackEl.addEventListener('pointercancel', clearVernierDrag);
+  vernierTargetEl.addEventListener('pointerup', clearVernierDrag);
+  vernierTargetEl.addEventListener('pointercancel', clearVernierDrag);
 
-  // 长按精调按钮（带防卡死全局清理）
+  if (vernierInputEl) {
+    vernierInputEl.addEventListener('input', function () {
+      audio.unlock();
+      applyVernierValue(parseFloat(vernierInputEl.value));
+    });
+    vernierInputEl.addEventListener('change', function () {
+      applyVernierValue(parseFloat(vernierInputEl.value));
+      blurActiveControl();
+    });
+  }
+
+  // 长按精调按钮（点按稳定 1°，长按 280ms 后平滑加速，防卡死全局清理）
   var holdTimeout = 0;
   var holdInterval = 0;
   var holdPtrId = -1;
+  var holdStartMs = 0;
   function stopHoldRepeat(e) {
     if (e && e.pointerId !== undefined && holdPtrId !== -1 && e.pointerId !== holdPtrId) return;
     holdPtrId = -1;
     if (holdTimeout) { clearTimeout(holdTimeout); holdTimeout = 0; }
     if (holdInterval) { clearInterval(holdInterval); holdInterval = 0; }
   }
+  window.addEventListener('pointerup', stopHoldRepeat);
+  window.addEventListener('pointercancel', stopHoldRepeat);
+
   function bindStepButton(btn, sign) {
+    var lastDownMs = 0;
     btn.addEventListener('pointerdown', function (e) {
       e.preventDefault();
       audio.unlock();
-      if (holdPtrId !== -1) return;
-      stopHoldRepeat();
+      blurActiveControl();
+      lastDownMs = performance.now();
+      if (holdPtrId !== -1) stopHoldRepeat();
       holdPtrId = e.pointerId;
+      holdStartMs = lastDownMs;
       try { btn.setPointerCapture(e.pointerId); } catch (_) {}
       adjustSelected(sign, false);
       holdTimeout = setTimeout(function () {
         holdInterval = setInterval(function () {
-          adjustSelected(sign, true);
+          var held = performance.now() - holdStartMs;
+          if (held > 700) {
+            adjustSelected(sign, false, 1.5);
+          } else {
+            adjustSelected(sign, true, 2.0);
+          }
         }, 45);
-      }, 300);
+      }, 280);
     });
-    btn.addEventListener('pointerup', stopHoldRepeat);
-    btn.addEventListener('pointercancel', stopHoldRepeat);
-    btn.addEventListener('pointerleave', stopHoldRepeat);
+    btn.addEventListener('pointerup', function (e) {
+      stopHoldRepeat(e);
+      btn.blur();
+    });
+    btn.addEventListener('pointercancel', function (e) {
+      stopHoldRepeat(e);
+      btn.blur();
+    });
+    btn.addEventListener('click', function () {
+      if (performance.now() - lastDownMs > 400) {
+        audio.unlock();
+        adjustSelected(sign, false);
+      }
+      btn.blur();
+    });
   }
   bindStepButton(btnRotLeft, -1);
   bindStepButton(btnRotRight, 1);
 
-  // 键盘桌面全等效控制（支持 Escape 关闭弹窗 + 空格自动寻水阀 + 严格 preventDefault 防滚屏）
+  // 点击操控坞或顶栏任一按钮后立即归还键盘焦点，杜绝按键死区
+  if (uiShellEl) {
+    uiShellEl.addEventListener('click', function (e) {
+      var target = e.target;
+      if (target && target.closest) {
+        var btn = target.closest('button');
+        if (btn) btn.blur();
+      }
+    });
+  }
+
+  // 键盘桌面全等效控制（支持 Arrow / A / D / Q / E 旋角 + Space 控水 + Tab 换件 + Escape 关窗）
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
       if (!modalJournal.classList.contains('hidden')) {
@@ -921,20 +1218,22 @@
 
     if (appMode !== 'playing' && appMode !== 'sandbox') return;
     if (hasOpenModal()) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+    var k = e.key;
+    if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'a' || k === 'A' || k === 'q' || k === 'Q') {
       e.preventDefault();
       audio.unlock();
       adjustSelected(-1, e.shiftKey);
-    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+    } else if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'd' || k === 'D' || k === 'e' || k === 'E') {
       e.preventDefault();
       audio.unlock();
       adjustSelected(1, e.shiftKey);
-    } else if (e.key === ' ') {
+    } else if (k === ' ') {
       e.preventDefault();
       audio.unlock();
       toggleSelectedWater(true);
-    } else if (e.key === 'Tab') {
+    } else if (k === 'Tab') {
       e.preventDefault();
       audio.unlock();
       cycleItem(e.shiftKey ? -1 : 1);
@@ -959,10 +1258,12 @@
   function closeModalById(targetId) {
     var el = document.getElementById(targetId);
     if (el) el.classList.add('hidden');
+    blurActiveControl();
     if (targetId === 'modal-journal' && resumeClearAfterJournal) {
       resumeClearAfterJournal = false;
       modalClear.classList.remove('hidden');
       appMode = 'clear';
+      syncOpeningCue();
       return;
     }
     if (targetId === 'modal-grad') {
@@ -972,9 +1273,11 @@
     if (!hasOpenModal() && appMode === 'clear') {
       appMode = 'playing';
     }
+    syncOpeningCue();
   }
 
   function openLevelsModal() {
+    clearToast();
     audio.stopContinuous();
     continuousStopped = true;
     resumeClearAfterJournal = false;
@@ -1003,6 +1306,7 @@
       })(i, LevelsMod.LEVELS[i]);
     }
     modalLevels.classList.remove('hidden');
+    syncOpeningCue();
   }
 
   var activeJournalPage = 0;
@@ -1073,9 +1377,11 @@
     hideAllModals();
     renderJournalPage(pageIdx !== undefined ? pageIdx : currentLevelIdx);
     modalJournal.classList.remove('hidden');
+    syncOpeningCue();
   }
 
   function openGradModal() {
+    clearToast();
     audio.stopContinuous();
     continuousStopped = true;
     resumeClearAfterJournal = false;
@@ -1091,6 +1397,40 @@
       '<div class="grad-stat"><div class="grad-num">' + zeroCount + '/8</div><div class="grad-lbl">零险稳控关</div></div>' +
       '<div class="grad-stat"><div class="grad-num">' + Math.max(6, progress.bestChain) + '</div><div class="grad-lbl">最长光路链</div></div>';
     modalGrad.classList.remove('hidden');
+    syncOpeningCue();
+  }
+
+  function buildAchievedReadout() {
+    var tel = traceResult.telemetry;
+    var mode = activeLevel.evalMode;
+    if (mode === 'l1_mirror') {
+      return '本次实测：圆镜倾角 ' + (state.m1_ang || 0).toFixed(1) + '° · 入射角 ' + tel.incDeg.toFixed(1) + '° = 反射角 ' + tel.refDeg.toFixed(1) + '°';
+    }
+    if (mode === 'l2_ball') {
+      return '本次实测：反光镜 ' + (state.m1_ang || 0).toFixed(1) + '° · 汇聚光线 ' + Optics.clamp(tel.focusCount, 0, 13) + '/13 道';
+    }
+    if (mode === 'l3_tir') {
+      return '本次实测：圆镜 ' + (state.m1_ang || 0).toFixed(1) + '° · 玻璃斜边入射 ' + tel.tankIncDeg.toFixed(1) + '°（临界角 ' + tel.tankCritDeg.toFixed(1) + '°）';
+    }
+    if (mode === 'l4_stream') {
+      return '本次实测：圆镜 ' + (state.m1_ang || 0).toFixed(1) + '° · 水柱全反 ' + tel.streamBounces + ' 次（最小角 ' + tel.streamMinInc.toFixed(1) + '°）';
+    }
+    if (mode === 'l5_fish') {
+      return '本次实测：圆镜 ' + (state.m1_ang || 0).toFixed(1) + '° · 水面入射 ' + tel.waterIncDeg.toFixed(1) + '° → 折射 ' + tel.waterRefDeg.toFixed(1) + '°';
+    }
+    if (mode === 'l6_prism') {
+      return '本次实测：三棱镜倾角 ' + (state.p_rot || 0).toFixed(1) + '° · 入射 ' + tel.prismIncDeg.toFixed(1) + '° · 黑卡拦绿护箱';
+    }
+    if (mode === 'l7_polar') {
+      var polA = Optics.normDeg(state.polA_ang || 0) % 180;
+      var polB = Optics.normDeg(state.polB_ang || 0) % 180;
+      return '本次实测：水面入射 ' + tel.waterIncDeg.toFixed(1) + '° · 墨镜 ' + polA.toFixed(1) + '°（眩光 ' + tel.glarePct.toFixed(1) + '%）· 检偏 ' + polB.toFixed(1) + '°（幽兰 ' + Math.round(tel.orchidPct) + '%）';
+    }
+    if (mode === 'l8_finale') {
+      var pol8 = Optics.normDeg(state.pol_ang || 0) % 180;
+      return '本次实测：三棱镜 ' + (state.p_rot || 0).toFixed(1) + '° · 检偏 ' + pol8.toFixed(1) + '°（幽兰 ' + Math.round(tel.orchidPct) + '%）· 四宝齐明 4/4';
+    }
+    return '';
   }
 
   function triggerLevelClear() {
@@ -1098,6 +1438,7 @@
     levelClearedOnce = true;
     appMode = 'clear';
     cancelRebound();
+    clearToast();
     audio.stopContinuous();
     continuousStopped = true;
     audio.playClearChord();
@@ -1119,17 +1460,20 @@
       '<span class="star-pill earned">★ 引光达标</span>' +
       '<span class="star-pill' + (s2 ? ' earned' : '') + '">' + (s2 ? '★' : '☆') + ' 零险稳控</span>' +
       '<span class="star-pill' + (s3 ? ' earned' : '') + '">' + (s3 ? '★' : '☆') + ' 余光巧手</span>';
+    if (clearAchievedEl) clearAchievedEl.textContent = buildAchievedReadout();
     document.getElementById('clear-takeaway').textContent = activeLevel.takeaway;
 
     var btnNext = document.getElementById('btn-next-level');
     btnNext.textContent = currentLevelIdx < LevelsMod.LEVELS.length - 1 ? '下一关' : '领取结业印章';
     modalClear.classList.remove('hidden');
+    syncOpeningCue();
   }
 
   // 按钮事件绑定
   btnStart.addEventListener('click', function () {
     audio.unlock();
     audio.playWoodTap();
+    blurActiveControl();
     appMode = 'playing';
     appEl.classList.remove('mode-title');
     titleOverlay.classList.add('hidden');
@@ -1254,16 +1598,38 @@
     removeSelectedSandboxItem();
   });
 
-  // ==================== 11. 物理生活化小剧场隐患与 1.2s 蓄能主循环 ====================
+  // ==================== 11. 物理生活化小剧场隐患预警与 1.2s 蓄能主循环 ====================
+  var HAZARD_PREWARN = {
+    cat: '预警：镜光正晃向午睡橘猫，快移开（{s}秒后自动救援并扣零险星）',
+    newspaper: '预警：水球焦斑正烤热旧报纸，快移开（{s}秒后自动救援并扣零险星）',
+    dove: '预警：干槽全反射正惊扰白鸽，快注水或调角（{s}秒后自动救援并扣零险星）',
+    leak: '预警：水柱曲率过急漏光，快增压（{s}秒后自动救援并扣零险星）',
+    overflow: '预警：水柱正冲向插座盒，快减压（{s}秒后自动救援并扣零险星）',
+    puffer: '预警：折射光正照向河豚，快抬平圆镜（{s}秒后自动救援并扣零险星）',
+    overexpose: '预警：绿/蓝光正照进暗箱，快下移黑卡遮挡（{s}秒后自动救援并扣零险星）',
+    orchid_bright: '预警：幽兰光照过强，快旋转检偏片（{s}秒后自动救援并扣零险星）'
+  };
+
   var HAZARD_TIPS = {
-    cat: '镜光晃醒午睡橘猫，大橘“啪”地拍下百叶小帘，圆镜已轻柔退开！',
-    newspaper: '透明水球聚热烤得旧报纸卷边噼啪作响，已帮你轻柔挪离纸堆！',
-    dove: '下槽干着发生全内反射把光弹向左墙，惊起窗沿白鸽扑翅，圆镜已轻回！',
-    leak: '水压太低导致水柱急弯，入射角跌破 48.6° 发生漏光，已轻调水压！',
-    overflow: '水柱冲出接水盆差点溅湿防溅插座盒，已轻柔收缓水压！',
-    puffer: '光斜入清水向法线陡弯，直瞄浅水虚像反而照醒鼓腮河豚吹起三连泡！',
-    overexpose: '高能蓝绿光溜进遮光暗箱，老快门咔嚓一声黑白相纸过曝卷边！',
-    orchid_bright: '透光超过七成把喜阴幽兰晒蔫卷叶，检偏片已轻柔旋至安全柔光外缘！'
+    cat: '镜光晃醒午睡橘猫，圆镜已自动退开（已扣除本关零险星）',
+    newspaper: '水球焦斑烤热旧报纸，已自动挪离水球（已扣除本关零险星）',
+    dove: '下槽干着全反惊起白鸽，圆镜已自动轻回（已扣除本关零险星）',
+    leak: '水柱急弯跌破 48.6° 漏光，已自动轻调水压（已扣除本关零险星）',
+    overflow: '水柱冲向防溅插座盒，已自动收缓水压（已扣除本关零险星）',
+    puffer: '光斜入水照醒鼓腮河豚，圆镜已自动退开（已扣除本关零险星）',
+    overexpose: '高能绿/蓝光令相纸过曝，三棱镜已自动退开（已扣除本关零险星）',
+    orchid_bright: '透光超七成晒蔫幽兰，检偏片已自动回柔（已扣除本关零险星）'
+  };
+
+  var HAZARD_DUR = {
+    newspaper: 2.2,
+    overexpose: 3.2,
+    cat: 1.8,
+    dove: 1.8,
+    leak: 1.8,
+    overflow: 1.8,
+    puffer: 1.8,
+    orchid_bright: 1.8
   };
 
   var rafId = 0;
@@ -1289,13 +1655,13 @@
       key = 'm1_ang';
       toVal = Optics.clamp(state.m1_ang - 12.0, 0, 90);
     } else if (haz === 'newspaper' && state.ball_x !== undefined) {
-      var candX = Optics.clamp(state.ball_x - 30, 120, 224);
+      var candX = Optics.clamp(state.ball_x - 36, 120, 224);
       if (isSafeReboundTarget('ball_x', candX)) {
         key = 'ball_x';
         toVal = candX;
-      } else if (state.m1_ang !== undefined) {
-        key = 'm1_ang';
-        toVal = 61.0;
+      } else {
+        key = 'ball_x';
+        toVal = 120;
       }
     } else if (haz === 'dove' && state.m1_ang !== undefined) {
       key = 'm1_ang';
@@ -1372,41 +1738,52 @@
       }
       lastChimeHitState = traceResult.chimeHit;
 
-      // 2. 柔和居家隐患判定（首操作前 0 隐患，满条触发差异化物理拟音 + 0.9s 局部回弹）
+      // 2. 自动救援前清晰预警（倒计时读秒+画布预警环，玩家及时避让可保全零险星；满条才扣星并柔和局部回弹）
       if (anim.hazardCooldown > 0) anim.hazardCooldown -= dt;
       var haz = traceResult.hazardType;
-      if (haz === 'newspaper' && state._touched) {
-        anim.scorchProgress = Math.min(1, anim.scorchProgress + dt / 1.5);
-        anim.hazardMeter = anim.scorchProgress;
-        if (anim.scorchProgress >= 1 && anim.hazardCooldown <= 0) {
+      var nowMs = performance.now();
+      var activeGesture = (drag.pointerId !== -1 || vernierPtr !== -1 || (haz === 'overexpose' && nowMs - lastCardTouchMs < 650));
+      var hazRate = activeGesture ? 0.25 : 1.0;
+      var hazDur = HAZARD_DUR[haz] || 1.8;
+
+      if (haz && state._touched && !rebound.active && anim.hazardCooldown <= 0) {
+        if (haz === 'newspaper') {
+          anim.scorchProgress = Math.min(1, anim.scorchProgress + (dt * hazRate) / hazDur);
+          anim.hazardMeter = anim.scorchProgress;
+        } else {
+          anim.scorchProgress = Math.max(0, anim.scorchProgress - dt * 1.4);
+          anim.hazardMeter = Math.min(1, anim.hazardMeter + (dt * hazRate) / hazDur);
+        }
+
+        if (anim.hazardMeter >= 1) {
           levelHadHazard = true;
           anim.hazardCooldown = 3.0;
           anim.hazardFlash = 0.9;
-          audio.playHazardFoley('newspaper');
-          showToast(HAZARD_TIPS.newspaper);
-          startLocalRebound('newspaper');
+          anim.hazardMeter = 0;
+          if (haz === 'newspaper') anim.scorchProgress = 0;
+          audio.playHazardFoley(haz);
+          showToast(HAZARD_TIPS[haz] || '光路出现居家隐患，已自动退回安全位（已扣除零险星）', 'danger', 3200);
+          startLocalRebound(haz);
+        } else if (anim.hazardMeter >= 0.20) {
+          var remSec = Math.max(1, Math.ceil((1 - anim.hazardMeter) * hazDur));
+          var tpl = HAZARD_PREWARN[haz] || '预警：光路正靠近隐患，快移开（{s}秒后自动救援并扣零险星）';
+          var warnMsg = tpl.replace('{s}', String(remSec));
+          if (toastKind !== 'warn' || toastEl.textContent !== warnMsg || !toastEl.classList.contains('show')) {
+            showToast(warnMsg, 'warn', 0);
+          }
         }
       } else {
-        anim.scorchProgress = Math.max(0, anim.scorchProgress - dt * 1.4);
-        if (haz && state._touched && !rebound.active) {
-          anim.hazardMeter = Math.min(1, anim.hazardMeter + dt / 0.85);
-          if (anim.hazardMeter >= 1 && anim.hazardCooldown <= 0) {
-            levelHadHazard = true;
-            anim.hazardCooldown = 2.8;
-            anim.hazardFlash = 0.9;
-            anim.hazardMeter = 0;
-            audio.playHazardFoley(haz);
-            showToast(HAZARD_TIPS[haz] || '光路出现居家隐患，已轻柔弹回安全位');
-            startLocalRebound(haz);
-          }
-        } else {
-          anim.hazardMeter = Math.max(0, anim.hazardMeter - dt * 1.8);
+        anim.scorchProgress = Math.max(0, anim.scorchProgress - dt * 1.6);
+        anim.hazardMeter = Math.max(0, anim.hazardMeter - dt * 2.0);
+        if (!haz && toastKind === 'warn') {
+          clearToast();
         }
       }
       if (anim.hazardFlash > 0) anim.hazardFlash = Math.max(0, anim.hazardFlash - dt);
 
       // 3. 目标达标 1.2s 稳态蓄能 + 玻璃琴 3 阶蓄能音（25% / 50% / 75%，防手滑扫过误判）
       if (traceResult.mainTargetHit && !haz) {
+        if (toastKind === 'danger' || toastKind === 'warn') clearToast();
         anim.charge = Math.min(1, anim.charge + dt / 1.2);
         var stepNow = anim.charge >= 0.75 ? 3 : (anim.charge >= 0.50 ? 2 : (anim.charge >= 0.25 ? 1 : 0));
         if (stepNow > anim.lastChargeStep && anim.charge < 1) {
@@ -1472,13 +1849,7 @@
     stopHoldRepeat();
     clearCanvasDrag();
     clearVernierDrag();
-    if (toastTimer) {
-      clearTimeout(toastTimer);
-      toastTimer = 0;
-    }
-    if (toastEl) {
-      toastEl.classList.remove('show');
-    }
+    clearToast();
     audio.pauseForBackground();
   }
 

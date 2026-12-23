@@ -285,6 +285,10 @@ html, body {
   color: #241508;
 }
 
+.brass-btn.is-limit {
+  opacity: 0.52;
+}
+
 .ctrl-group {
   flex: 1 1 auto;
   display: flex;
@@ -328,9 +332,9 @@ html, body {
 .vernier-ticks {
   position: absolute;
   top: 0;
-  right: 24px;
+  right: 30px;
   bottom: 0;
-  left: 24px;
+  left: 30px;
   background-image:
     repeating-linear-gradient(
       90deg,
@@ -407,13 +411,29 @@ html, body {
   right: 7px;
 }
 
-/* 柔和警示横幅 */
+.vernier-input {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 3;
+}
+
+/* 柔和警示横幅（含自动救援前琥珀预警与触发后朱砂警示） */
 .toast-banner {
   position: fixed;
   top: 124px;
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
-  max-width: 330px;
+  max-width: 344px;
   padding: 7px 14px;
   background: rgba(242, 232, 208, 0.96);
   border: 1.5px solid var(--cinnabar);
@@ -421,16 +441,53 @@ html, body {
   color: #5b2016;
   font-size: 12px;
   font-weight: 700;
+  line-height: 1.38;
   text-align: center;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.18s ease, transform 0.18s ease;
   z-index: 30;
+}
+
+.toast-banner.is-warn {
+  background: rgba(255, 245, 214, 0.97);
+  border-color: #d48a1e;
+  color: #6b3a04;
+  box-shadow: 0 3px 10px rgba(42, 22, 4, 0.35);
+}
+
+.toast-banner.is-danger {
+  background: rgba(252, 232, 224, 0.97);
+  border-color: var(--cinnabar);
+  color: #681b10;
+  box-shadow: 0 3px 10px rgba(48, 12, 8, 0.38);
 }
 
 .toast-banner.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+/* 第 1 关极简开局动作提示（首次旋镜即平滑隐去） */
+.opening-cue {
+  position: fixed;
+  top: 124px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
+  padding: 6px 14px;
+  background: rgba(44, 30, 19, 0.90);
+  border: 1.5px solid #e2ba6a;
+  border-radius: 18px;
+  color: #fff3d2;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(10, 6, 4, 0.45);
+  pointer-events: none;
+  z-index: 25;
 }
 
 /* 所有弹窗统一遵守顶部与底部 >=88px 安全区 */
@@ -781,6 +838,19 @@ html, body {
   font-weight: 700;
 }
 
+.clear-achieved {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  background: rgba(244, 232, 202, 0.9);
+  border: 1px solid #c3a46c;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #5f3a10;
+  text-align: center;
+}
+
 .clear-takeaway {
   margin: 8px 0 14px;
   padding: 10px;
@@ -862,6 +932,11 @@ html, body {
   }
   .toast-banner {
     top: 116px;
+  }
+  .opening-cue {
+    top: 116px;
+    font-size: 11.5px;
+    padding: 5px 11px;
   }
   .brass-dock {
     padding-top: 6px;
@@ -1059,6 +1134,11 @@ html, body {
     left: 35%;
     top: 24px;
   }
+
+  .opening-cue {
+    left: 35%;
+    top: 20px;
+  }
 }
 
 /* 桌面矮窗 (1280x500) 紧凑排布，绝不裁切或误弹旋转遮罩 */
@@ -1250,6 +1330,15 @@ html, body {
     left: 29%;
     top: 12px;
     max-width: 280px;
+  }
+
+  .opening-cue {
+    left: 29%;
+    top: 12px;
+    max-width: 54vw;
+    font-size: 11px;
+    padding: 4px 10px;
+    white-space: normal;
   }
 
   .modal-overlay {
