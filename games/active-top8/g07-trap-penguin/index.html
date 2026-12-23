@@ -89,7 +89,7 @@
         <div id="board-intel-bar" class="board-intel-bar" aria-live="polite">
           <div class="intel-left">
             <span id="hud-dist-badge" class="dist-badge">距校门: 5步</span>
-            <span id="hud-exits-badge" class="exits-badge">出口: --</span>
+            <span id="hud-exits-badge" class="exits-badge">可达出口: --</span>
           </div>
           <!-- Prime Auto-Sweep Slot (lights up once all exits are sealed) -->
           <div class="intel-actions">
@@ -103,6 +103,7 @@
         </div>
 
         <div id="canvas-stage" class="canvas-stage">
+          <div id="board-toast" class="board-toast hidden" role="status" aria-live="polite"></div>
           <canvas id="game-canvas" width="400" height="440" aria-label="围住高雅企鹅六边形棋盘"></canvas>
         </div>
 
@@ -245,12 +246,12 @@
             </div>
           </div>
 
-          <!-- Desktop-only Special Terrain Pop Guide -->
+          <!-- Desktop-only 3-State Tile & Special Terrain Pop Guide -->
           <div class="desktop-legend-strip desktop-only" aria-hidden="true">
-            <span class="dleg-pill tag-decoy"><b>假校门(F)</b> 诱撞弹退</span>
-            <span class="dleg-pill tag-freeze"><b>断网</b> 冻1回合</span>
-            <span class="dleg-pill tag-slip"><b>手抖</b> 随机滑步</span>
-            <span class="dleg-pill tag-portal"><b>传送</b> 闪现/可焊死</span>
+            <span class="dleg-pill tag-wall"><b>冰障</b> 实心墙</span>
+            <span class="dleg-pill tag-rock"><b>巨石</b> 固定障</span>
+            <span class="dleg-pill tag-freeze"><b>虚线格</b> 可穿陷阱</span>
+            <span class="dleg-pill tag-decoy"><b>假门(F)</b> 2格诱饵</span>
           </div>
         </section>
 
@@ -278,7 +279,7 @@
               <span id="ai-mood-tag" class="mood-tag">从容摇摆</span>
               <span id="ai-quip-text" class="quip-text">“从从容容，游刃有余，告辞！”</span>
             </div>
-            <span id="ai-banner-text" class="banner-text">第1步：点金框格挡住箭头去路，外圈黄格=逃脱！</span>
+            <span id="ai-banner-text" class="banner-text">第1步：先卡外围出口，别贴脸追！点金框外围卡口</span>
           </div>
         </section>
 
@@ -318,12 +319,12 @@
           </div>
 
           <div class="desktop-keys" aria-hidden="true">
-            <span>WASD 移光标</span>
-            <span>Space 拍障</span>
+            <span>WASD/方向键 移光标</span>
+            <span>Space/Enter 拍障</span>
             <span>F 假校门</span>
             <span>Q 双封</span>
             <span>Z 撤回</span>
-            <span>E 收网</span>
+            <span>M 静音</span>
             <span>B 配乐</span>
             <span>R 重开</span>
           </div>
@@ -462,14 +463,14 @@
           <div class="rules-block">
             <h4>核心规则 &amp; 原创战术技说明</h4>
             <ul class="rules-list">
-              <li><strong>校门绝杀判定</strong>：外圈黄格即校门绝杀线——主角一旦在未冻结状态下踏上黄格即宣告逃脱（拍路障无法拦截；若尚有「撤回」将暂停提醒并防误触，再点棋盘放弃则跨出判负）。</li>
-              <li><strong>纸板假校门（每局1次 · 快捷键 F）</strong>：点击「假校门×1」并在内圈空绿格竖起出口指示牌，可强力引诱 2 格内的主角掉头扑上去！撞上纸板后立刻<strong>向内弹退 1 格并晕眩 1 回合</strong>，同时触发双封充能 +1（极速模式 +3.0s），关键时刻可破边界双岔口！</li>
-              <li><strong>宿管双封（充能技 · 快捷键 Q）</strong>：单步<strong>截断要道</strong>（令逃生距 +2 / 出口锐减 ≥6 / 隔格锁喉 / 焊死威胁传送门）或<strong>诱踩假校门/断网/手抖</strong>（未出界）均可充能 +1；攒满 2 格点击「双封就绪」可在单回合连续拍下 2 块路障，瞬间合龙缺口！</li>
-              <li><strong>校园网断连（蓝格）</strong>：踩中后原地转圈冻结 1 回合；未出界即触发双封充能 +1（极速模式同步 +3.0s）。</li>
-              <li><strong>食堂阿姨手抖（橙格）</strong>：踩中后随机滑向相邻 1 格；未滑出界即触发双封充能 +1（极速模式同步 +3.0s）。</li>
-              <li><strong>如何呢传送门（紫格）</strong>：成对双向一次性传送；可直接拍路障把传送门焊死！</li>
-              <li><strong>撤回 &amp; 一键收网</strong>：每盘 1 颗 100% 确定性「后悔药」（极速撤回精准扣回该步加时）；出口封死为 0 后立刻亮起翠绿扫光，点「一键收网 (E)」加速多米诺拿下（收网期间极速倒计时暂停）。</li>
-              <li><strong>每日同题残局</strong>：基于本地日期离线生成 100% 求解器验算可解的全员同图残局，支持连签天数与一键生成收藏海报长按保存分享！</li>
+              <li><strong>三态格一眼分辨</strong>：<strong>实心冰障</strong>为玩家落子阻挡，<strong>深色巨石</strong>为关卡固定阻挡，<strong>半透明虚线格</strong>（标有「可穿」/「诱」）主角可以直接踩入触发效果，绝不混淆！</li>
+              <li><strong>校门绝杀 &amp; 0出口即刻收网</strong>：外圈黄格为校门线；一旦 BFS 计算<strong>可达出口归零（=0）</strong>，立即锁盘自动围捕结算，<strong>0 额外步数</strong>，无需再补点笼内空格！</li>
+              <li><strong>纸板假校门（每局1次 · 快捷键 F）</strong>：立牌与悬停时均会高亮<strong>2 格磁吸诱饵圈</strong>；引诱 2 格内主角撞上后立刻<strong>向内弹退 1 格并晕眩 1 回合</strong>，同步双封充能 +1（极速模式 +3.0s）。</li>
+              <li><strong>宿管双封（充能技 · 快捷键 Q）</strong>：单步<strong>截断要道</strong>（绕路 +2 / 大幅收紧出口 / 隔格锁喉 / 焊死传送门）或<strong>诱踩假校门/断网/手抖</strong>（未出界）均可充能 +1；满 2 格后单回合连拍 2 块冰障！</li>
+              <li><strong>校园网断连（蓝虚线·可穿）</strong>：踩中后冻结 1 回合；未出界即触发双封充能 +1（极速模式 +3.0s）。</li>
+              <li><strong>食堂阿姨手抖（橙虚线·可穿）</strong>：踩中后随机滑向相邻 1 格；未滑出界即触发双封充能 +1（极速模式 +3.0s）。</li>
+              <li><strong>如何呢传送门（紫虚线·可穿）</strong>：成对双向一次性传送；可直接拍冰障把传送门焊死！</li>
+              <li><strong>撤回 &amp; 每日同题</strong>：每盘 1 颗确定性「后悔药」；每日同题离线生成 100% 验算可解全员同图残局，通关记录连签天数与个人最少步数！</li>
             </ul>
           </div>
         </div>

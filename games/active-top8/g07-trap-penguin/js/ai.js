@@ -576,6 +576,157 @@
     return { area: area, borders: borders };
   }
 
+  // Honest BFS Reachable Border Exits (border cells are terminal exits, never traversed past!)
+  // Returns:
+  //   reachableExits: count of shortest-path reachable border exits (at minExitDist; 0 iff completely enclosed!)
+  //   allReachableBorders: total reachable border cells (0 iff completely enclosed!)
+  //   minExitDist: shortest BFS steps to any border cell (Infinity iff enclosed)
+  //   exitCells: array of { r, c } border exits at minExitDist
+  function computeReachableExitsBFS(grid, startR, startC, portals) {
+    var n = grid.length;
+    var total = n * n;
+    var useFast11 = (n === DEFAULT_SIZE);
+    var startIdx = startR * n + startC;
+
+    if (useFast11 ? IS_BORDER_11[startIdx] : isBorderCell(startR, startC, n)) {
+      return {
+        reachableExits: 1,
+        allReachableBorders: 1,
+        minExitDist: 0,
+        exitCells: [{ r: startR, c: startC }]
+      };
+    }
+
+    var portalDst = useFast11 ? DIJK_PORTAL_DST_11 : new Int16Array(total);
+    fillPortalDestFlat(portals, grid, portalDst);
+    var bfsDist = new Int16Array(total);
+    bfsDist.fill(-1);
+    var queue = new Int16Array(total);
+    bfsDist[startIdx] = 0;
+    queue[0] = startIdx;
+    var head = 0;
+    var tail = 1;
+    var minExitDist = Infinity;
+    var allReachableBorders = 0;
+
+    while (head < tail) {
+      var curIdx = queue[head++];
+      var curD = bfsDist[curIdx];
+      var cr = (curIdx / n) | 0;
+      var cc = curIdx - cr * n;
+      var isB = useFast11 ? IS_BORDER_11[curIdx] : isBorderCell(cr, cc, n);
+      if (isB) {
+        allReachableBorders++;
+        if (curD < minExitDist) minExitDist = curD;
+        continue; // border cell is a terminal exit; do NOT walk along perimeter!
+      }
+      var nextD = curD + 1;
+      if (useFast11) {
+        var adj = HEX_ADJ_11[curIdx];
+        for (var k = 0; k < adj.length; k++) {
+          var nIdx = adj[k];
+          var nr = (nIdx / DEFAULT_SIZE) | 0;
+          var nc = nIdx - nr * DEFAULT_SIZE;
+          if (grid[nr][nc] !== 0) continue;
+          if (bfsDist[nIdx] === -1) {
+            bfsDist[nIdx] = nextD;
+            queue[tail++] = nIdx;
+          }
+          var pIdx = portalDst[nIdx];
+          if (pIdx >= 0 && bfsDist[pIdx] === -1) {
+            bfsDist[pIdx] = nextD;
+            queue[tail++] = pIdx;
+          }
+        }
+      } else {
+        var neighs = getHexNeighbors(cr, cc, n);
+        for (var j = 0; j < neighs.length; j++) {
+          var nn = neighs[j];
+          if (grid[nn.r][nn.c] !== 0) continue;
+          var ni = nn.r * n + nn.c;
+          if (bfsDist[ni] === -1) {
+            bfsDist[ni] = nextD;
+            queue[tail++] = ni;
+          }
+          var pi = portalDst[ni];
+          if (pi >= 0 && bfsDist[pi] === -1) {
+            bfsDist[pi] = nextD;
+            queue[tail++] = pi;
+          }
+        }
+      }
+    }
+
+    var exitCells = [];
+    if (minExitDist < Infinity) {
+      for (var r = 0; r < n; r++) {
+        for (var c = 0; c < n; c++) {
+          var idx = r * n + c;
+          if ((useFast11 ? IS_BORDER_11[idx] : isBorderCell(r, c, n)) && bfsDist[idx] === minExitDist) {
+            exitCells.push({ r: r, c: c });
+          }
+        }
+      }
+    }
+
+    return {
+      reachableExits: exitCells.length,
+      allReachableBorders: allReachableBorders,
+      minExitDist: minExitDist,
+      exitCells: exitCells
+    };
+  }
+
+  // Pick a genuine Ring-2 choke / perimeter intercept tile for opening guidance (NEVER adjacent Ring-1 chase!)
+  function pickOpeningCoachCell(state) {
+    var grid = state.grid;
+    var n = state.size || grid.length;
+    var pos = state.pos;
+    var specials = state.specials || [];
+    var groups = extractSpecialGroups(specials);
+    var spMap = {};
+    for (var si = 0; si < specials.length; si++) {
+      if (specials[si] && !specials[si].used) {
+        spMap[cellKey(specials[si].r, specials[si].c)] = true;
+      }
+    }
+
+    var baseDist = computeEdgeDistances(grid, groups.portals, groups.freezes);
+    var baseEx = computeReachableExitsBFS(grid, pos.r, pos.c, groups.portals);
+    var posEdgeD = baseDist[pos.r][pos.c];
+    var bestCell = null;
+    var bestScore = -Infinity;
+
+    for (var r = 1; r < n - 1; r++) {
+      for (var c = 1; c < n - 1; c++) {
+        if (grid[r][c] !== 0) continue;
+        if (spMap[cellKey(r, c)]) continue;
+        if (hexRingDist(pos.r, pos.c, r, c) !== 2) continue;
+
+        grid[r][c] = 1;
+        var afterEx = computeReachableExitsBFS(grid, pos.r, pos.c, groups.portals);
+        var afterDist = computeEdgeDistancesFlat(grid, groups.portals, groups.freezes, null, null)[pos.r * n + pos.c];
+        grid[r][c] = 0;
+
+        var deltaDist = (isFinite(afterDist) && isFinite(posEdgeD)) ? (afterDist - posEdgeD) : (afterEx.reachableExits === 0 ? 10 : 0);
+        var deltaExits = baseEx.reachableExits - afterEx.reachableExits;
+        var onShortestPath = isFinite(posEdgeD) && baseDist[r][c] <= posEdgeD - 2;
+        var nbs = getHexNeighbors(r, c, n);
+        var adjWalls = 0;
+        for (var k = 0; k < nbs.length; k++) {
+          if (grid[nbs[k].r][nbs[k].c] === 1) adjWalls++;
+        }
+
+        var score = deltaDist * 100 + deltaExits * 30 + (onShortestPath ? 15 : 0) + adjWalls * 12;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCell = { r: r, c: c };
+        }
+      }
+    }
+    return bestCell;
+  }
+
   function computeSealedCage(grid, startR, startC, portals) {
     var n = grid.length;
     var portalMap = buildPortalMap(portals, grid);
@@ -651,7 +802,8 @@
     }
 
     var onBorder = isBorderCell(pos.r, pos.c, n);
-    var sealed = !onBorder && d === Infinity;
+    var exitInfo = computeReachableExitsBFS(grid, pos.r, pos.c, groups.portals);
+    var sealed = !onBorder && (d === Infinity || exitInfo.reachableExits === 0);
     var reachInfo = computeReachableInfo(grid, pos.r, pos.c, groups.portals);
     var cage = sealed ? computeSealedCage(grid, pos.r, pos.c, groups.portals) : null;
     var mood = 'CHILL';
@@ -677,7 +829,9 @@
       distToEdge: d,
       openMoves: openMoves,
       exitCount: exitNeighbors,
-      reachableBorders: sealed ? 0 : reachInfo.borders,
+      reachableExits: sealed ? 0 : exitInfo.reachableExits,
+      reachableExitCells: sealed ? [] : exitInfo.exitCells,
+      reachableBorders: sealed ? 0 : exitInfo.allReachableBorders,
       reachableArea: reachInfo.area,
       intentCell: (!sealed && !onBorder && frozenTurns === 0) ? intentCell : null,
       sealedIsland: cage ? cage.islandCells : [],
@@ -696,6 +850,8 @@
     if (before.distToEdge <= 1 || after.distToEdge <= 1) return null;
     var deltaDist = after.distToEdge - before.distToEdge;
     var deltaBorders = before.reachableBorders - after.reachableBorders;
+    var deltaExits = (typeof before.reachableExits === 'number' && typeof after.reachableExits === 'number')
+      ? (before.reachableExits - after.reachableExits) : 0;
     var hd = hexRingDist(cell.r, cell.c, pos.r, pos.c);
 
     if (deltaDist >= 2) {
@@ -704,10 +860,13 @@
     if (deltaBorders >= 6) {
       return { kind: 'choke_cut', tag: '切断走廊！出口 -' + deltaBorders, energy: 1, deltaDist: deltaDist, deltaBorders: deltaBorders };
     }
-    if (hd >= 2 && deltaDist >= 1 && deltaBorders >= 3) {
+    if (deltaDist === 0 && deltaExits >= 4) {
+      return { kind: 'choke_cut', tag: '收紧出口！出口 -' + deltaExits, energy: 1, deltaDist: deltaDist, deltaBorders: deltaExits };
+    }
+    if (hd >= 2 && deltaDist >= 1 && (deltaBorders >= 3 || deltaExits >= 2)) {
       return { kind: 'choke_cut', tag: '隔格锁喉！', energy: 1, deltaDist: deltaDist, deltaBorders: deltaBorders };
     }
-    if (sealedSpecial === 'portal' && (deltaDist >= 1 || deltaBorders >= 3)) {
+    if (sealedSpecial === 'portal' && (deltaDist >= 1 || deltaBorders >= 3 || deltaExits >= 1)) {
       return { kind: 'choke_cut', tag: '焊死暗道！', energy: 1, deltaDist: deltaDist, deltaBorders: deltaBorders };
     }
     return null;
@@ -2063,6 +2222,8 @@
     hexRingDist: hexRingDist,
     computeEdgeDistances: computeEdgeDistances,
     computeReachableInfo: computeReachableInfo,
+    computeReachableExitsBFS: computeReachableExitsBFS,
+    pickOpeningCoachCell: pickOpeningCoachCell,
     computeSealedCage: computeSealedCage,
     countImmediateBorderExits: countImmediateBorderExits,
     analyzeState: analyzeState,
