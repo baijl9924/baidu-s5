@@ -295,6 +295,46 @@ body.mode-title .prop-dock {
   text-overflow: ellipsis;
 }
 
+.director-meta {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+}
+
+.hud-clock {
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.1;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(132, 74, 28, 0.14);
+  color: #5c3112;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rescue-quota {
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.1;
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  background: #fef08a;
+  color: #78350f;
+  border: 1px solid #d97706;
+  white-space: nowrap;
+}
+
+.rescue-quota.depleted {
+  background: #ffe4e6;
+  color: #9f1239;
+  border-color: #e11d48;
+  opacity: 0.92;
+}
+
 .rescue-retry-btn {
   flex-shrink: 0;
   height: 26px;
@@ -523,6 +563,52 @@ body.is-fever .director-bar:not(.mood-panic):not(.mood-rescue) {
   color: #8b5a34;
 }
 
+/* Concise non-blocking Level 1 Opening Coach (fades out after first sealed box) */
+.opening-coach {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 12;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(54, 24, 6, 0.92);
+  border: 2px solid #ffd43b;
+  color: #fff8dc;
+  box-shadow: 0 6px 16px rgba(34, 14, 2, 0.36);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.opening-coach.coach-fading {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.coach-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  background: #ffd43b;
+  color: #4a2305;
+}
+
+.coach-text {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.32;
+  color: #fff8dc;
+  text-align: left;
+}
+
 /* Bottom 3-Prop Tactile Hardware Keycap Dock */
 .prop-dock {
   width: 100%;
@@ -685,8 +771,12 @@ body.reduce-flash .prop-btn.pulse-rescue {
   right: 0;
   bottom: 0;
   left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
   z-index: 40;
-  padding: calc(env(safe-area-inset-top, 0px) + 60px) max(env(safe-area-inset-right, 0px), 18px) max(86px, calc(env(safe-area-inset-bottom, 0px) + 92px)) max(env(safe-area-inset-left, 0px), 18px);
+  padding: calc(env(safe-area-inset-top, 0px) + 60px) max(env(safe-area-inset-right, 0px), 16px) max(86px, calc(env(safe-area-inset-bottom, 0px) + 88px)) max(env(safe-area-inset-left, 0px), 16px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -699,9 +789,10 @@ body.reduce-flash .prop-btn.pulse-rescue {
 
 .modal-panel {
   width: 100%;
-  max-width: 344px;
-  max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 156px);
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 156px);
+  max-width: 348px;
+  max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 150px);
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 150px);
+  margin: auto;
   display: flex;
   flex-direction: column;
   border-radius: 20px;
@@ -1092,12 +1183,27 @@ body.reduce-flash .result-panel.panel-thud {
 }
 
 .modal-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 12px 15px 16px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.pause-resume-cta {
+  height: 40px;
+  font-size: 14.5px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #16a34a 0%, #0d7a36 100%);
+  border-color: #085926;
+  box-shadow: 0 4px 0 #06451d;
+}
+
+.pause-resume-cta:active {
+  box-shadow: 0 1px 0 #06451d;
 }
 
 .setting-group {
@@ -1274,6 +1380,30 @@ body.reduce-flash .result-panel.panel-thud {
     line-height: 1.12;
   }
 
+  .hud-clock,
+  .rescue-quota {
+    font-size: 9px;
+    padding: 1px 5px;
+  }
+
+  .opening-coach {
+    left: 7px;
+    right: 7px;
+    bottom: 7px;
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .coach-badge {
+    font-size: 9.5px;
+    padding: 1.5px 5px;
+  }
+
+  .coach-text {
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
   .prop-btn {
     height: 46px;
     padding: 6px 14px 3px 9px;
@@ -1446,14 +1576,15 @@ body.reduce-flash .result-panel.panel-thud {
     left: 50%;
     right: auto;
     transform: translateX(-50%);
-    width: calc(100% - 34px);
-    max-width: 410px;
+    width: min(calc(100vw - 34px), var(--stage-w, 540px));
+    min-width: 370px;
+    max-width: min(90vh, 540px);
   }
 
   .top-hud .hud-level {
-    max-width: 210px;
-    font-size: 12px;
-    padding: 0 10px;
+    max-width: 240px;
+    font-size: 12.5px;
+    padding: 0 11px;
   }
 
   .top-hud .hud-actions {
@@ -1461,23 +1592,45 @@ body.reduce-flash .result-panel.panel-thud {
   }
 
   .app-shell {
-    padding-top: 60px;
-    padding-bottom: max(86px, 92px);
+    padding-top: 58px;
+    padding-bottom: max(86px, 88px);
   }
 
   .play-column {
-    max-width: 410px;
+    max-width: min(90vh, 540px);
+    gap: 6px;
   }
 
+  .director-bar {
+    width: min(100%, var(--stage-w, 100%));
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+
+  .overlay-card {
+    max-width: 390px;
+  }
+
+  .modal-panel {
+    max-width: 392px;
+  }
+
+  .confirm-panel {
+    max-width: 328px;
+  }
+}
+
+/* Wide desktop (>= 940px): enlarged central stage flanked tightly by left prop rack & right hotkey card */
+@media (min-width: 940px) and (pointer: fine) {
   .desktop-hotkeys {
     display: flex;
     flex-direction: column;
     gap: 6px;
     position: fixed;
-    left: calc(50% + 216px);
+    left: calc(50% + var(--stage-half-w, 216px) + 16px);
     top: 50%;
     transform: translateY(-50%);
-    width: 150px;
+    width: 152px;
     padding: 11px 12px;
     border-radius: 15px;
     background:
@@ -1522,16 +1675,13 @@ body.reduce-flash .result-panel.panel-thud {
     border: 1.5px solid #c98a4a;
     box-shadow: 0 2px 0 rgba(128, 72, 28, 0.24);
   }
-}
 
-/* Wide desktop (>= 940px): balanced left vertical tactical prop rack */
-@media (min-width: 940px) and (pointer: fine) {
   .prop-dock {
     position: fixed;
-    right: calc(50% + 216px);
+    right: calc(50% + var(--stage-half-w, 216px) + 16px);
     top: 50%;
     transform: translateY(-50%);
-    width: 148px;
+    width: 152px;
     display: flex;
     flex-direction: column;
     gap: 11px;

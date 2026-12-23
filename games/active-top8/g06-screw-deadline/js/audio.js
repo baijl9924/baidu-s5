@@ -629,7 +629,19 @@
       var c = ensureContext();
       if (!c) return;
       var t = c.currentTime;
-      playTone(c, uiGain, 'triangle', 440, 320, t, 0.09, 0.10);
+      playTone(c, sfxGain, 'sine', 155, 58, t, 0.14, 0.28);
+      playNoiseBurst(c, sfxGain, t, 0.028, 1900, 2.5, 0.18);
+      playTone(c, uiGain, 'triangle', 460, 280, t, 0.12, 0.16);
+      playTone(c, uiGain, 'triangle', 310, 195, t + 0.11, 0.15, 0.18);
+    },
+
+    playDebtClear: function (logicalX) {
+      var c = ensureContext();
+      if (!c) return;
+      var t = c.currentTime;
+      var bus = getSfxBus(logicalX);
+      playTone(c, bus, 'sine', 659.25, 659.25, t, 0.12, 0.18);
+      playTone(c, bus, 'triangle', 987.77, 1318.51, t + 0.06, 0.18, 0.18);
     },
 
     playLose: function () {
