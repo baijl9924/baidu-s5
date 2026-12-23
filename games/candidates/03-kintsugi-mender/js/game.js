@@ -38,31 +38,118 @@
     endingProse: document.getElementById('ending-prose'),
     endingRelicsRow: document.getElementById('ending-relics-row'),
     btnMute: document.getElementById('btn-mute'),
-    btnTitleMute: document.getElementById('btn-title-mute')
+    btnTitleMute: document.getElementById('btn-title-mute'),
+    btnContinueShop: document.getElementById('btn-continue-shop'),
+    btnStartShop: document.getElementById('btn-start-shop')
   };
 
-  var saveData = { shelf: {}, endings: [] };
+  var memStore = {};
+  var safeStorage = {
+    getItem: function (key) {
+      try {
+        var ls = global.localStorage;
+        if (ls) return ls.getItem(key);
+      } catch (e) {}
+      return Object.prototype.hasOwnProperty.call(memStore, key) ? memStore[key] : null;
+    },
+    setItem: function (key, val) {
+      var s = String(val);
+      memStore[key] = s;
+      try {
+        var ls = global.localStorage;
+        if (ls) ls.setItem(key, s);
+      } catch (e) {}
+    }
+  };
+
+  var saveData = { shelf: {}, endings: [], endingNotes: {}, muted: false, run: null };
   var activeShelfTab = 'relics';
+  var actionLockTimer = 0;
+
+  function hasValidSavedRun() {
+    var r = saveData.run;
+    if (!r || typeof r !== 'object') return false;
+    var idx = Number(r.nightIdx);
+    if (!isFinite(idx) || idx < 0 || idx > 4) return false;
+    if (idx === 0 && (!r.step || r.step === 'intro' || r.step === 'dust')) return false;
+    return true;
+  }
 
   function loadSave() {
     try {
-      var raw = global.localStorage.getItem(STORAGE_KEY);
+      var raw = safeStorage.getItem(STORAGE_KEY);
       if (raw) {
         var p = JSON.parse(raw);
         if (p && typeof p === 'object') {
           if (p.shelf && typeof p.shelf === 'object') saveData.shelf = p.shelf;
           if (Array.isArray(p.endings)) saveData.endings = p.endings;
+          if (p.endingNotes && typeof p.endingNotes === 'object') saveData.endingNotes = p.endingNotes;
+          if (typeof p.muted === 'boolean') saveData.muted = p.muted;
+          if (p.run && typeof p.run === 'object') saveData.run = p.run;
         }
       }
     } catch (e) {}
+    global.CraftAudio.setMuted(!!saveData.muted);
     refreshShelfNote();
   }
   function persistSave() {
-    try { global.localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData)); } catch (e) {}
+    try { safeStorage.setItem(STORAGE_KEY, JSON.stringify(saveData)); } catch (e) {}
   }
   function refreshShelfNote() {
     var count = Object.keys(saveData.shelf).length;
-    ui.titleShelfNote.textContent = '已陈列器物：' + count + ' / 5 件 · 终章结局：' + saveData.endings.length + ' / 3';
+    var note = '已陈列器物：' + count + ' / 5 件 · 终章结局：' + saveData.endings.length + ' / 3';
+    if (hasValidSavedRun()) {
+      var rNight = global.KintsugiData.NIGHTS[saveData.run.nightIdx];
+      var shortNight = rNight ? rNight.nightLabel.split(' · ')[0] : ('第' + (saveData.run.nightIdx + 1) + '夜');
+      note = '进行中：' + shortNight + ' · ' + note;
+      if (ui.btnContinueShop) {
+        ui.btnContinueShop.textContent = '继续 · ' + shortNight;
+        ui.btnContinueShop.classList.remove('hidden');
+      }
+      if (ui.btnStartShop) {
+        ui.btnStartShop.textContent = '重新开铺';
+        ui.btnStartShop.className = 'btn-secondary';
+      }
+    } else {
+      if (ui.btnContinueShop) ui.btnContinueShop.classList.add('hidden');
+      if (ui.btnStartShop) {
+        ui.btnStartShop.textContent = '点亮灯笼 · 开门迎客';
+        ui.btnStartShop.className = 'btn-primary';
+      }
+    }
+    ui.titleShelfNote.textContent = note;
+  }
+
+  function saveRunCheckpoint(nightIdx, stepName) {
+    if (state.singleReplayMode) return;
+    saveData.run = {
+      nightIdx: nightIdx,
+      step: stepName || 'intro',
+      warmth: state.warmth,
+      keepsakes: state.keepsakes.slice(),
+      toneCounts: {
+        warm: state.toneCounts.warm || 0,
+        serene: state.toneCounts.serene || 0,
+        vivid: state.toneCounts.vivid || 0
+      },
+      runFinishes: state.runFinishes.slice(),
+      watchRewound: !!state.watchRewound,
+      craftMetrics: {
+        dustSteps: state.craftMetrics.dustSteps || 0,
+        goldStrokes: state.craftMetrics.goldStrokes || 0,
+        goldDist: state.craftMetrics.goldDist || 0,
+        directSnaps: state.craftMetrics.directSnaps || 0,
+        nightPrecisions: (state.craftMetrics.nightPrecisions || []).slice()
+      }
+    };
+    persistSave();
+    refreshShelfNote();
+  }
+
+  function clearRunCheckpoint() {
+    saveData.run = null;
+    persistSave();
+    refreshShelfNote();
   }
 
   // 缓存画布尺寸与封面青瓷碗视窗中心，杜绝每帧 getBoundingClientRect() 强制回流
@@ -130,7 +217,8 @@
       dustSteps: 0,
       goldStrokes: 0,
       goldDist: 0,
-      directSnaps: 0
+      directSnaps: 0,
+      nightPrecisions: []
     },
     // 工序1：拂尘
     dustNodes: [],
@@ -142,18 +230,103 @@
     shards: [],
     dragShard: null,
     selectedShard: null,
-    // 工序3：共享中心汇点 + 有机辐射裂纹节点
+    // 工序3：共享中心汇点 + 有机辐射裂纹节点 + 匠心品相追踪
     hubNode: { x: CX, y: CY, filled: false },
     crackPaths: [],
+    crackAngles: [],
     cracksTotal: 0,
     cracksFilled: 0,
     lastGoldX: -999,
     lastGoldY: -999,
+    lastGoldTime: 0,
+    lacquerStats: {
+      onDist: 0,
+      offDist: 0,
+      slashDist: 0,
+      branchOnDist: [],
+      spillMarks: [],
+      precisionPct: null,
+      grade: '待落笔',
+      offWarnUntil: 0
+    },
+    goldGuideAlpha: 0,
+    goldGuideStarted: false,
+    actionLockUntil: 0,
+    phaseEnteredAt: 0,
     particles: [],
     pointerDown: false,
     pointerX: CX,
     pointerY: CY
   };
+
+  function resetPointerState() {
+    state.pointerDown = false;
+    state.dragShard = null;
+    state.lastBrushX = -999;
+    state.lastBrushY = -999;
+    state.lastGoldX = -999;
+    state.lastGoldY = -999;
+    state.lastGoldTime = 0;
+  }
+
+  function isActionLocked() {
+    return performance.now() < state.actionLockUntil;
+  }
+
+  function armActionLock(container, ms) {
+    var dur = ms || 400;
+    state.actionLockUntil = performance.now() + dur;
+    if (actionLockTimer) {
+      clearTimeout(actionLockTimer);
+      actionLockTimer = 0;
+    }
+    var btns = container ? container.querySelectorAll('button') : [];
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.add('input-locked');
+      btns[i].setAttribute('aria-disabled', 'true');
+    }
+    actionLockTimer = setTimeout(function () {
+      actionLockTimer = 0;
+      for (var j = 0; j < btns.length; j++) {
+        btns[j].classList.remove('input-locked');
+        btns[j].removeAttribute('aria-disabled');
+      }
+    }, dur);
+  }
+
+  function resetDustNodes() {
+    state.dustNodes = [];
+    state.dustCleared = 0;
+    state.lastBrushX = -999;
+    state.lastBrushY = -999;
+    state.lastBrushTime = 0;
+    for (var r = 0; r < 22; r++) {
+      var ang = (r / 22) * Math.PI * 2 + (r % 3) * 0.25;
+      var rad = (r % 3 === 0) ? 24 : ((r % 3 === 1) ? 54 : 80);
+      state.dustNodes.push({
+        x: CX + Math.cos(ang) * rad,
+        y: CY + Math.sin(ang) * rad,
+        r: 24 + (r % 2) * 4,
+        alpha: 0.92,
+        cleared: false
+      });
+    }
+  }
+
+  function resetLacquerStats() {
+    var bArr = [];
+    for (var i = 0; i < state.crackPaths.length; i++) bArr.push(0);
+    state.lacquerStats = {
+      onDist: 0,
+      offDist: 0,
+      slashDist: 0,
+      branchOnDist: bArr,
+      spillMarks: [],
+      precisionPct: null,
+      grade: '待落笔',
+      offWarnUntil: 0
+    };
+  }
 
   function currentNight() {
     return global.KintsugiData.NIGHTS[state.nightIdx];
@@ -241,24 +414,11 @@
     var n = currentNight();
     var count = n.shardCount || 4;
 
-    state.dustNodes = [];
-    state.dustCleared = 0;
-    state.lastBrushX = -999;
-    state.lastBrushY = -999;
-    state.lastBrushTime = 0;
-    for (var r = 0; r < 22; r++) {
-      var ang = (r / 22) * Math.PI * 2 + (r % 3) * 0.25;
-      var rad = (r % 3 === 0) ? 22 : ((r % 3 === 1) ? 52 : 78);
-      state.dustNodes.push({
-        x: CX + Math.cos(ang) * rad,
-        y: CY + Math.sin(ang) * rad,
-        r: 25 + (r % 2) * 5,
-        alpha: 0.92,
-        cleared: false
-      });
-    }
+    resetPointerState();
+    resetDustNodes();
 
     var baseAngles = getBaseAngles(count);
+    state.crackAngles = baseAngles.slice();
     var crackJags = [];
     for (var c = 0; c < count; c++) {
       var a = baseAngles[c];
@@ -337,21 +497,48 @@
       }
       state.crackPaths.push(arr);
     }
+    resetLacquerStats();
   }
 
-  function startNight(idx) {
+  function startNight(idx, resumeStep) {
+    resetPointerState();
     state.nightIdx = idx;
     state.finishId = 'gold';
     state.watchTickingAudio = false;
+    state.particles = [];
     initNightGeometry();
     var n = currentNight();
     ui.hudNight.textContent = n.nightLabel;
     ui.craftItemName.textContent = n.relicName;
     ui.craftProgressBar.style.width = '0%';
+    ui.craftInstruction.classList.remove('warn');
     ui.hudBar.classList.remove('hidden');
     ui.craftBanner.classList.remove('hidden');
     ui.storyDock.classList.remove('hidden');
-    enterIntroPhase();
+
+    if (resumeStep === 'jigsaw') {
+      for (var d = 0; d < state.dustNodes.length; d++) {
+        state.dustNodes[d].cleared = true;
+        state.dustNodes[d].alpha = 0;
+      }
+      state.dustCleared = state.dustNodes.length;
+      enterJigsawPhase();
+    } else if (resumeStep === 'gold') {
+      for (var d2 = 0; d2 < state.dustNodes.length; d2++) {
+        state.dustNodes[d2].cleared = true;
+        state.dustNodes[d2].alpha = 0;
+      }
+      state.dustCleared = state.dustNodes.length;
+      for (var s = 0; s < state.shards.length; s++) {
+        state.shards[s].cx = state.shards[s].targetCx;
+        state.shards[s].cy = state.shards[s].targetCy;
+        state.shards[s].placed = true;
+      }
+      enterGoldPhase();
+    } else {
+      if (idx > 0) saveRunCheckpoint(idx, 'intro');
+      enterIntroPhase();
+    }
   }
 
   function clearActionsLayout() {
@@ -360,9 +547,12 @@
   }
 
   function enterIntroPhase() {
+    resetPointerState();
     state.mode = 'intro';
+    state.phaseEnteredAt = performance.now();
     setStepHighlight(0);
     var n = currentNight();
+    ui.craftInstruction.classList.remove('warn');
     ui.craftInstruction.textContent = '倾听夜客心事，准备接下这件待修旧物';
     ui.storySpeaker.textContent = n.guest;
     ui.storyMood.textContent = n.mood;
@@ -377,22 +567,29 @@
   }
 
   function enterDustPhase() {
+    resetPointerState();
+    resetDustNodes();
     state.mode = 'dust';
+    state.phaseEnteredAt = performance.now();
     setStepHighlight(0);
     ui.craftProgressBar.style.width = '0%';
-    ui.craftInstruction.textContent = '用手指或鼠标轻拭器物表面，拂去浮尘显露铭文';
+    ui.craftInstruction.classList.remove('warn');
+    ui.craftInstruction.textContent = '按住拖动手指或鼠标轻拭器物表面，拂去浮尘显露铭文';
     ui.storySpeaker.textContent = '工序一 · 拂尘辨纹';
     ui.storyMood.textContent = '进度 0%';
-    ui.storyLine.textContent = '软毛竹刷沾着微凉夜露，缓缓扫开旧物表面经年的茶渍与微尘。';
+    ui.storyLine.textContent = '软毛竹刷沾着微凉夜露，缓缓扫开旧物表面经年的积尘。';
     clearActionsLayout();
   }
 
   function enterDustDonePhase() {
+    resetPointerState();
     state.mode = 'dust_done';
+    state.phaseEnteredAt = performance.now();
     var n = currentNight();
     global.CraftAudio.playCompleteChord();
     spawnSparkles(CX, CY, 22, '#ffe18f');
     ui.craftProgressBar.style.width = '100%';
+    ui.craftInstruction.classList.remove('warn');
     ui.craftInstruction.textContent = '浮尘散尽，旧铭文已显露于器底';
     ui.storySpeaker.textContent = '铭文显现';
     ui.storyMood.textContent = n.inscription;
@@ -401,27 +598,41 @@
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'dock-btn primary';
-    btn.textContent = '记住铭文 · 进入【磁吸拼瓷】';
-    btn.addEventListener('click', enterJigsawPhase);
+    btn.textContent = '记住铭文 · 进入【磁吸拼合】';
+    btn.addEventListener('click', function () {
+      if (isActionLocked()) return;
+      enterJigsawPhase();
+    });
     ui.storyActions.appendChild(btn);
+    armActionLock(ui.storyActions, 400);
   }
 
   function enterJigsawPhase() {
+    resetPointerState();
     state.mode = 'jigsaw';
+    state.phaseEnteredAt = performance.now();
+    saveRunCheckpoint(state.nightIdx, 'jigsaw');
     setStepHighlight(1);
+    var n = currentNight();
+    var pieceWord = n.pieceName || '碎片';
     ui.craftProgressBar.style.width = '0%';
-    ui.craftInstruction.textContent = '拖动（或点击）四周 ' + state.shards.length + ' 片碎瓷，磁吸拼回中央光环';
-    ui.storySpeaker.textContent = '工序二 · 磁吸拼瓷';
+    ui.craftInstruction.classList.remove('warn');
+    ui.craftInstruction.textContent = '按住拖动四周 ' + state.shards.length + ' 片' + pieceWord + '，磁吸拼回中央光环';
+    ui.storySpeaker.textContent = '工序二 · 磁吸拼合';
     ui.storyMood.textContent = '已拼合 0/' + state.shards.length + ' 片';
-    ui.storyLine.textContent = '沿着不规则的锯齿断口，把散落的碎片一一送回原位。';
+    ui.storyLine.textContent = '沿着不规则的锯齿断口，把散落的' + pieceWord + '一一拖回原位。';
     clearActionsLayout();
   }
 
   function enterJigsawDonePhase() {
+    resetPointerState();
     state.mode = 'jigsaw_done';
+    state.phaseEnteredAt = performance.now();
     var n = currentNight();
+    var pieceWord = n.pieceName || '碎片';
     ui.craftProgressBar.style.width = '100%';
-    ui.craftInstruction.textContent = '碎瓷已严丝合缝，细读夜客心声后准备描漆';
+    ui.craftInstruction.classList.remove('warn');
+    ui.craftInstruction.textContent = state.shards.length + ' 片' + pieceWord + '已严丝合缝，细读夜客心声后准备描漆';
     ui.storySpeaker.textContent = n.guest;
     ui.storyMood.textContent = '拼合完成';
     ui.storyLine.textContent = n.shardLines[n.shardLines.length - 1];
@@ -430,19 +641,42 @@
     btn.type = 'button';
     btn.className = 'dock-btn primary';
     btn.textContent = '严丝合缝 · 挑选漆粉【描漆入缝】';
-    btn.addEventListener('click', enterGoldPhase);
+    btn.addEventListener('click', function () {
+      if (isActionLocked()) return;
+      enterGoldPhase();
+    });
     ui.storyActions.appendChild(btn);
+    armActionLock(ui.storyActions, 400);
   }
 
   function enterGoldPhase() {
+    resetPointerState();
+    resetLacquerStats();
+    state.hubNode.filled = false;
+    for (var p = 0; p < state.crackPaths.length; p++) {
+      for (var c = 0; c < state.crackPaths[p].length; c++) state.crackPaths[p][c].filled = false;
+    }
+    state.cracksFilled = 0;
     state.mode = 'gold';
+    state.phaseEnteredAt = performance.now();
+    state.goldGuideStarted = (state.nightIdx !== 0);
+    state.goldGuideAlpha = (state.nightIdx === 0) ? 1 : 0;
+    saveRunCheckpoint(state.nightIdx, 'gold');
     setStepHighlight(2);
     ui.craftProgressBar.style.width = '0%';
-    ui.craftInstruction.textContent = '先选漆粉材质，再顺着发光裂纹慢慢涂抹入缝！';
+    ui.craftInstruction.classList.remove('warn');
+    ui.craftInstruction.textContent = '先选漆粉材质，再沿发光裂纹轻缓描漆入缝';
     ui.storySpeaker.textContent = '工序三 · 涂漆入缝';
-    ui.storyMood.textContent = '当前材质：' + currentFinish().name;
+    ui.storyMood.textContent = '当前材质：' + currentFinish().name + ' · 匠心品相 待落笔';
     ui.storyLine.textContent = '三种漆粉将改变器物最终纹饰与客人的感悟：鎏金温热、素银克制、朱漆明朗。';
     renderFinishButtons();
+  }
+
+  function updateGoldMoodText() {
+    var f = currentFinish();
+    var st = state.lacquerStats;
+    var gradeText = st.precisionPct !== null ? (st.grade + ' ' + st.precisionPct + '%') : '待落笔';
+    ui.storyMood.textContent = '当前材质：' + f.name + ' · 匠心品相 ' + gradeText;
   }
 
   function renderFinishButtons() {
@@ -459,7 +693,7 @@
         b.addEventListener('click', function () {
           state.finishId = fid;
           global.CraftAudio.playPorcelainSnap(3);
-          ui.storyMood.textContent = '当前材质：' + f.name;
+          updateGoldMoodText();
           renderFinishButtons();
         });
         ui.storyActions.appendChild(b);
@@ -468,18 +702,33 @@
   }
 
   function enterChoicePhase() {
+    resetPointerState();
     state.mode = 'choice';
+    state.phaseEnteredAt = performance.now();
     setStepHighlight(3);
     var fin = currentFinish();
+    var finalPrec = state.lacquerStats.precisionPct;
+    if (finalPrec === null || finalPrec === undefined) finalPrec = 100;
+    var finalGrade = getCraftGrade(finalPrec);
+    state.lacquerStats.precisionPct = finalPrec;
+    state.lacquerStats.grade = finalGrade;
+    if (!state.singleReplayMode) {
+      state.craftMetrics.nightPrecisions.push(finalPrec);
+    }
+
     global.CraftAudio.playCompleteChord();
     spawnSparkles(CX, CY, 34, fin.color);
 
     var n = currentNight();
     ui.craftProgressBar.style.width = '100%';
-    ui.craftInstruction.textContent = n.relicName + ' 已借【' + fin.name + '】焕然重生';
+    ui.craftInstruction.classList.remove('warn');
+    ui.craftInstruction.textContent = n.relicName + ' 已借【' + fin.name + '】焕然重生 · 匠心品相：' + finalGrade + '（' + finalPrec + '%）';
     ui.storySpeaker.textContent = '工序四 · 交还寄语';
-    ui.storyMood.textContent = n.guest;
-    ui.storyLine.textContent = fillTemplate(n.goldTemplate) + ' 交还旧物时，你想对' + n.guest + '说什么？';
+    ui.storyMood.textContent = n.guest + ' · 品相' + finalGrade + ' ' + finalPrec + '%';
+    var craftFlavor = finalPrec >= 90
+      ? ''
+      : (finalPrec >= 72 ? ' 漆线偶有微颤，却更显手作温度。' : ' 漆痕略微漫出缝外，倒添几分朴拙野趣。');
+    ui.storyLine.textContent = fillTemplate(n.goldTemplate) + craftFlavor + ' 交还旧物时，你想对' + n.guest + '说什么？';
 
     clearActionsLayout();
     for (var i = 0; i < n.choices.length; i++) {
@@ -490,17 +739,22 @@
         btn.className = 'dock-btn equal-choice';
         btn.textContent = fillTemplate(ch.labelTemplate);
         btn.addEventListener('click', function () {
+          if (isActionLocked()) return;
           selectHeartChoice(idx);
         });
         ui.storyActions.appendChild(btn);
       })(i);
     }
+    armActionLock(ui.storyActions, 400);
   }
 
   function selectHeartChoice(choiceIdx) {
+    resetPointerState();
     var n = currentNight();
     var ch = n.choices[choiceIdx];
     var fin = currentFinish();
+    var prec = state.lacquerStats.precisionPct !== null ? state.lacquerStats.precisionPct : 100;
+    var grade = getCraftGrade(prec);
     if (ch.playTick) state.watchTickingAudio = true;
 
     // 单夜重温隔离保护：仅更新永久陈列架材质与回信，绝不污染五夜主周目暖意与终章归宿！
@@ -510,22 +764,40 @@
       if (ch.keepsake && state.nightIdx < 4) state.keepsakes.push(ch.keepsake);
       if (ch.playTick) state.watchRewound = true;
       if (state.nightIdx === 4) state.lastChoiceWander = (choiceIdx === 1);
-      state.runFinishes.push({ name: n.relicName, finish: fin.name, color: fin.color });
+      state.runFinishes.push({
+        name: n.relicName,
+        finish: fin.name,
+        veinWord: fin.veinWord,
+        color: fin.color,
+        precision: prec,
+        grade: grade
+      });
     }
 
     var letterText = fillTemplate(ch.letterTemplate);
+    var prevRec = saveData.shelf[n.id];
+    var bestPrec = prevRec && typeof prevRec.bestPrecision === 'number' ? Math.max(prevRec.bestPrecision, prec) : prec;
     saveData.shelf[n.id] = {
       finish: fin.name,
+      veinWord: fin.veinWord,
       color: fin.color,
       baseColor: n.baseColor,
       rimColor: n.rimColor,
       shape: n.shape,
-      letter: letterText
+      letter: letterText,
+      precision: prec,
+      bestPrecision: bestPrec,
+      grade: getCraftGrade(bestPrec)
     };
-    persistSave();
-    refreshShelfNote();
+    if (!state.singleReplayMode && state.nightIdx < 4) {
+      saveRunCheckpoint(state.nightIdx + 1, 'intro');
+    } else {
+      persistSave();
+      refreshShelfNote();
+    }
 
     state.mode = 'epilogue';
+    state.phaseEnteredAt = performance.now();
     ui.storySpeaker.textContent = n.guest;
     ui.storyMood.textContent = state.singleReplayMode ? '单夜重温完毕' : '心结已解';
     ui.storyLine.textContent = fillTemplate(ch.replyTemplate);
@@ -537,6 +809,7 @@
     if (state.singleReplayMode) {
       nextBtn.textContent = '重温完毕 · 返回旧物陈列架';
       nextBtn.addEventListener('click', function () {
+        if (isActionLocked()) return;
         global.CraftAudio.playPorcelainSnap(5);
         state.watchTickingAudio = false;
         state.singleReplayMode = false;
@@ -556,6 +829,7 @@
     } else {
       nextBtn.textContent = state.nightIdx < 4 ? '送别夜客 · 迎下一夜雨客' : '合上旧物簿 · 查看五夜终章';
       nextBtn.addEventListener('click', function () {
+        if (isActionLocked()) return;
         global.CraftAudio.playPorcelainSnap(5);
         if (state.nightIdx < 4) {
           startNight(state.nightIdx + 1);
@@ -565,9 +839,32 @@
       });
     }
     ui.storyActions.appendChild(nextBtn);
+    armActionLock(ui.storyActions, 400);
   }
 
-  // AI「金缮匠心题跋」：依据本轮真实漆粉审美、运笔绵密度与寄语倾向生成专属结语印记
+  function buildLacquerSummary() {
+    var w = state.toneCounts.warm || 0;
+    var s = state.toneCounts.serene || 0;
+    var v = state.toneCounts.vivid || 0;
+    if (w > 0 && s === 0 && v === 0) return '一以贯之的24K鎏金纹';
+    if (s > 0 && w === 0 && v === 0) return '克制清雅的月白素银纹';
+    if (v > 0 && w === 0 && s === 0) return '明朗热烈的朱砂漆纹';
+    if (w > 0 && s > 0 && v > 0) return '鎏金、素银与朱漆交织的三色漆纹';
+    if (w > 0 && s > 0) return '鎏金与素银交映的温雅漆纹';
+    if (w > 0 && v > 0) return '鎏金与朱漆辉映的明暖漆纹';
+    if (s > 0 && v > 0) return '素银与朱漆相映的清朗漆纹';
+    return currentFinish().summaryWord + '漆纹';
+  }
+
+  function buildFinishBreakdown() {
+    var parts = [];
+    if (state.toneCounts.warm) parts.push('鎏金×' + state.toneCounts.warm);
+    if (state.toneCounts.serene) parts.push('素银×' + state.toneCounts.serene);
+    if (state.toneCounts.vivid) parts.push('朱漆×' + state.toneCounts.vivid);
+    return parts.length ? parts.join(' · ') : currentFinish().name;
+  }
+
+  // 「金缮匠心题跋」：依据本轮真实漆粉审美、真实裂纹贴合品相与寄语倾向生成专属结语印记
   function buildCraftInscription(endKey) {
     var w = state.toneCounts.warm || 0;
     var s = state.toneCounts.serene || 0;
@@ -587,43 +884,55 @@
       paletteTitle = '热烈朱漆派';
     }
 
-    var strokeStyle = state.craftMetrics.goldStrokes >= 35
-      ? '细拂慢描、不急不躁'
-      : '运笔利落、一气呵成';
+    var precs = state.craftMetrics.nightPrecisions || [];
+    var avgPrec = 100;
+    if (precs.length > 0) {
+      var sum = 0;
+      for (var i = 0; i < precs.length; i++) sum += precs[i];
+      avgPrec = Math.round(sum / precs.length);
+    }
+    var avgGrade = getCraftGrade(avgPrec);
+    var veinStream = (distinct === 1)
+      ? (w > 0 ? '金线如溪' : (s > 0 ? '银线如溪' : '朱线如溪'))
+      : '漆线如溪';
+    var strokeStyle = avgPrec >= 90
+      ? ('沿缝细描、' + veinStream)
+      : (avgPrec >= 72 ? '运笔沉稳、温润有度' : '笔意奔放、不拘绳墨');
 
     var heartNote = endKey === 'wandering_craft'
       ? '携艺行远、处处点灯'
-      : (state.warmth >= 9 ? '以暖语渡人、点石成金' : '以留白惜物、静待花开');
+      : (state.warmth >= 9 ? '以暖语渡人、化裂成光' : '以留白惜物、静待花开');
 
-    return '✦ 金缮匠心题跋：本轮五夜修缮呈【' + paletteTitle + '】风骨，手泽' + strokeStyle + '，处事' + heartNote + '。';
+    return '✦ 金缮匠心题跋：本轮五夜呈【' + paletteTitle + '】（' + buildFinishBreakdown() + '），匠心品相【' + avgGrade + ' ' + avgPrec + '%】、' + strokeStyle + '，处事' + heartNote + '。';
   }
 
   function showFinalEnding() {
+    resetPointerState();
     state.mode = 'ending';
     state.watchTickingAudio = false;
     var endKey = 'river_of_light';
     if (state.lastChoiceWander) endKey = 'wandering_craft';
     else if (state.warmth >= 9) endKey = 'golden_hall';
 
-    if (saveData.endings.indexOf(endKey) === -1) {
-      saveData.endings.push(endKey);
-      persistSave();
-      refreshShelfNote();
-    }
-
-    var dominantTone = 'warm';
-    if (state.toneCounts.serene > state.toneCounts.warm && state.toneCounts.serene >= state.toneCounts.vivid) dominantTone = 'serene';
-    else if (state.toneCounts.vivid > state.toneCounts.warm) dominantTone = 'vivid';
-    var toneSummary = dominantTone === 'serene' ? '克制清雅的素银纹' : (dominantTone === 'vivid' ? '明朗热烈的朱漆纹' : '温热发亮的鎏金纹');
+    var toneSummary = buildLacquerSummary();
+    var lastRelic = state.runFinishes.length ? state.runFinishes[state.runFinishes.length - 1] : null;
+    var jadeVein = (lastRelic && lastRelic.veinWord) ? lastRelic.veinWord : currentFinish().veinWord;
     var watchText = state.watchRewound
       ? '陈师傅的怀表再度滴答作响'
       : '陈师傅的怀表静静守在十点十分的江风里';
+
+    if (saveData.endings.indexOf(endKey) === -1) {
+      saveData.endings.push(endKey);
+    }
+    saveData.endingNotes[endKey] = { toneSummary: toneSummary, jadeVein: jadeVein };
+    clearRunCheckpoint();
 
     var end = global.KintsugiData.ENDINGS[endKey];
     ui.endingBadge.textContent = end.badge + '（已解锁 ' + saveData.endings.length + '/3）';
     ui.endingTitle.textContent = end.title;
     ui.endingProse.textContent = end.prose
       .replace(/\{toneSummary\}/g, toneSummary)
+      .replace(/\{jadeVein\}/g, jadeVein)
       .replace(/\{watchEnding\}/g, watchText);
 
     // 渲染或更新「金缮匠心题跋」
@@ -638,10 +947,13 @@
 
     var tags = '';
     for (var i = 0; i < state.runFinishes.length; i++) {
-      tags += '<span class="ending-relic-tag">' + state.runFinishes[i].name + ' · ' + state.runFinishes[i].finish + '</span>';
+      var rf = state.runFinishes[i];
+      var gSuffix = rf.grade ? (' · ' + rf.grade) : '';
+      tags += '<span class="ending-relic-tag">' + rf.name + ' · ' + rf.finish + gSuffix + '</span>';
     }
     ui.endingRelicsRow.innerHTML = tags;
     ui.screenEnding.classList.remove('hidden');
+    armActionLock(ui.screenEnding, 400);
     global.CraftAudio.playCompleteChord();
   }
 
@@ -668,8 +980,8 @@
     var hitAny = false;
     for (var i = 0; i < state.dustNodes.length; i++) {
       var d = state.dustNodes[i];
-      if (!d.cleared && Math.hypot(px - d.x, py - d.y) <= d.r + 22) {
-        d.alpha -= 0.42;
+      if (!d.cleared && Math.hypot(px - d.x, py - d.y) <= d.r + 12) {
+        d.alpha -= 0.44;
         hitAny = true;
         if (d.alpha <= 0.14) {
           d.cleared = true;
@@ -720,49 +1032,269 @@
     }
   }
 
-  function applyGoldTrace(px, py) {
+  function closestCrackSample(px, py) {
+    var best = { dist: 1e9, pathIdx: 0, segIdx: 0, t: 0, tx: 1, ty: 0, rx: 1, ry: 0 };
+    for (var p = 0; p < state.crackPaths.length; p++) {
+      var full = [state.hubNode].concat(state.crackPaths[p]);
+      var radAng = state.crackAngles[p] || 0;
+      var rx = Math.cos(radAng);
+      var ry = Math.sin(radAng);
+      for (var s = 0; s < full.length - 1; s++) {
+        var a = full[s];
+        var b = full[s + 1];
+        var abx = b.x - a.x;
+        var aby = b.y - a.y;
+        var abLenSq = abx * abx + aby * aby;
+        var t = abLenSq > 0.0001 ? ((px - a.x) * abx + (py - a.y) * aby) / abLenSq : 0;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        var cx = a.x + abx * t;
+        var cy = a.y + aby * t;
+        var dist = Math.hypot(px - cx, py - cy);
+        if (dist < best.dist) {
+          var abLen = Math.sqrt(abLenSq) || 1;
+          best.dist = dist;
+          best.pathIdx = p;
+          best.segIdx = s;
+          best.t = t;
+          best.tx = abx / abLen;
+          best.ty = aby / abLen;
+          best.rx = rx;
+          best.ry = ry;
+        }
+      }
+    }
+    return best;
+  }
+
+  function computeNightPrecision() {
+    var st = state.lacquerStats;
+    if (st.onDist + st.offDist + st.slashDist < 2) return null;
+    var maxCredit = state.crackPaths.length * VESSEL_R * 1.45;
+    var effOn = Math.min(st.onDist, maxCredit);
+    var rawPenalty = st.offDist * 1.75 + st.slashDist * 1.25;
+    var effPenalty = Math.max(0, rawPenalty - 16);
+    var score = Math.round((effOn / Math.max(1, effOn + effPenalty)) * 100);
+    return Math.max(0, Math.min(100, score));
+  }
+
+  function getCraftGrade(pct) {
+    if (pct === null || pct === undefined) return '待落笔';
+    if (pct >= 90) return '绝品';
+    if (pct >= 72) return '良工';
+    return '拙朴';
+  }
+
+  function addBranchOnCredit(pathIdx, amount) {
+    var st = state.lacquerStats;
+    var cap = VESSEL_R * 1.4;
+    var cur = st.branchOnDist[pathIdx] || 0;
+    var add = Math.min(amount, Math.max(0, cap - cur));
+    if (add > 0) {
+      st.branchOnDist[pathIdx] = cur + add;
+      st.onDist += add;
+    }
+  }
+
+  function recordSpillMark(x, y, finColor) {
+    var st = state.lacquerStats;
+    if (st.spillMarks.length >= 64) return;
+    if (Math.hypot(x - CX, y - CY) >= VESSEL_R - 5) return;
+    if (st.spillMarks.length > 0) {
+      var prev = st.spillMarks[st.spillMarks.length - 1];
+      if (Math.hypot(x - prev.x, y - prev.y) < 11) return;
+    }
+    st.spillMarks.push({ x: x, y: y, r: 3 + Math.random() * 2.5, color: finColor });
+  }
+
+  function applyGoldTrace(px, py, isDown, isKeyboardAssist) {
     var added = false;
     var fin = currentFinish();
-    if (state.lastGoldX > -500) {
-      var stepD = Math.hypot(px - state.lastGoldX, py - state.lastGoldY);
-      if (stepD < 120) state.craftMetrics.goldDist += stepD;
-    }
+    var st = state.lacquerStats;
+    var nowMs = performance.now();
+
+    var prevX = isDown ? px : (state.lastGoldX > -500 ? state.lastGoldX : px);
+    var prevY = isDown ? py : (state.lastGoldY > -500 ? state.lastGoldY : py);
+    var dx = px - prevX;
+    var dy = py - prevY;
+    var segLen = Math.hypot(dx, dy);
+    var dtMs = state.lastGoldTime ? Math.max(8, nowMs - state.lastGoldTime) : 16;
+    var speed = (segLen / dtMs) * 1000;
+
+    if (!isDown && segLen < 120) state.craftMetrics.goldDist += segLen;
     state.lastGoldX = px;
     state.lastGoldY = py;
+    state.lastGoldTime = nowMs;
 
-    if (!state.hubNode.filled && Math.hypot(px - state.hubNode.x, py - state.hubNode.y) <= 26) {
-      state.hubNode.filled = true;
-      state.cracksFilled += 1;
-      added = true;
-      spawnSparkles(state.hubNode.x, state.hubNode.y, 5, fin.color);
-    }
-
-    for (var p = 0; p < state.crackPaths.length; p++) {
-      var path = state.crackPaths[p];
-      for (var i = 0; i < path.length; i++) {
-        var cn = path[i];
-        if (!cn.filled && Math.hypot(px - cn.x, py - cn.y) <= 26) {
-          cn.filled = true;
-          state.cracksFilled += 1;
+    if (isKeyboardAssist) {
+      state.goldGuideStarted = true;
+      var kSample = closestCrackSample(px, py);
+      addBranchOnCredit(kSample.pathIdx, 16);
+      if (!state.hubNode.filled && Math.hypot(px - state.hubNode.x, py - state.hubNode.y) <= 20) {
+        state.hubNode.filled = true;
+        added = true;
+        spawnSparkles(state.hubNode.x, state.hubNode.y, 5, fin.color);
+      } else {
+        var kp = state.crackPaths[kSample.pathIdx];
+        for (var ki = 0; ki < kp.length; ki++) {
+          if (!kp[ki].filled && Math.hypot(px - kp[ki].x, py - kp[ki].y) <= 20) {
+            kp[ki].filled = true;
+            added = true;
+            spawnSparkles(kp[ki].x, kp[ki].y, 4, fin.color);
+          }
+        }
+      }
+    } else if (isDown) {
+      var dSample = closestCrackSample(px, py);
+      var dCenter = Math.hypot(px - CX, py - CY);
+      if (dSample.dist <= 16) {
+        state.goldGuideStarted = true;
+        addBranchOnCredit(dSample.pathIdx, 8);
+        if (!state.hubNode.filled && dCenter <= 20) {
+          state.hubNode.filled = true;
           added = true;
-          spawnSparkles(cn.x, cn.y, 4, fin.color);
+          spawnSparkles(state.hubNode.x, state.hubNode.y, 5, fin.color);
+        }
+        var dPath = state.crackPaths[dSample.pathIdx];
+        for (var di = 0; di < dPath.length; di++) {
+          if (!dPath[di].filled && Math.hypot(px - dPath[di].x, py - dPath[di].y) <= 18) {
+            dPath[di].filled = true;
+            added = true;
+            spawnSparkles(dPath[di].x, dPath[di].y, 4, fin.color);
+          }
+        }
+      } else if (dCenter <= VESSEL_R + 18) {
+        st.offDist += 12;
+        st.offWarnUntil = nowMs + 950;
+        recordSpillMark(px, py, fin.color);
+      }
+    } else if (segLen >= 1.2) {
+      var ux = dx / segLen;
+      var uy = dy / segLen;
+      var steps = Math.max(1, Math.ceil(segLen / 4));
+      var subLen = segLen / steps;
+
+      for (var step = 1; step <= steps; step++) {
+        var f = step / steps;
+        var sx = prevX + dx * f;
+        var sy = prevY + dy * f;
+        var distCenter = Math.hypot(sx - CX, sy - CY);
+        var nearHub = distCenter <= 22;
+        var sample = closestCrackSample(sx, sy);
+        var alignSeg = Math.abs(ux * sample.tx + uy * sample.ty);
+        var alignRad = Math.abs(ux * sample.rx + uy * sample.ry);
+        var align = Math.max(alignSeg, alignRad);
+
+        if (sample.dist <= 18 && (nearHub || align >= 0.72)) {
+          state.goldGuideStarted = true;
+          addBranchOnCredit(sample.pathIdx, subLen);
+          if (!state.hubNode.filled && nearHub) {
+            state.hubNode.filled = true;
+            added = true;
+            spawnSparkles(state.hubNode.x, state.hubNode.y, 5, fin.color);
+          }
+          var path = state.crackPaths[sample.pathIdx];
+          for (var i = 0; i < path.length; i++) {
+            var cn = path[i];
+            if (!cn.filled && Math.hypot(sx - cn.x, sy - cn.y) <= 22) {
+              cn.filled = true;
+              added = true;
+              spawnSparkles(cn.x, cn.y, 4, fin.color);
+            }
+          }
+          // 若紧贴某段中心，同步点亮邻近端节点，确保单遍顺滑无断档
+          if (sample.dist <= 14) {
+            var fullSeg = [state.hubNode].concat(path);
+            var endA = fullSeg[sample.segIdx];
+            var endB = fullSeg[sample.segIdx + 1];
+            if (endA && !endA.filled && Math.hypot(sx - endA.x, sy - endA.y) <= 24) {
+              endA.filled = true;
+              added = true;
+              spawnSparkles(endA.x, endA.y, 3, fin.color);
+            }
+            if (endB && !endB.filled && Math.hypot(sx - endB.x, sy - endB.y) <= 24) {
+              endB.filled = true;
+              added = true;
+              spawnSparkles(endB.x, endB.y, 3, fin.color);
+            }
+          }
+        } else if (sample.dist <= 18 && !nearHub) {
+          // 横向斜切裂纹（未沿裂纹走向描摹）：不记入进度的同时计为笔锋横划损耗
+          st.slashDist += subLen * (speed > 950 ? 1.4 : 1.0);
+          st.offWarnUntil = nowMs + 950;
+        } else if (distCenter <= VESSEL_R + 28) {
+          // 明显偏离裂纹在空白釉面上涂抹：扣减匠心品相并留下淡淡漆晕提示
+          st.offDist += subLen * (speed > 950 ? 1.35 : 1.0);
+          st.offWarnUntil = nowMs + 950;
+          recordSpillMark(sx, sy, fin.color);
         }
       }
     }
+
+    // 单遍顺滑防残留收口：桥接单点微隙；单条裂纹已描至 5/6 时顺滑收满整支，杜绝 1~2% 残缺死角
+    var allBranchesDone = true;
+    for (var bp = 0; bp < state.crackPaths.length; bp++) {
+      var bPath = state.crackPaths[bp];
+      var bFull = [state.hubNode].concat(bPath);
+      for (var bi = 1; bi < bFull.length - 1; bi++) {
+        if (!bFull[bi].filled && bFull[bi - 1].filled && bFull[bi + 1].filled) {
+          bFull[bi].filled = true;
+          added = true;
+          spawnSparkles(bFull[bi].x, bFull[bi].y, 3, fin.color);
+        }
+      }
+      var bFilled = 0;
+      for (var bj = 0; bj < bPath.length; bj++) if (bPath[bj].filled) bFilled++;
+      if (bFilled >= bPath.length - 1 && bFilled < bPath.length) {
+        for (var bk = 0; bk < bPath.length; bk++) {
+          if (!bPath[bk].filled) {
+            bPath[bk].filled = true;
+            added = true;
+            spawnSparkles(bPath[bk].x, bPath[bk].y, 5, fin.color);
+          }
+        }
+        bFilled = bPath.length;
+      }
+      if (bFilled < bPath.length) allBranchesDone = false;
+    }
+    if (allBranchesDone && !state.hubNode.filled) {
+      state.hubNode.filled = true;
+      added = true;
+      spawnSparkles(state.hubNode.x, state.hubNode.y, 6, fin.color);
+    }
+
+    // 重新精确统计已填充节点数
+    var filledCount = state.hubNode.filled ? 1 : 0;
+    for (var cp = 0; cp < state.crackPaths.length; cp++) {
+      for (var ci = 0; ci < state.crackPaths[cp].length; ci++) {
+        if (state.crackPaths[cp][ci].filled) filledCount++;
+      }
+    }
+    state.cracksFilled = filledCount;
+
+    var prec = computeNightPrecision();
+    st.precisionPct = prec;
+    st.grade = getCraftGrade(prec);
+    updateGoldMoodText();
+
+    var ratio = state.cracksFilled / Math.max(1, state.cracksTotal);
+    var pct = Math.min(100, Math.round(ratio * 100));
+    ui.craftProgressBar.style.width = pct + '%';
+
     if (added) {
       state.craftMetrics.goldStrokes += 1;
-      var ratio = state.cracksFilled / Math.max(1, state.cracksTotal);
       global.CraftAudio.playGoldTrace(ratio);
-      var pct = Math.min(100, Math.round(ratio * 100));
-      ui.craftProgressBar.style.width = pct + '%';
-      if (state.cracksFilled >= Math.ceil(state.cracksTotal * 0.88)) {
-        state.hubNode.filled = true;
-        for (var q = 0; q < state.crackPaths.length; q++) {
-          for (var j = 0; j < state.crackPaths[q].length; j++) state.crackPaths[q][j].filled = true;
-        }
-        state.cracksFilled = state.cracksTotal;
-        enterChoicePhase();
-      }
+    }
+    if (nowMs < st.offWarnUntil && !added) {
+      ui.craftInstruction.textContent = '笔锋偏离裂纹啦，请顺着发光裂纹轻缓描漆';
+      ui.craftInstruction.classList.add('warn');
+    } else if (added) {
+      ui.craftInstruction.textContent = '沿发光裂纹轻缓描漆入缝（已描 ' + pct + '%）';
+      ui.craftInstruction.classList.remove('warn');
+    }
+
+    if (state.cracksFilled >= state.cracksTotal) {
+      enterChoicePhase();
     }
   }
 
@@ -794,7 +1326,8 @@
     } else if (state.mode === 'gold') {
       state.lastGoldX = pt.x;
       state.lastGoldY = pt.y;
-      applyGoldTrace(pt.x, pt.y);
+      state.lastGoldTime = performance.now();
+      applyGoldTrace(pt.x, pt.y, true, false);
     }
   });
 
@@ -802,6 +1335,10 @@
     var pt = toLogical(e.clientX, e.clientY);
     state.pointerX = pt.x;
     state.pointerY = pt.y;
+    if (e.pointerType === 'mouse' && e.buttons === 0 && state.pointerDown) {
+      endPointer();
+      return;
+    }
     if (!state.pointerDown) return;
 
     if (state.mode === 'dust') {
@@ -816,24 +1353,34 @@
         snapShardHome(s);
       }
     } else if (state.mode === 'gold') {
-      applyGoldTrace(pt.x, pt.y);
+      applyGoldTrace(pt.x, pt.y, false, false);
     }
   });
 
   function endPointer() {
+    var wasDraggingShard = state.dragShard;
     state.pointerDown = false;
+    state.lastBrushX = -999;
+    state.lastBrushY = -999;
     state.lastGoldX = -999;
     state.lastGoldY = -999;
-    if (state.dragShard) {
-      if (Math.hypot(state.dragShard.cx - state.dragShard.targetCx, state.dragShard.cy - state.dragShard.targetCy) <= 68) {
-        snapShardHome(state.dragShard);
+    state.lastGoldTime = 0;
+    if (wasDraggingShard) {
+      if (Math.hypot(wasDraggingShard.cx - wasDraggingShard.targetCx, wasDraggingShard.cy - wasDraggingShard.targetCy) <= 68) {
+        snapShardHome(wasDraggingShard);
         state.selectedShard = null;
+      } else if (state.mode === 'jigsaw' && Math.hypot(wasDraggingShard.cx - wasDraggingShard.homeCx, wasDraggingShard.cy - wasDraggingShard.homeCy) < 16) {
+        var pieceWord = (currentNight() && currentNight().pieceName) || '碎片';
+        ui.craftInstruction.textContent = '已选中' + pieceWord + '，拖入或轻点中央高亮槽位即可磁吸归位';
       }
       state.dragShard = null;
     }
   }
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
+  global.addEventListener('pointerup', endPointer);
+  global.addEventListener('pointercancel', endPointer);
+  global.addEventListener('blur', endPointer);
 
   // 键盘无障碍与弹层焦点守卫
   global.addEventListener('keydown', function (e) {
@@ -850,12 +1397,29 @@
     if (document.activeElement && document.activeElement.tagName === 'BUTTON') return;
 
     if (e.code === 'Space' || e.code === 'Enter') {
+      if (isActionLocked()) return;
       if (state.mode === 'dust') {
+        if (performance.now() - state.phaseEnteredAt < 280) return;
         e.preventDefault();
         for (var i = 0; i < state.dustNodes.length; i++) {
           if (!state.dustNodes[i].cleared) {
-            applyDustBrush(state.dustNodes[i].x, state.dustNodes[i].y, true);
-            applyDustBrush(state.dustNodes[i].x, state.dustNodes[i].y, true);
+            state.dustNodes[i].cleared = true;
+            state.dustNodes[i].alpha = 0;
+            state.dustCleared += 1;
+            state.craftMetrics.dustSteps += 1;
+            spawnSparkles(state.dustNodes[i].x, state.dustNodes[i].y, 4, '#f0e2c8');
+            global.CraftAudio.playBrushSwish();
+            var kPct = Math.min(100, Math.round((state.dustCleared / state.dustNodes.length) * 100));
+            ui.craftProgressBar.style.width = kPct + '%';
+            ui.storyMood.textContent = '进度 ' + kPct + '%';
+            if (state.dustCleared >= Math.ceil(state.dustNodes.length * 0.82)) {
+              for (var dj = 0; dj < state.dustNodes.length; dj++) {
+                state.dustNodes[dj].cleared = true;
+                state.dustNodes[dj].alpha = 0;
+              }
+              state.dustCleared = state.dustNodes.length;
+              enterDustDonePhase();
+            }
             break;
           }
         }
@@ -871,17 +1435,17 @@
         e.preventDefault();
         enterGoldPhase();
       } else if (state.mode === 'gold') {
+        if (performance.now() - state.phaseEnteredAt < 280) return;
         e.preventDefault();
-        var count = 0;
         if (!state.hubNode.filled) {
-          applyGoldTrace(state.hubNode.x, state.hubNode.y);
-          count++;
+          applyGoldTrace(state.hubNode.x, state.hubNode.y, true, true);
+          return;
         }
-        for (var p = 0; p < state.crackPaths.length && count < 3; p++) {
-          for (var c = 0; c < state.crackPaths[p].length && count < 3; c++) {
+        for (var p = 0; p < state.crackPaths.length; p++) {
+          for (var c = 0; c < state.crackPaths[p].length; c++) {
             if (!state.crackPaths[p][c].filled) {
-              applyGoldTrace(state.crackPaths[p][c].x, state.crackPaths[p][c].y);
-              count++;
+              applyGoldTrace(state.crackPaths[p][c].x, state.crackPaths[p][c].y, true, true);
+              return;
             }
           }
         }
@@ -1299,6 +1863,30 @@
       drawSmoothCrackPaths();
       ctx.restore();
 
+      // 若玩家偏离裂纹涂抹，在釉面留下一抹极淡的漆晕痕迹（诚实触觉反馈）
+      var spills = state.lacquerStats.spillMarks;
+      if (spills && spills.length) {
+        ctx.save();
+        ctx.globalAlpha = 0.2;
+        for (var sm = 0; sm < spills.length; sm++) {
+          ctx.fillStyle = spills[sm].color;
+          ctx.beginPath();
+          ctx.arc(spills[sm].x, spills[sm].y, spills[sm].r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 第一夜描漆开场轻盈视觉引导（首道裂纹柔金流光脉冲 + 一行轻声提示，落笔描缝即淡出）
+      if (state.mode === 'gold') {
+        if (state.goldGuideStarted && state.goldGuideAlpha > 0) {
+          state.goldGuideAlpha = Math.max(0, state.goldGuideAlpha - dt * 2.4);
+        }
+        if (state.goldGuideAlpha > 0.01 && state.crackPaths.length > 0) {
+          drawNightOneGoldGuide(state.goldGuideAlpha, pulse);
+        }
+      }
+
       // 有机流光贝塞尔漆纹（含共享中心汇点 + 单点漆珠即点即现，零“有声无色”！）
       ctx.save();
       ctx.lineCap = 'round';
@@ -1352,18 +1940,87 @@
     }
   }
 
+  function drawNightOneGoldGuide(alpha, pulse) {
+    var seam = [state.hubNode].concat(state.crackPaths[0]);
+    if (seam.length < 2) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 1. 第一道裂纹柔和鎏金呼吸脉冲光晕
+    ctx.strokeStyle = 'rgba(255, 225, 143, ' + (0.28 + pulse * 0.34).toFixed(2) + ')';
+    ctx.lineWidth = 8.5;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(243, 202, 99, 0.72)';
+    ctx.shadowBlur = 12;
+    traceQuadratic(seam, false);
+    ctx.stroke();
+
+    // 2. 沿第一道裂纹由心向沿轻缓滑动的引导光点与微尾迹
+    var cycle = (state.realTime * 0.52) % 1;
+    var eased = cycle < 0.85 ? (cycle / 0.85) : 1;
+    var fadeTip = cycle < 0.85 ? Math.min(1, cycle * 6) : Math.max(0, (1 - cycle) / 0.15);
+    var fIdx = eased * (seam.length - 1);
+    var s0 = Math.min(seam.length - 2, Math.floor(fIdx));
+    var frac = fIdx - s0;
+    var gx = seam[s0].x + (seam[s0 + 1].x - seam[s0].x) * frac;
+    var gy = seam[s0].y + (seam[s0 + 1].y - seam[s0].y) * frac;
+
+    ctx.globalAlpha = alpha * fadeTip;
+    ctx.fillStyle = '#fff5cc';
+    ctx.shadowColor = 'rgba(255, 224, 130, 0.95)';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(gx, gy, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. 器物上方留白处一行典雅温润轻提示（落笔即淡出，绝不遮挡器物与顶栏）
+    ctx.globalAlpha = alpha * 0.96;
+    ctx.shadowBlur = 0;
+    var pillY = CY - VESSEL_R - 32;
+    var pillW = 206;
+    var pillH = 26;
+    var rx = CX - pillW * 0.5;
+    var ry = pillY - pillH * 0.5;
+    var rad = 13;
+    ctx.fillStyle = 'rgba(30, 21, 15, 0.84)';
+    ctx.strokeStyle = 'rgba(231, 188, 84, 0.62)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(rx + rad, ry);
+    ctx.lineTo(rx + pillW - rad, ry);
+    ctx.arcTo(rx + pillW, ry, rx + pillW, ry + rad, rad);
+    ctx.lineTo(rx + pillW, ry + pillH - rad);
+    ctx.arcTo(rx + pillW, ry + pillH, rx + pillW - rad, ry + pillH, rad);
+    ctx.lineTo(rx + rad, ry + pillH);
+    ctx.arcTo(rx, ry + pillH, rx, ry + pillH - rad, rad);
+    ctx.lineTo(rx, ry + rad);
+    ctx.arcTo(rx, ry, rx + rad, ry, rad);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffe7a6';
+    ctx.font = '700 12px "Songti SC", "PingFang SC", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('沿裂纹轻缓描漆 → 洒金成器', CX, pillY + 0.5);
+    ctx.restore();
+  }
+
   function strokeOrganicVein(pts, fin) {
+    var masterGlow = state.lacquerStats.precisionPct !== null && state.lacquerStats.precisionPct >= 90;
+    var breath = masterGlow ? (1.2 + 0.35 * Math.sin(state.realTime * 4.2)) : 1;
     ctx.save();
     ctx.shadowColor = fin.glow;
-    ctx.shadowBlur = (state.mode === 'choice' || state.mode === 'epilogue') ? 14 : 7;
+    ctx.shadowBlur = ((state.mode === 'choice' || state.mode === 'epilogue') ? 14 : 7) * breath;
     ctx.strokeStyle = fin.color;
-    ctx.lineWidth = 4.6;
+    ctx.lineWidth = masterGlow ? 4.9 : 4.4;
     traceQuadratic(pts, false);
     ctx.stroke();
 
     ctx.shadowBlur = 0;
     ctx.strokeStyle = fin.highlight;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = masterGlow ? 1.8 : 1.4;
     traceQuadratic(pts, false);
     ctx.stroke();
     ctx.restore();
@@ -1482,9 +2139,12 @@
 
           var info = document.createElement('div');
           var title = document.createElement('strong');
-          title.textContent = n.relicName + (rec ? ' · 【' + rec.finish + '】' : ' · 待修补');
+          var gradeTag = (rec && rec.grade && typeof rec.bestPrecision === 'number')
+            ? (' · 品相' + rec.grade + ' ' + rec.bestPrecision + '%')
+            : '';
+          title.textContent = n.relicName + (rec ? ' · 【' + rec.finish + '】' + gradeTag : ' · 待修补');
           var desc = document.createElement('p');
-          desc.textContent = rec ? rec.letter : '推门迎客后，亲手完成拂尘、拼瓷与描漆即可陈列于此。';
+          desc.textContent = rec ? rec.letter : '推门迎客后，亲手完成拂尘、拼合与描漆即可陈列于此。';
           info.appendChild(title);
           info.appendChild(desc);
 
@@ -1530,8 +2190,14 @@
         var h = document.createElement('strong');
         h.textContent = unlocked ? (end.title + ' · ' + end.badge) : ('未解锁终章 · ' + end.badge);
         var p = document.createElement('p');
+        var endNote = saveData.endingNotes && saveData.endingNotes[key];
+        var savedTone = (endNote && endNote.toneSummary) ? endNote.toneSummary : '专属漆纹';
+        var savedJade = (endNote && endNote.jadeVein) ? endNote.jadeVein : '温润漆纹';
         p.textContent = unlocked
-          ? end.prose.replace(/\{toneSummary\}/g, '专属漆纹').replace(/\{watchEnding\}/g, '老怀表留下了属于它的时光')
+          ? end.prose
+            .replace(/\{toneSummary\}/g, savedTone)
+            .replace(/\{jadeVein\}/g, savedJade)
+            .replace(/\{watchEnding\}/g, '老怀表留下了属于它的时光')
           : ('解锁线索：' + end.hint);
         body.appendChild(h);
         body.appendChild(p);
@@ -1542,6 +2208,7 @@
   }
 
   function openShelf(defaultTab) {
+    resetPointerState();
     activeShelfTab = defaultTab === 'endings' ? 'endings' : 'relics';
     renderShelfTab();
     ui.screenShelf.classList.remove('hidden');
@@ -1554,12 +2221,15 @@
   }
   function toggleMute() {
     global.CraftAudio.setMuted(!global.CraftAudio.muted);
+    saveData.muted = !!global.CraftAudio.muted;
+    persistSave();
     if (!global.CraftAudio.muted) global.CraftAudio.ensure();
     updateMuteUI();
   }
 
   function startNewShop() {
     global.CraftAudio.ensure();
+    resetPointerState();
     state.singleReplayMode = false;
     state.replayReturnTo = 'title';
     state.warmth = 0;
@@ -1569,29 +2239,73 @@
     state.runFinishes = [];
     state.keepsakes = [];
     state.toneCounts = { warm: 0, serene: 0, vivid: 0 };
-    state.craftMetrics = { dustSteps: 0, goldStrokes: 0, goldDist: 0, directSnaps: 0 };
+    state.craftMetrics = { dustSteps: 0, goldStrokes: 0, goldDist: 0, directSnaps: 0, nightPrecisions: [] };
+    clearRunCheckpoint();
     ui.screenTitle.classList.add('hidden');
     ui.screenEnding.classList.add('hidden');
     startNight(0);
   }
 
-  document.getElementById('btn-start-shop').addEventListener('click', startNewShop);
-  document.getElementById('btn-restart-shop').addEventListener('click', startNewShop);
+  function resumeSavedRun() {
+    if (!hasValidSavedRun()) {
+      startNewShop();
+      return;
+    }
+    global.CraftAudio.ensure();
+    resetPointerState();
+    var r = saveData.run;
+    state.singleReplayMode = false;
+    state.replayReturnTo = 'title';
+    state.warmth = Number(r.warmth) || 0;
+    state.lastChoiceWander = false;
+    state.watchRewound = !!r.watchRewound;
+    state.watchTickingAudio = false;
+    state.runFinishes = Array.isArray(r.runFinishes) ? r.runFinishes.slice() : [];
+    state.keepsakes = Array.isArray(r.keepsakes) ? r.keepsakes.slice() : [];
+    state.toneCounts = {
+      warm: (r.toneCounts && Number(r.toneCounts.warm)) || 0,
+      serene: (r.toneCounts && Number(r.toneCounts.serene)) || 0,
+      vivid: (r.toneCounts && Number(r.toneCounts.vivid)) || 0
+    };
+    var cm = r.craftMetrics || {};
+    state.craftMetrics = {
+      dustSteps: Number(cm.dustSteps) || 0,
+      goldStrokes: Number(cm.goldStrokes) || 0,
+      goldDist: Number(cm.goldDist) || 0,
+      directSnaps: Number(cm.directSnaps) || 0,
+      nightPrecisions: Array.isArray(cm.nightPrecisions) ? cm.nightPrecisions.slice() : []
+    };
+    ui.screenTitle.classList.add('hidden');
+    ui.screenEnding.classList.add('hidden');
+    startNight(Number(r.nightIdx) || 0, r.step || 'intro');
+  }
+
+  ui.btnStartShop.addEventListener('click', startNewShop);
+  if (ui.btnContinueShop) ui.btnContinueShop.addEventListener('click', resumeSavedRun);
+  document.getElementById('btn-restart-shop').addEventListener('click', function () {
+    if (isActionLocked()) return;
+    startNewShop();
+  });
   document.getElementById('btn-shelf').addEventListener('click', function () { openShelf('relics'); });
   document.getElementById('btn-title-shelf').addEventListener('click', function () { openShelf('relics'); });
-  document.getElementById('btn-end-shelf').addEventListener('click', function () { openShelf('relics'); });
+  document.getElementById('btn-end-shelf').addEventListener('click', function () {
+    if (isActionLocked()) return;
+    openShelf('relics');
+  });
   ui.tabRelics.addEventListener('click', function () { activeShelfTab = 'relics'; renderShelfTab(); });
   ui.tabEndings.addEventListener('click', function () { activeShelfTab = 'endings'; renderShelfTab(); });
   document.getElementById('btn-close-shelf').addEventListener('click', function () {
     ui.screenShelf.classList.add('hidden');
   });
   document.getElementById('btn-end-title').addEventListener('click', function () {
+    if (isActionLocked()) return;
     ui.screenEnding.classList.add('hidden');
     ui.hudBar.classList.add('hidden');
     ui.craftBanner.classList.add('hidden');
     ui.storyDock.classList.add('hidden');
     state.mode = 'title';
     ui.screenTitle.classList.remove('hidden');
+    refreshShelfNote();
     syncCanvasMetrics();
   });
   ui.btnMute.addEventListener('click', toggleMute);
@@ -1642,6 +2356,7 @@
 
   function onBgPause() {
     bgSuspended = true;
+    resetPointerState();
     stopLoop();
   }
   function onFgResume() {
