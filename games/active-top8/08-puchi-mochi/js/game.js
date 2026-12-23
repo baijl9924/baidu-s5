@@ -13,8 +13,14 @@
     hudActDot: document.getElementById('hud-act-dot'),
     hudActName: document.getElementById('hud-act-name'),
     hudTimer: document.getElementById('hud-timer'),
+    chipTop: document.getElementById('chip-top'),
+    chipBot: document.getElementById('chip-bot'),
     swatchTop: document.getElementById('swatch-top'),
     swatchBot: document.getElementById('swatch-bot'),
+    barTop: document.getElementById('bar-top'),
+    barBot: document.getElementById('bar-bot'),
+    pctTop: document.getElementById('pct-top'),
+    pctBot: document.getElementById('pct-bot'),
     hudScore: document.getElementById('hud-score'),
     btnMute: document.getElementById('btn-mute'),
     btnPause: document.getElementById('btn-pause'),
@@ -36,6 +42,7 @@
     teleAlchemy: document.getElementById('tele-alchemy'),
     teleStretch: document.getElementById('tele-stretch'),
     teleBond: document.getElementById('tele-bond'),
+    resFormula: document.getElementById('res-formula'),
     resComment: document.getElementById('res-comment'),
     resDexCount: document.getElementById('res-dex-count'),
     resNextGoal: document.getElementById('res-next-goal'),
@@ -62,7 +69,17 @@
     titleSec: 0,
     actIndex: 0,
     score: 0,
+    scoreBreakdown: { alchemy: 0, stretch: 0, bond: 0 },
+    bondEarned: 0,
     comboFlips: 0,
+    flipCooldown: 0,
+    milestone3Awarded: false,
+    milestone5Awarded: false,
+    lastFanSootheAt: -10,
+    lastPokeAt: -10,
+    lastCooldownTipAt: -10,
+    lastKneadScoreAt: -10,
+    lastKneadTipAt: -10,
     usedEndgameChoice: null, // null | 'nori' | 'kinako'
     kinakoFlashTimer: 0,
     act3BannerTimer: 0,
@@ -70,6 +87,7 @@
     sealGuideTimer: 0,
     sealGuidePhase: 0, // 0=inactive, 1=drag-to-bubble, 2=pull-to-seal
     sealGuideShown: false,
+    selectedIngredient: null,
     physics: physics,
     dragIngredient: null,
     dexReturnMode: 'title'
@@ -92,6 +110,7 @@
     lastStepDy: 0,
     dirChanges: 0,
     pathLen: 0,
+    kneadAcc: 0,
     startDistLocal: 0,
     snapGraceTimer: 0,
     ingId: null,
@@ -108,6 +127,19 @@
   var lastScoreDisplay = -1;
   var lastSwatchTop = '';
   var lastSwatchBot = '';
+  var lastPctTop = -1;
+  var lastPctBot = -1;
+
+  // 统一记分入口：局内 HUD 分 = 封馅炼金 + 蓬松拉丝 + 亲密安抚，杜绝结算对不上账
+  function addScore(bucket, pts) {
+    var v = Math.round(pts || 0);
+    if (v <= 0) return 0;
+    if (Object.prototype.hasOwnProperty.call(state.scoreBreakdown, bucket)) {
+      state.scoreBreakdown[bucket] += v;
+    }
+    state.score = state.scoreBreakdown.alchemy + state.scoreBreakdown.stretch + state.scoreBreakdown.bond;
+    return v;
+  }
 
   // 零 GC 复用坐标转换缓冲区
   var _tmpStagePt = { x: 0, y: 0 };
@@ -219,11 +251,33 @@
     if (force || swTop !== lastSwatchTop) {
       lastSwatchTop = swTop;
       dom.swatchTop.style.background = swTop;
+      if (dom.barTop) dom.barTop.style.background = physics.avgBakeTop >= 0.84 ? '#5D3022' : (physics.avgBakeTop >= 0.72 && physics.avgBakeTop <= 0.78 ? '#E8A01E' : swTop);
     }
     var swBot = Data.sampleBakeHex(physics.avgBakeBot);
     if (force || swBot !== lastSwatchBot) {
       lastSwatchBot = swBot;
       dom.swatchBot.style.background = swBot;
+      if (dom.barBot) dom.barBot.style.background = physics.avgBakeBot >= 0.84 ? '#5D3022' : (physics.avgBakeBot >= 0.72 && physics.avgBakeBot <= 0.78 ? '#E8A01E' : swBot);
+    }
+    var pTop = Math.max(0, Math.min(100, Math.round(physics.avgBakeTop * 100)));
+    if (force || pTop !== lastPctTop) {
+      lastPctTop = pTop;
+      if (dom.pctTop) dom.pctTop.textContent = pTop + '%';
+      if (dom.barTop) dom.barTop.style.width = pTop + '%';
+      if (dom.chipTop) {
+        dom.chipTop.classList.toggle('is-golden', pTop >= 72 && pTop <= 78);
+        dom.chipTop.classList.toggle('is-hot', pTop >= 80);
+      }
+    }
+    var pBot = Math.max(0, Math.min(100, Math.round(physics.avgBakeBot * 100)));
+    if (force || pBot !== lastPctBot) {
+      lastPctBot = pBot;
+      if (dom.pctBot) dom.pctBot.textContent = pBot + '%';
+      if (dom.barBot) dom.barBot.style.width = pBot + '%';
+      if (dom.chipBot) {
+        dom.chipBot.classList.toggle('is-golden', pBot >= 72 && pBot <= 78);
+        dom.chipBot.classList.toggle('is-hot', pBot >= 80);
+      }
     }
   }
 
@@ -245,6 +299,8 @@
     pointer.lastStepDx = 0;
     pointer.lastStepDy = 0;
     pointer.dirChanges = 0;
+    pointer.pathLen = 0;
+    pointer.kneadAcc = 0;
     pointer.snapGraceTimer = 0;
     pointer.ingId = null;
     pointer.hoverTimer = 0;
@@ -265,7 +321,19 @@
     state.elapsedSec = 0;
     state.actIndex = 0;
     state.score = 0;
+    state.scoreBreakdown.alchemy = 0;
+    state.scoreBreakdown.stretch = 0;
+    state.scoreBreakdown.bond = 0;
+    state.bondEarned = 0;
     state.comboFlips = 0;
+    state.flipCooldown = 0;
+    state.milestone3Awarded = false;
+    state.milestone5Awarded = false;
+    state.lastFanSootheAt = -10;
+    state.lastPokeAt = -10;
+    state.lastCooldownTipAt = -10;
+    state.lastKneadScoreAt = -10;
+    state.lastKneadTipAt = -10;
     state.usedEndgameChoice = null;
     state.kinakoFlashTimer = 0;
     state.act3BannerTimer = 0;
@@ -273,6 +341,7 @@
     state.sealGuideTimer = 0;
     state.sealGuidePhase = 0;
     state.sealGuideShown = false;
+    state.selectedIngredient = null;
     state.dragIngredient = null;
 
     Audio.resetForNewRound();
@@ -315,7 +384,7 @@
     }
 
     if (triggeredCombo) {
-      state.score += triggeredCombo.bonusScore;
+      addScore('alchemy', triggeredCombo.bonusScore);
       Audio.playAlchemyChord(true);
       Audio.playVoice('cheer');
       physics.setMood('cheer', 1.45);
@@ -329,7 +398,7 @@
       }
     } else {
       var ing = Data.getIngredientById(newlySealed[0]);
-      state.score += 140;
+      addScore('alchemy', 140);
       Audio.playAlchemyChord(false);
       Audio.playVoice('cheer');
       physics.setMood('cheer', 1.25);
@@ -348,70 +417,109 @@
     Audio.setGameContext(state.actIndex, physics.firePower, physics.sealed);
   }
 
+  // 键鼠/触屏统一翻面结算：1.15s 冷却 + 真实烤制进度门槛（>= 3.2% 底面增焦才计翻面分与连击），彻底堵死 F 键白嫖刷分
   function executeFlip(isGold, isRocket, isCheeseLong) {
-    var rocketBoost = isRocket || physics.hasFilling('wasabi');
-    var res = physics.triggerFlip(isGold, rocketBoost, false);
-    if (!res || !res.ok) return;
-    var stagePos = grillLocalToStage(physics.cx, physics.cy - 20);
-    Audio.playFlipWhoosh(isGold || rocketBoost || isCheeseLong);
-
-    if (isGold) {
-      state.comboFlips += 1;
-      Renderer.comboPop = 1.0;
-      var jadeDouble = (physics.alchemyCombo && physics.alchemyCombo.id === 'jade_pull') ? 2 : 1;
-      var pts = (75 + Math.min(4, state.comboFlips) * 15) * jadeDouble;
-      state.score += pts;
-      Renderer.spawnSparkleBurst(stagePos.x, stagePos.y, 10);
-      Renderer.spawnFloater((jadeDouble > 1 ? '翡翠连翻 ×2 +' : '黄金甩翻 +') + pts, stagePos.x, stagePos.y - 14, '#B96523');
-      Audio.playVoice('cheer');
-      physics.setMood('cheer', 0.9);
-
-      // 金丝连翻 ×3 / ×5 真实里程碑正反馈
-      if (state.comboFlips === 3) {
-        state.score += 60;
-        var mBub = physics.spawnMilestoneBubble();
-        if (mBub) {
-          var mbPos = grillLocalToStage(mBub.wx, mBub.wy);
-          Renderer.spawnSparkleBurst(mbPos.x, mbPos.y, 10, '#FFE47A');
-        }
-        Renderer.spawnFloater('金丝×3里程碑！金泡浮出 +60', stagePos.x, stagePos.y - 38, '#A65210');
-      } else if (state.comboFlips === 5) {
-        state.score += 120;
-        state.goldFlameTimer = 2.6;
-        Audio.playAlchemyChord(true);
-        Renderer.spawnSparkleBurst(layout.grillX, layout.grillY, 20, '#FFE47A');
-        Renderer.spawnFloater('金丝×5炉火喝彩！全炉金焰 +120', stagePos.x, stagePos.y - 38, '#B83B2A');
+    var hasLocked = physics.hasLockedBubble();
+    if (!hasLocked && state.flipCooldown > 0) {
+      Audio.playSquish(0.24);
+      if (state.elapsedSec - state.lastCooldownTipAt > 0.9) {
+        state.lastCooldownTipAt = state.elapsedSec;
+        var cp = grillLocalToStage(physics.cx, physics.cy - 26);
+        Renderer.spawnFloater('烤一会再翻 · 底面受热上色才计分', cp.x, cp.y, '#8B5020');
       }
-    } else {
-      state.comboFlips = 0;
-      state.score += 30;
-      Renderer.spawnFloater('弹性翻面 +30', stagePos.x, stagePos.y - 10, '#6E4B2D');
+      return false;
     }
 
-    // 芝士超长丝（>= 2.0R）松手翻面专属爆发分与金芒
-    if (isCheeseLong) {
-      state.score += 35;
-      Renderer.spawnSparkleBurst(stagePos.x, stagePos.y - 6, 14, '#FFE47A');
-      Renderer.spawnFloater('超长芝士金丝 +35', stagePos.x, stagePos.y - 32, '#B96523');
+    var bakeGain = physics.bakeSinceFlip;
+    var hasCookProgress = bakeGain >= 0.032;
+    var scoredGold = !!(isGold && hasCookProgress);
+    var rocketBoost = isRocket || physics.hasFilling('wasabi');
+    var res = physics.triggerFlip(scoredGold, rocketBoost, false);
+    if (!res || !res.ok) return false;
+
+    state.flipCooldown = 1.15;
+    var stagePos = grillLocalToStage(physics.cx, physics.cy - 20);
+    Audio.playFlipWhoosh(scoredGold || rocketBoost || isCheeseLong || hasLocked);
+
+    var sealedNow = !!(res.newlySealed && res.newlySealed.length > 0);
+    if (hasCookProgress) {
+      var jadeDouble = (physics.alchemyCombo && physics.alchemyCombo.id === 'jade_pull') ? 2 : 1;
+      if (isGold) {
+        state.comboFlips += 1;
+        Renderer.comboPop = 1.0;
+        var pts = (72 + Math.min(3, state.comboFlips) * 12) * jadeDouble;
+        addScore('stretch', pts);
+        Renderer.spawnSparkleBurst(stagePos.x, stagePos.y, 10);
+        Renderer.spawnFloater((jadeDouble > 1 ? '翡翠连翻 ×2 +' : '黄金甩翻 +') + pts, stagePos.x, stagePos.y - 14, '#B96523');
+        Audio.playVoice('cheer');
+        physics.setMood('cheer', 0.9);
+
+        // 金丝连翻 ×3 / ×5 真实里程碑正反馈（每炉各限触发 1 次，防止故意断连刷里程碑）
+        if (state.comboFlips === 3 && !state.milestone3Awarded) {
+          state.milestone3Awarded = true;
+          addScore('stretch', 60);
+          var mBub = physics.spawnMilestoneBubble();
+          if (mBub) {
+            var mbPos = grillLocalToStage(mBub.wx, mBub.wy);
+            Renderer.spawnSparkleBurst(mbPos.x, mbPos.y, 10, '#FFE47A');
+          }
+          Renderer.spawnFloater('金丝×3里程碑！金泡浮出 +60', stagePos.x, stagePos.y - 38, '#A65210');
+        } else if (state.comboFlips === 5 && !state.milestone5Awarded) {
+          state.milestone5Awarded = true;
+          addScore('stretch', 120);
+          state.goldFlameTimer = 2.6;
+          Audio.playAlchemyChord(true);
+          Renderer.spawnSparkleBurst(layout.grillX, layout.grillY, 20, '#FFE47A');
+          Renderer.spawnFloater('金丝×5炉火喝彩！全炉金焰 +120', stagePos.x, stagePos.y - 38, '#B83B2A');
+        }
+      } else {
+        // 鼠标/触屏轻甩翻面同样对齐高额烤制得分，拉平键鼠差距
+        var quickPts = 72 * jadeDouble;
+        addScore('stretch', quickPts);
+        Renderer.spawnSparkleBurst(stagePos.x, stagePos.y, 6);
+        Renderer.spawnFloater('匀烤翻面 +' + quickPts, stagePos.x, stagePos.y - 12, '#8F4D12');
+        Audio.playVoice('giggle');
+      }
+
+      // 芝士超长丝（>= 2.0R）松手翻面专属爆发分与金芒
+      if (isCheeseLong) {
+        addScore('stretch', 35);
+        Renderer.spawnSparkleBurst(stagePos.x, stagePos.y - 6, 14, '#FFE47A');
+        Renderer.spawnFloater('超长芝士金丝 +35', stagePos.x, stagePos.y - 32, '#B96523');
+      }
+    } else if (!sealedNow) {
+      Renderer.spawnFloater('底面未烤上色 · 稍候再翻更有分', stagePos.x, stagePos.y - 10, '#7A5434');
     }
 
-    if (res.newlySealed && res.newlySealed.length > 0) {
+    if (sealedNow) {
       handleSealedFillings(res.newlySealed);
     }
+    syncHud(true);
+    return true;
   }
 
   function triggerFanAction() {
     if (state.mode !== 'playing') return;
     var res = physics.applyFan();
     Renderer.fanSwing = 1.0;
-    Audio.playFanWhoosh(res.cooling);
+    Audio.playFanWhoosh(true);
     var p = grillLocalToStage(physics.cx, physics.cy);
-    Renderer.spawnSteamBurst(p.x, p.y, res.cooling ? 7 : 4);
+    Renderer.spawnSteamBurst(p.x, p.y, res.soothedBubbles > 0 ? 8 : 6);
+    var fanBonus = 0;
+    if ((res.wasHot || res.soothedBubbles > 0) && state.elapsedSec - state.lastFanSootheAt >= 2.0 && state.bondEarned < 180) {
+      state.lastFanSootheAt = state.elapsedSec;
+      fanBonus = Math.min(8, 180 - state.bondEarned);
+      state.bondEarned += fanBonus;
+      addScore('bond', fanBonus);
+    }
+    var fanMsg = res.soothedBubbles > 0
+      ? ('拍扇降温 · 护泡稳火' + (fanBonus > 0 ? ' +' + fanBonus : '！'))
+      : ('拍扇降温 · 炭火转柔' + (fanBonus > 0 ? ' +' + fanBonus : '！'));
     Renderer.spawnFloater(
-      res.cooling ? '拍扇降温！' : '扇风旺炭！',
+      fanMsg,
       layout.fan.x + 14,
       layout.fan.y - layout.fan.r - 12,
-      res.cooling ? '#2B6E8C' : '#C84B28',
+      '#2B6E8C',
       true
     );
     Audio.setGameContext(state.actIndex, physics.firePower, physics.sealed);
@@ -435,10 +543,10 @@
       physics.applyNoriBib();
       Audio.playFinisher('nori');
       Audio.playVoice('cheer');
-      state.score += 90;
+      addScore('alchemy', 90);
       Renderer.spawnSparkleBurst(p.x, p.y, 12, '#62B070');
       Renderer.spawnSparkleBurst(layout.bell.x, layout.bell.y, 8, '#62B070');
-      Renderer.spawnFloater('海苔围兜已系 · 5秒锁焦稳倍率！', p.x, p.y - 42, '#245834');
+      Renderer.spawnFloater('海苔围兜已系 · 5秒锁焦稳倍率 +90', p.x, p.y - 42, '#245834');
     } else if (kind === 'kinako') {
       state.usedEndgameChoice = 'kinako';
       var multBefore = Data.computeBellMultiplier(physics.avgBakeTop, physics.avgBakeBot, physics.maxBake);
@@ -448,7 +556,7 @@
       Renderer.bellBounce = 1.0;
       Audio.playFinisher('kinako');
       Audio.playVoice('cheer');
-      state.score += 90 + rescued * 4;
+      addScore('alchemy', 90 + rescued * 4);
       Renderer.spawnKinakoRain(p.x, p.y, physics.R0 * layout.scale);
       Renderer.spawnSparkleBurst(layout.bell.x, layout.bell.y, 16, '#FFE47A');
       var kText = rescued > 0
@@ -461,6 +569,28 @@
     }
   }
 
+  function lockBubbleWithFeedback(bub, ing, teaseReady) {
+    var bPos = physics.getBubbleWorldPos(bub);
+    var sp = grillLocalToStage(bPos.x, bPos.y);
+    Audio.playLockChime(ing.noteHz);
+    Audio.playVoice('cheer');
+    Renderer.spawnSparkleBurst(sp.x, sp.y, 12, ing.color);
+    var teaseBonus = teaseReady ? 35 : 0;
+    if (teaseBonus > 0) {
+      addScore('bond', teaseBonus);
+      physics.teaseBonusCount += 1;
+    }
+    if (physics.sealed.length === 0) {
+      state.sealGuideShown = true;
+      state.sealGuidePhase = 2;
+      state.sealGuideTimer = 4.2;
+    }
+    var lockMsg = teaseBonus > 0
+      ? ('馋嘴锁泡 +' + teaseBonus + '！点泡或翻面封馅')
+      : (layout.showKeyHints ? '锁泡成功！点泡 / 上拉 / F 封馅' : '锁泡成功！点锁泡或上拉翻面封馅');
+    Renderer.spawnFloater(lockMsg, sp.x, sp.y - 24, '#B83B2A');
+  }
+
   function triggerQuickIngredient(index) {
     if (state.mode !== 'playing') return;
     var ing = Data.INGREDIENTS[index];
@@ -468,37 +598,33 @@
     Audio.unlock();
     var openBub = physics.findBestOpenBubble();
     if (openBub) {
+      if (physics.hasFilling(ing.id)) {
+        var dupPos = grillLocalToStage(physics.cx, physics.cy - 28);
+        Audio.playSquish(0.32);
+        Renderer.spawnFloater('已封过' + ing.name + '！换配对馅料可触发炼金', dupPos.x, dupPos.y, '#8A4812');
+        return;
+      }
       var bPos = physics.getBubbleWorldPos(openBub);
       var locked = physics.tryLockBubbleWithIngredient(bPos.x, bPos.y, ing.id);
       if (locked) {
-        var sp = grillLocalToStage(bPos.x, bPos.y);
-        Audio.playLockChime(ing.noteHz);
-        Audio.playVoice('crave');
-        Renderer.spawnSparkleBurst(sp.x, sp.y, 8, ing.color);
-        if (physics.sealed.length === 0) {
-          state.sealGuideShown = true;
-          state.sealGuidePhase = 2;
-          state.sealGuideTimer = 3.2;
-        }
-        Renderer.spawnFloater(
-          layout.showKeyHints ? '锁泡 3.2s！快按 F 或上拉翻面' : '锁泡 3.2s！上拉糯叽翻面封馅',
-          sp.x,
-          sp.y - 24,
-          '#B83B2A'
-        );
+        state.selectedIngredient = null;
+        lockBubbleWithFeedback(locked, ing, false);
         return;
       }
     }
+    var cp = grillLocalToStage(physics.cx, physics.cy);
     if (physics.surfaceSprinkled.indexOf(ing.id) === -1) {
       physics.surfaceSprinkled.push(ing.id);
+      addScore('alchemy', 35);
+      Audio.playSquish(0.7);
+      Audio.playVoice('crave');
+      physics.setMood('cheer', 0.8);
+      Renderer.spawnSparkleBurst(cp.x, cp.y, 6, ing.color);
+      Renderer.spawnFloater('轻撒' + ing.name + ' +35（等鼓泡投馅可封流心）', cp.x, cp.y - 34, '#7E4A16');
+    } else {
+      Audio.playSquish(0.35);
+      Renderer.spawnFloater('表层已有' + ing.name + ' · 等鼓泡冒出再投馅封心', cp.x, cp.y - 34, '#7A5434');
     }
-    state.score += 35;
-    var cp = grillLocalToStage(physics.cx, physics.cy);
-    Audio.playSquish(0.7);
-    Audio.playVoice('crave');
-    physics.setMood('cheer', 0.8);
-    Renderer.spawnSparkleBurst(cp.x, cp.y, 6, ing.color);
-    Renderer.spawnFloater('轻撒' + ing.name + ' +35（入泡封馅分更高）', cp.x, cp.y - 34, '#7E4A16');
   }
 
   // 直觉化百分制复玩点拨（杜绝原始小数与 375x667 孤字换行，单馅精准点名可配对食材）
@@ -512,8 +638,8 @@
     if (diffBake > 0.14) {
       return '正反火候差偏大，多用拎边拉丝勤翻面，双面匀金分还能大涨一截！';
     }
-    if (alchemyPts === 0) {
-      return '试试把馅料拖入鼓泡并趁锁泡上拉翻面，封入双馅可解锁隐藏炼金！';
+    if (physics.sealed.length === 0) {
+      return '试试把馅料拖入（或点选点入）鼓泡并翻面封馅，封入双馅可解锁隐藏炼金！';
     }
     if (!physics.alchemyCombo && physics.sealed.length > 0) {
       var firstId = physics.sealed[physics.sealed.length - 1];
@@ -570,27 +696,39 @@
     var avgBot = physics.avgBakeBot;
     var meanBake = (avgTop + avgBot) * 0.5;
     var diffBake = Math.abs(avgTop - avgBot);
-    var mult = Data.computeBellMultiplier(avgTop, avgBot, physics.maxBake);
+    var rawMult = Data.computeBellMultiplier(avgTop, avgBot, physics.maxBake);
     var isCharred = meanBake >= 0.84 || physics.maxBake >= 0.93;
+    // 主动拍铃享受完整金带倍率 + 出炉加分；被动超时倍率封顶 ×1.35 且无出炉奖，杜绝挂机胜过拍铃
+    var mult = byBell ? rawMult : Math.min(rawMult, 1.35);
+    var bellServeBonus = Data.computeBellServeBonus(avgTop, avgBot, isCharred, byBell);
 
-    var goldenQuality = isCharred ? 40 : Math.round(Math.max(0, 1 - Math.abs(meanBake - 0.75) * 2.2) * 320 + Math.max(0, 1 - diffBake * 3.0) * 180);
-    var alchemyPts = physics.sealed.length * 140 + (physics.alchemyCombo ? physics.alchemyCombo.bonusScore : 0) + (physics.hasNoriBib ? 60 : 0) + (physics.kinakoAmount > 0 ? 60 : 0);
-    var stretchPts = Math.round(physics.goldenFlips * 55 + physics.poppedBubbles * 30 + Math.min(2.65, physics.peakStretch) * 40);
-    var bondPts = Math.round(physics.intimacy * 2.2 + physics.teaseBonusCount * 45);
+    var roastQuality = Data.computeRoastQuality(avgTop, avgBot, physics.maxBake, isCharred);
+    var goldenQuality = roastQuality + bellServeBonus;
+    var alchemyPts = Math.round(state.scoreBreakdown.alchemy);
+    var stretchPts = Math.round(state.scoreBreakdown.stretch);
+    var bondPts = Math.round(state.scoreBreakdown.bond);
 
-    var rawTotal = Math.round(state.score + goldenQuality + bondPts * 0.6);
-    var finalScore = Math.max(80, Math.round(rawTotal * mult));
+    // 严格公开透明对账：四维分项之和 × 最终倍率 === 总分（精确到个位，零隐藏项）
+    var subtotal = goldenQuality + alchemyPts + stretchPts + bondPts;
+    var finalScore = Math.round(subtotal * mult);
+
+    var isRaw = meanBake < 0.50 || Math.min(avgTop, avgBot) < 0.38;
+    var inGoldZone = !isCharred && meanBake >= 0.68 && meanBake <= 0.80 && diffBake <= 0.14;
+    var inPrimeGold = !isCharred && meanBake >= 0.72 && meanBake <= 0.78 && diffBake <= 0.12;
 
     var grade = 'C';
     if (isCharred) {
-      grade = finalScore >= 900 ? 'B' : 'C';
-    } else if (finalScore >= 2100 && mult >= 1.85) {
+      grade = finalScore >= 950 ? 'B' : 'C';
+    } else if (isRaw) {
+      // 未烤熟团子绝不给 A/S 评级，防止生团刷分混进高评
+      grade = finalScore >= 650 ? 'B' : 'C';
+    } else if (inPrimeGold && byBell && physics.sealed.length >= 2 && finalScore >= 1900) {
       grade = 'S+';
-    } else if (finalScore >= 1450) {
+    } else if (inGoldZone && physics.sealed.length >= 1 && finalScore >= 1350) {
       grade = 'S';
-    } else if (finalScore >= 900) {
+    } else if (meanBake >= 0.54 && meanBake <= 0.82 && finalScore >= 820) {
       grade = 'A';
-    } else if (finalScore >= 480) {
+    } else if (finalScore >= 420) {
       grade = 'B';
     }
 
@@ -627,12 +765,20 @@
     dom.teleAlchemy.textContent = String(alchemyPts);
     dom.teleStretch.textContent = String(stretchPts);
     dom.teleBond.textContent = String(bondPts);
+    if (dom.resFormula) {
+      var extraNote = bellServeBonus > 0
+        ? ('（含拍铃出炉 +' + bellServeBonus + '）')
+        : (!byBell && rawMult > 1.35 ? '（超时封顶 ×1.35 · 主动拍铃更高）' : (!byBell ? '（超时自动出炉 · 拍铃享出炉加分）' : ''));
+      dom.resFormula.textContent = '四维合计 ' + subtotal + ' × ' + mult.toFixed(2) + ' = ' + finalScore + extraNote;
+    }
 
     var tip = buildReplayTip(isCharred, mult, meanBake, diffBake, alchemyPts, bondPts);
     if (isCharred) {
       dom.resComment.textContent = '糯叽卷起耳朵冒出小黑烟！' + tip;
-    } else if (mult >= 1.85) {
-      dom.resComment.textContent = (byBell ? '绝妙拍铃落入琥珀金带！' : '压哨神火候落入琥珀金带！') + tip;
+    } else if (byBell && mult >= 1.85) {
+      dom.resComment.textContent = '绝妙拍铃落入 72–78% 琥珀金带！' + tip;
+    } else if (!byBell) {
+      dom.resComment.textContent = '时间到自动出炉啦！下炉烤进 72–78% 琥珀金带主动拍铃得分更高。' + tip;
     } else {
       dom.resComment.textContent = tip;
     }
@@ -701,13 +847,19 @@
       }
     }
 
-    // 4. 5 只粗陶配料碟拖拽
+    // 4. 5 只粗陶配料碟（支持拖拽入泡 OR 轻点选中再点鼓泡）
     for (var i = 0; i < layout.dishes.length; i++) {
       var d = layout.dishes[i];
-      if (pointInCircle(pt.x, pt.y, d.x, d.y, d.r + 10)) {
+      if (pointInCircle(pt.x, pt.y, d.x, d.y, d.r + 12)) {
         pointer.activeId = e.pointerId;
         pointer.kind = 'ingredient';
         pointer.isTouch = e.pointerType === 'touch';
+        pointer.downTime = performance.now();
+        pointer.startX = pt.x;
+        pointer.startY = pt.y;
+        pointer.lastX = pt.x;
+        pointer.lastY = pt.y;
+        pointer.pathLen = 0;
         pointer.ingId = d.id;
         pointer.hoverTimer = 0;
         pointer.teaseReady = false;
@@ -716,7 +868,8 @@
           x: pt.x,
           y: pt.y,
           isTouch: pointer.isTouch,
-          hoverTimer: 0
+          hoverTimer: 0,
+          snapBubble: null
         };
         try { dom.canvas.setPointerCapture(e.pointerId); } catch (err) {}
         Audio.playSquish(0.35);
@@ -768,8 +921,14 @@
     if (pointer.activeId !== e.pointerId) return;
 
     if (pointer.kind === 'ingredient' && state.dragIngredient) {
+      pointer.pathLen += Math.hypot(pt.x - pointer.lastX, pt.y - pointer.lastY);
+      pointer.lastX = pt.x;
+      pointer.lastY = pt.y;
       state.dragIngredient.x = pt.x;
       state.dragIngredient.y = pt.y;
+      var dragY = pt.y - (pointer.isTouch ? 34 : 8);
+      var dragLocal = stageToGrillLocal(pt.x, dragY);
+      state.dragIngredient.snapBubble = physics.findSnapBubble(dragLocal.x, dragLocal.y);
       return;
     }
 
@@ -798,10 +957,10 @@
     var local = stageToGrillLocal(pt.x, pt.y);
 
     if (pointer.phase === 'pending') {
-      // 任意外缘/中上缘斜上拎边抻丝（0.38R..1.32R，向上拔起 > 22px 且向上分量 > 54%）
-      var inLiftZone = pointer.startDistLocal >= 0.38 * physics.R0 && pointer.startDistLocal <= 1.32 * physics.R0;
-      if (inLiftZone && dyUp > 22 && (dyUp / Math.max(1, netDist)) > 0.54) {
-        if (physics.softness < 0.24) {
+      // 任意团子区域上拉即可拎边抻丝（移除内圈死区，避免中心上拉把团子拖向边缘）
+      var inLiftZone = pointer.startDistLocal <= 1.38 * physics.R0;
+      if (inLiftZone && dyUp > 18 && (dyUp / Math.max(1, netDist)) > 0.56) {
+        if (physics.softness < 0.24 && !physics.hasLockedBubble()) {
           pointer.phase = 'cold_resist';
           physics.triggerColdResist(pointer.startLocalX, pointer.startLocalY, local.x, local.y);
           Audio.playSquish(0.24);
@@ -814,14 +973,15 @@
         pointer.snapGraceTimer = 0;
         physics.beginStretch(pointer.startLocalX, pointer.startLocalY, local.x, local.y);
         Audio.playVoice('stretch');
-      } else if (pointer.startDistLocal <= 1.15 * physics.R0 && ((pointer.dirChanges >= 1 && pointer.pathLen >= 22) || (pointer.pathLen >= 28 && netDist <= 0.62 * pointer.pathLen))) {
-        // 往复揉搓优先锁揉抚，不把团子误拖到烤网底边
+      } else if (pointer.startDistLocal <= 1.25 * physics.R0 && ((pointer.dirChanges >= 1 && pointer.pathLen >= 16) || (pointer.pathLen >= 24 && netDist <= 0.72 * pointer.pathLen))) {
+        // 往复/画圈轻揉立即进入安抚降温态，顺带安抚过热鼓泡
         pointer.phase = 'knead';
-        physics.applyKnead(local.x, local.y, Math.max(8, stepDist));
+        pointer.kneadAcc = 0;
+        physics.applyKnead(local.x, local.y, Math.max(10, stepDist));
         Audio.playVoice('giggle');
-      } else if (pointer.startDistLocal <= 1.05 * physics.R0 && netDist > 34 && netDist > 0.74 * pointer.pathLen) {
+      } else if (pointer.startDistLocal <= 1.10 * physics.R0 && netDist > 30 && netDist > 0.76 * pointer.pathLen) {
         pointer.phase = 'slide';
-      } else if (pointer.startDistLocal > 1.05 * physics.R0 && netDist > 20) {
+      } else if (pointer.startDistLocal > 1.10 * physics.R0 && netDist > 20) {
         pointer.phase = 'slide';
       }
     }
@@ -836,28 +996,46 @@
     }
 
     if (pointer.phase === 'slide') {
-      // 若在团子附近来回揉动产生多次折返，即时纠偏切入揉抚防止误拖底缘
-      if (pointer.startDistLocal <= 1.12 * physics.R0 && pointer.dirChanges >= 2 && netDist < 0.56 * pointer.pathLen) {
+      // 若在团子附近折返轻揉，即时切入安抚态不误推边缘
+      if (pointer.startDistLocal <= 1.22 * physics.R0 && pointer.dirChanges >= 1 && netDist < 0.65 * pointer.pathLen) {
         pointer.phase = 'knead';
-        physics.applyKnead(local.x, local.y, Math.max(8, stepDist));
+        pointer.kneadAcc = 0;
+        physics.applyKnead(local.x, local.y, Math.max(10, stepDist));
         Audio.playVoice('giggle');
       } else {
         physics.slideTo(local.x, local.y);
       }
     } else if (pointer.phase === 'knead') {
-      physics.applyKnead(local.x, local.y, stepDist);
-      if (Math.random() < 0.16) {
+      var kRes = physics.applyKnead(local.x, local.y, stepDist);
+      pointer.kneadAcc += stepDist;
+      if (pointer.kneadAcc >= 38 && state.elapsedSec - state.lastKneadScoreAt >= 0.35) {
+        pointer.kneadAcc = 0;
+        state.lastKneadScoreAt = state.elapsedSec;
+        var kp = grillLocalToStage(physics.cx, physics.cy - 18);
         Audio.playSquish(0.45);
-        var kp = grillLocalToStage(physics.cx, physics.cy - 20);
-        Renderer.spawnSweatBurst(kp.x, kp.y, 2);
+        Renderer.spawnHeartBurst(kp.x, kp.y, 3);
+        var bGain = 0;
+        if (state.bondEarned < 180) {
+          bGain = Math.min(12, 180 - state.bondEarned);
+          state.bondEarned += bGain;
+          addScore('bond', bGain);
+        }
+        if (state.elapsedSec - state.lastKneadTipAt >= 1.45) {
+          state.lastKneadTipAt = state.elapsedSec;
+          var kTip = kRes.soothedBubble
+            ? ('轻揉安抚 · 护住过热泡' + (bGain > 0 ? ' +' + bGain : ''))
+            : (kRes.cooledHot
+              ? ('轻揉降温 · 糯叽舒坦了' + (bGain > 0 ? ' +' + bGain : ''))
+              : ('亲密安抚 ♥' + (bGain > 0 ? ' +' + bGain : '')));
+          Renderer.spawnFloater(kTip, kp.x, kp.y - 16, '#C24A68');
+        }
       }
-      state.score += stepDist * 0.08;
     } else if (pointer.phase === 'stretch') {
-      // 校准拉丝张力映射：单指上拉 110-170px 稳稳落在 1.35R-2.10R 黄金拉丝区（常态断限 2.45R，芝士 2.85R）
+      // 校准拉丝张力映射：键鼠/触屏上拉 52-135 炉内单位稳稳落入 1.35R-2.15R 黄金拉丝区
       var dLocalX = local.x - pointer.startLocalX;
       var dLocalY = Math.min(0, local.y - pointer.startLocalY);
       var dragLocal = Math.hypot(dLocalX, dLocalY);
-      var ratio = Math.max(1.0, 1.0 + Math.max(0, dragLocal - 16) / 145);
+      var ratio = Math.max(1.0, 1.0 + Math.max(0, dragLocal - 12) / 112);
 
       var dirX = local.x - physics.cx;
       var dirY = Math.min(-18, local.y - physics.cy);
@@ -892,41 +1070,64 @@
     var pt = clientToStage(e.clientX, e.clientY);
 
     if (pointer.kind === 'ingredient' && state.dragIngredient) {
+      var ing = Data.getIngredientById(pointer.ingId);
+      var heldIngMs = performance.now() - pointer.downTime;
+      // 轻点配料碟：切换「选中馅料」态，随后直接点击鼓泡即可一键锁泡
+      if (pointer.pathLen < 14 && heldIngMs < 360) {
+        if (state.selectedIngredient === ing.id) {
+          state.selectedIngredient = null;
+        } else {
+          state.selectedIngredient = ing.id;
+          Audio.playLockChime(ing.noteHz);
+          var hasOpen = !!physics.findBestOpenBubble();
+          var selPos = grillLocalToStage(physics.cx, physics.cy - 28);
+          Renderer.spawnFloater(
+            hasOpen ? ('已选' + ing.name + ' · 点击闪光鼓泡立即锁泡！') : ('已选' + ing.name + ' · 等鼓泡出现点击锁泡'),
+            selPos.x,
+            selPos.y,
+            '#8A4812'
+          );
+        }
+        resetPointerState();
+        return;
+      }
+
+      state.selectedIngredient = null;
       var dropY = pt.y - (pointer.isTouch ? 34 : 8);
       var dropLocal = stageToGrillLocal(pt.x, dropY);
-      var ing = Data.getIngredientById(pointer.ingId);
+      var snapTarget = physics.findSnapBubble(dropLocal.x, dropLocal.y);
+
+      if (snapTarget && physics.hasFilling(ing.id)) {
+        Audio.playSquish(0.32);
+        var dupSp = grillLocalToStage(physics.cx, physics.cy - 28);
+        Renderer.spawnFloater('已封过' + ing.name + '！换配对馅料可触发炼金', dupSp.x, dupSp.y, '#8A4812');
+        resetPointerState();
+        return;
+      }
+
       var lockedBub = physics.tryLockBubbleWithIngredient(dropLocal.x, dropLocal.y, ing.id);
 
       if (lockedBub) {
-        var bPos = physics.getBubbleWorldPos(lockedBub);
-        var sp = grillLocalToStage(bPos.x, bPos.y);
-        Audio.playLockChime(ing.noteHz);
-        Audio.playVoice('cheer');
-        Renderer.spawnSparkleBurst(sp.x, sp.y, 10, ing.color);
-        var teaseBonus = pointer.teaseReady ? 35 : 0;
-        if (teaseBonus > 0) {
-          state.score += teaseBonus;
-          physics.teaseBonusCount += 1;
-        }
-        if (physics.sealed.length === 0) {
-          state.sealGuideShown = true;
-          state.sealGuidePhase = 2;
-          state.sealGuideTimer = 3.2;
-        }
-        Renderer.spawnFloater(teaseBonus > 0 ? '馋嘴入泡！锁泡 3.2s 快翻面' : '锁泡 3.2s！上拉翻面封馅', sp.x, sp.y - 24, '#B83B2A');
-      } else if (Math.hypot(dropLocal.x - physics.cx, dropLocal.y - physics.cy) <= physics.R0 * 1.28) {
+        lockBubbleWithFeedback(lockedBub, ing, pointer.teaseReady);
+      } else if (Math.hypot(dropLocal.x - physics.cx, dropLocal.y - physics.cy) <= physics.R0 * 1.32) {
+        var cp = grillLocalToStage(dropLocal.x, dropLocal.y);
         if (physics.surfaceSprinkled.indexOf(ing.id) === -1) {
           physics.surfaceSprinkled.push(ing.id);
+          addScore('alchemy', 35);
+          if (pointer.teaseReady) {
+            addScore('bond', 25);
+            physics.teaseBonusCount += 1;
+          }
+          var totalPts = 35 + (pointer.teaseReady ? 25 : 0);
+          Audio.playSquish(0.65);
+          Audio.playVoice('crave');
+          physics.setMood('cheer', 0.85);
+          Renderer.spawnSparkleBurst(cp.x, cp.y, 7, ing.color);
+          Renderer.spawnFloater(ing.name + '表层增香 +' + totalPts + '（入鼓泡可封流心）', cp.x, cp.y - 22, '#8A4812');
+        } else {
+          Audio.playSquish(0.35);
+          Renderer.spawnFloater('表层已有' + ing.name + ' · 等鼓泡再投可封流心', cp.x, cp.y - 22, '#7A5434');
         }
-        var pts = 35 + (pointer.teaseReady ? 25 : 0);
-        state.score += pts;
-        if (pointer.teaseReady) physics.teaseBonusCount += 1;
-        Audio.playSquish(0.65);
-        Audio.playVoice('crave');
-        physics.setMood('cheer', 0.85);
-        var cp = grillLocalToStage(dropLocal.x, dropLocal.y);
-        Renderer.spawnSparkleBurst(cp.x, cp.y, 7, ing.color);
-        Renderer.spawnFloater(ing.name + '表层增香 +' + pts, cp.x, cp.y - 22, '#8A4812');
       }
       resetPointerState();
       return;
@@ -940,26 +1141,70 @@
         physics.coldResistTimer = 0;
         Audio.playSquish(0.32);
         physics.pokeAt(physics.cx, physics.cy - 6, 7);
-      } else if (pointer.phase === 'pending' && heldMs < 200 && pointer.pathLen < 14) {
+      } else if (pointer.phase === 'pending' && heldMs < 260 && pointer.pathLen < 16) {
+        // 1) 若已点选馅料，直接点鼓泡（宽容磁吸半径）立即锁泡！
+        if (state.selectedIngredient) {
+          var selIng = Data.getIngredientById(state.selectedIngredient);
+          var tapSnap = physics.findSnapBubble(local.x, local.y);
+          if (tapSnap) {
+            if (physics.hasFilling(selIng.id)) {
+              Audio.playSquish(0.32);
+              var dp = grillLocalToStage(physics.cx, physics.cy - 28);
+              Renderer.spawnFloater('已封过' + selIng.name + '！换配对馅料可触发炼金', dp.x, dp.y, '#8A4812');
+            } else {
+              var tapLocked = physics.tryLockBubbleWithIngredient(local.x, local.y, selIng.id);
+              if (tapLocked) {
+                state.selectedIngredient = null;
+                lockBubbleWithFeedback(tapLocked, selIng, false);
+              }
+            }
+            resetPointerState();
+            return;
+          } else if (Math.hypot(local.x - physics.cx, local.y - physics.cy) <= physics.R0 * 1.32) {
+            var wp = grillLocalToStage(physics.cx, physics.cy - 28);
+            Audio.playSquish(0.35);
+            Renderer.spawnFloater('鼓泡还没冒出，稍等或轻揉烤暖再点泡投馅', wp.x, wp.y, '#7A5434');
+            resetPointerState();
+            return;
+          }
+        }
+
+        // 2) 直接点击已锁鼓泡：立即翻面封馅流心，零操作门槛！
+        var tappedLocked = physics.findLockedBubbleAt(local.x, local.y);
+        if (tappedLocked) {
+          executeFlip(true, false, false);
+          resetPointerState();
+          return;
+        }
+
+        // 3) 戳破过热未锁鼓泡
         var popped = physics.tryPopBubbleAt(local.x, local.y);
         if (popped && popped.popped) {
           var popPos = grillLocalToStage(popped.x, popped.y);
           Audio.playBubblePop();
           Audio.playVoice('giggle');
           var popPts = (physics.hasFilling('azuki') || (physics.alchemyCombo && physics.alchemyCombo.id === 'caramel_lava')) ? 90 : 45;
-          state.score += popPts;
+          addScore('stretch', popPts);
           Renderer.spawnSteamBurst(popPos.x, popPos.y, 10);
           Renderer.spawnFloater('噗嗤！降过热 +' + popPts, popPos.x, popPos.y - 18, '#B85A1E');
-        } else if (Math.hypot(local.x - physics.cx, local.y - physics.cy) <= physics.R0 * 1.20) {
+        } else if (Math.hypot(local.x - physics.cx, local.y - physics.cy) <= physics.R0 * 1.24) {
           physics.pokeAt(local.x, local.y, 12, 'giggle');
           Audio.playSquish(0.6);
           Audio.playVoice('giggle');
-          state.score += 10;
-          physics.intimacy = Math.min(100, physics.intimacy + 1.5);
+          physics.intimacy = Math.min(100, physics.intimacy + 2.5);
+          var pokePos = grillLocalToStage(local.x, local.y - 14);
+          Renderer.spawnHeartBurst(pokePos.x, pokePos.y, 2);
+          if (state.elapsedSec - state.lastPokeAt >= 0.45 && state.bondEarned < 180) {
+            state.lastPokeAt = state.elapsedSec;
+            var pGain = Math.min(10, 180 - state.bondEarned);
+            state.bondEarned += pGain;
+            addScore('bond', pGain);
+          }
         }
       } else if (pointer.phase === 'stretch') {
         Audio.stopStretchSound();
         var ratio = physics.stretchRatio;
+        var dyUpRel = pointer.startY - pt.y;
         physics.stretchActive = false;
         physics.stretchRatio = 1.0;
         if (ratio >= physics.getGoldenStretchMin()) {
@@ -967,9 +1212,14 @@
           var isGold = physics.isStretchInGoldenBand(ratio);
           var isCheeseLong = physics.hasFilling('cheese') && ratio >= 2.0;
           executeFlip(isGold, false, isCheeseLong);
+        } else if (ratio >= 1.12 || dyUpRel >= 32 || physics.hasLockedBubble()) {
+          // 短促上甩也能稳稳翻面（并封入锁泡），绝不静默失效
+          executeFlip(false, false, false);
         } else {
           Audio.playSquish(0.5);
           physics.pokeAt(physics.cx, physics.cy - 10, 8, 'puff');
+          var hintPos = grillLocalToStage(physics.cx, physics.cy - 28);
+          Renderer.spawnFloater('再多往上拉一点就能翻面！', hintPos.x, hintPos.y, '#7A5434');
         }
       }
       resetPointerState();
@@ -994,7 +1244,11 @@
       return;
     }
 
-    if (code === 'KeyP') {
+    if (code === 'KeyP' || code === 'Escape') {
+      if (!dom.overlayDex.classList.contains('is-hidden')) {
+        showOnlyOverlay(state.dexReturnMode === 'result' ? 'result' : 'title');
+        return;
+      }
       if (state.mode === 'playing') pauseGame();
       else if (state.mode === 'paused') resumeGame();
       return;
@@ -1021,14 +1275,14 @@
     if (code === 'Space') {
       triggerFanAction();
     } else if (code === 'KeyF') {
-      if (physics.softness < 0.24) {
+      if (physics.softness < 0.24 && !physics.hasLockedBubble()) {
         physics.triggerColdResist(physics.cx, physics.cy - physics.R0, physics.cx, physics.cy - physics.R0 - 20);
         Audio.playSquish(0.24);
         Audio.playVoice('puff');
         var p = grillLocalToStage(physics.cx, physics.cy - 34);
         Renderer.spawnFloater('还冷硬扯不动！先烤暖再翻面', p.x, p.y, '#8B5020');
       } else {
-        executeFlip(true, false);
+        executeFlip(true, false, false);
       }
     } else if (code === 'Digit1') {
       triggerQuickIngredient(0);
@@ -1077,7 +1331,7 @@
       if ((isFirstGuideBub || !state.sealGuideShown) && physics.sealed.length === 0 && state.sealGuidePhase === 0) {
         state.sealGuideShown = true;
         state.sealGuidePhase = 1;
-        state.sealGuideTimer = 3.2;
+        state.sealGuideTimer = 6.0;
       }
     },
     onBubbleAutoBurst: function (lx, ly) {
@@ -1106,6 +1360,9 @@
 
     if (state.mode === 'playing') {
       state.elapsedSec += rawDt;
+      if (state.flipCooldown > 0) {
+        state.flipCooldown = Math.max(0, state.flipCooldown - rawDt);
+      }
       if (state.kinakoFlashTimer > 0) {
         state.kinakoFlashTimer = Math.max(0, state.kinakoFlashTimer - rawDt);
       }
@@ -1116,7 +1373,9 @@
         state.goldFlameTimer = Math.max(0, state.goldFlameTimer - rawDt);
       }
       if (state.sealGuideTimer > 0) {
-        state.sealGuideTimer = Math.max(0, state.sealGuideTimer - rawDt);
+        if (!(state.sealGuidePhase === 1 && state.dragIngredient)) {
+          state.sealGuideTimer = Math.max(0, state.sealGuideTimer - rawDt);
+        }
         if (state.sealGuideTimer <= 0 || physics.sealed.length > 0) {
           state.sealGuideTimer = 0;
           state.sealGuidePhase = 0;

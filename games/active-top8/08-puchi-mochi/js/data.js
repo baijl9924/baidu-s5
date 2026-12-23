@@ -300,20 +300,17 @@
       return 0.65;
     }
     if (mean < 0.22) {
-      return 0.80 + (mean / 0.22) * 0.20;
-    }
-    // 黄金极值带 0.72 - 0.78
-    var distToGold = 0;
-    if (mean < 0.72) {
-      distToGold = 0.72 - mean;
-    } else if (mean > 0.78) {
-      distToGold = (mean - 0.78) * 3.8;
+      return Number((0.80 + (mean / 0.22) * 0.20).toFixed(2));
     }
     var baseMult;
     if (mean >= 0.72 && mean <= 0.78) {
       var centerPeak = 1.0 - Math.abs(mean - 0.75) / 0.03;
       var evenBonus = Math.max(0, 1.0 - diff / 0.14);
       baseMult = 1.85 + 0.25 * evenBonus + 0.10 * centerPeak;
+      // 单面过焦而另一面偏生时扣回倍率，保证双面匀金才享满额金带倍率
+      if (diff > 0.14) {
+        baseMult -= Math.min(0.65, (diff - 0.14) * 2.5);
+      }
     } else if (mean < 0.72) {
       var progress = Math.max(0, Math.min(1, (mean - 0.22) / 0.50));
       var curved = progress * progress * (3 - 2 * progress);
@@ -325,6 +322,29 @@
       baseMult = 1.80 - over * 0.95;
     }
     return Math.max(0.65, Math.min(2.20, Number(baseMult.toFixed(2))));
+  }
+
+  // 双面匀金基础分（0..420，焦糊保底 40，生团最低 20）
+  function computeRoastQuality(avgTop, avgBot, maxBake, isCharred) {
+    if (isCharred) return 40;
+    var mean = (avgTop + avgBot) * 0.5;
+    var diff = Math.abs(avgTop - avgBot);
+    var prox = Math.max(0, 1 - Math.abs(mean - 0.75) * 2.1);
+    var even = Math.max(0, 1 - diff * 3.0);
+    // 生团阶段均匀度按已烤进度缩放，避免开局 0%/0% 误拿满额匀金分
+    var cookWeight = Math.min(1, mean / 0.45);
+    return Math.max(20, Math.round(20 + prox * 260 + even * 140 * cookWeight));
+  }
+
+  // 主动拍铃出炉奖励（确保在琥珀金带主动拍铃显著高于被动超时）
+  function computeBellServeBonus(avgTop, avgBot, isCharred, byBell) {
+    if (!byBell || isCharred) return 0;
+    var mean = (avgTop + avgBot) * 0.5;
+    var diff = Math.abs(avgTop - avgBot);
+    if (mean >= 0.72 && mean <= 0.78 && diff <= 0.12) return 240;
+    if (mean >= 0.68 && mean <= 0.80 && diff <= 0.16) return 160;
+    if (mean >= 0.50 && mean <= 0.82) return 80;
+    return 0;
   }
 
   global.MochiData = {
@@ -347,6 +367,8 @@
     getAlchemyPartners: getAlchemyPartners,
     getIngredientById: getIngredientById,
     getRecipeById: getRecipeById,
-    computeBellMultiplier: computeBellMultiplier
+    computeBellMultiplier: computeBellMultiplier,
+    computeRoastQuality: computeRoastQuality,
+    computeBellServeBonus: computeBellServeBonus
   };
 })(window);

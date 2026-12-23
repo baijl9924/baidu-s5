@@ -78,8 +78,9 @@
       { angle: 2.5, dist: 36, speed: -0.34, phase: 1.7, radius: 40, strength: 0.88, x: 0, y: 0 },
       { angle: 4.6, dist: 20, speed: 0.56, phase: 3.1, radius: 38, strength: 0.82, x: 0, y: 0 }
     ];
-    this.firePower = 0.55;
+    this.firePower = 0.62;
     this.noriLockTimer = 0;
+    this.bakeSinceFlip = 0;
 
     // 鼓泡定长池（含预分配世界坐标，渲染零对象创建）
     this.bubbles = [];
@@ -102,7 +103,7 @@
         wy: 0
       });
     }
-    this.bubbleCooldown = 1.5;
+    this.bubbleCooldown = 3.5;
     this.firstBubbleSpawned = false;
     this._tmpPos = { x: 0, y: 0 };
 
@@ -196,9 +197,10 @@
     this.landBounceT = 0;
     this.extraBounces = 0;
 
-    this.firePower = 0.56;
+    this.firePower = 0.62;
     this.noriLockTimer = 0;
-    this.bubbleCooldown = 1.6;
+    this.bakeSinceFlip = 0;
+    this.bubbleCooldown = 3.5;
     this.firstBubbleSpawned = false;
     for (var b = 0; b < MAX_BUBBLES; b++) {
       var bub = this.bubbles[b];
@@ -397,12 +399,46 @@
     this.earR.vel += 8.5;
   };
 
-  // 贴网平移躲炭（底部略留余量防止贴压烤网最底沿）
+  // 严格钳位糯叽与全部软体节点在烤网安全范围内（绝不悬空越出炉沿）
+  MochiPhysics.prototype.clampToGrill = function () {
+    var N = RING_N;
+    var maxCenterDist = this.grillRadius - this.R0 * 0.96;
+    var cDist = Math.hypot(this.cx, this.cy);
+    if (cDist > maxCenterDist && cDist > 1e-4) {
+      var shiftX = (this.cx / cDist) * maxCenterDist - this.cx;
+      var shiftY = (this.cy / cDist) * maxCenterDist - this.cy;
+      this.cx += shiftX;
+      this.cy += shiftY;
+      this.ocx += shiftX;
+      this.ocy += shiftY;
+      for (var i = 0; i < N; i++) {
+        this.x[i] += shiftX;
+        this.y[i] += shiftY;
+        this.ox[i] += shiftX;
+        this.oy[i] += shiftY;
+      }
+    }
+    if (!this.stretchActive) {
+      var nodeMaxDist = this.grillRadius * 1.02;
+      for (var j = 0; j < N; j++) {
+        var nd = Math.hypot(this.x[j], this.y[j]);
+        if (nd > nodeMaxDist && nd > 1e-4) {
+          var scale = nodeMaxDist / nd;
+          var nx = this.x[j] * scale;
+          var ny = this.y[j] * scale;
+          this.ox[j] += nx - this.x[j];
+          this.oy[j] += ny - this.y[j];
+          this.x[j] = nx;
+          this.y[j] = ny;
+        }
+      }
+    }
+  };
+
+  // 贴网平移躲炭（与 _solveSoftBody 共用同一严格烤网内钳位）
   MochiPhysics.prototype.slideTo = function (targetX, targetY) {
     if (this.flipActive) return;
-    var maxY = this.grillRadius - this.R0 * 0.54;
-    if (targetY > maxY) targetY = maxY;
-    var maxDist = this.grillRadius - this.R0 * 0.44;
+    var maxDist = this.grillRadius - this.R0 * 0.96;
     var dist = Math.hypot(targetX, targetY);
     if (dist > maxDist && dist > 1e-4) {
       targetX = (targetX / dist) * maxDist;
@@ -417,6 +453,7 @@
       this.x[i] += dx * 0.90;
       this.y[i] += dy * 0.90;
     }
+    this.clampToGrill();
     this.earL.vel -= dx * 0.45;
     this.earR.vel -= dx * 0.45;
   };
@@ -428,30 +465,43 @@
     this.slideTo(this.cx + vx * boost * dt, this.cy + vy * boost * dt);
   };
 
-  // 揉抚安抚（降温 + 增柔 + 亲密度 + 立即唤醒睁眼偷笑）
+  // 揉抚安抚（降温 + 护过热鼓泡 + 增柔 + 亲密度 + 立即唤醒睁眼偷笑）
   MochiPhysics.prototype.applyKnead = function (lx, ly, speed) {
-    var cool = Math.min(0.055, speed * 0.0012);
+    var cool = Math.min(0.075, Math.max(0.012, speed * 0.0018));
+    var cooledHot = this.sweatIntensity > 0.20 || this.mood === 'panic';
     for (var i = 0; i < RING_N; i++) {
-      this.temp[i] = Math.max(0.18, this.temp[i] - cool * 0.6);
+      if (this.temp[i] > 0.65) cooledHot = true;
+      this.temp[i] = Math.max(0.18, this.temp[i] - cool * 0.72);
       var dx = this.x[i] - lx;
       var dy = this.y[i] - ly;
       var d = Math.hypot(dx, dy);
       if (d < 48 && d > 1) {
-        this.x[i] += (dx / d) * 1.65;
-        this.y[i] += (dy / d) * 1.65;
+        this.x[i] += (dx / d) * 1.45;
+        this.y[i] += (dy / d) * 1.45;
       }
     }
-    this.softness = Math.min(1.0, this.softness + 0.024);
-    this.sweatIntensity = Math.max(0, this.sweatIntensity - 0.14);
-    this.intimacy = Math.min(100, this.intimacy + 1.4);
+    // 柔抚顺带安抚过热膨胀的未锁鼓泡，防止提前爆裂
+    var soothedBubble = false;
+    for (var b = 0; b < MAX_BUBBLES; b++) {
+      var bub = this.bubbles[b];
+      if (bub.active && !bub.locked && bub.radius > bub.maxRadius * 0.42) {
+        bub.radius = Math.max(bub.maxRadius * 0.40, bub.radius - 0.68);
+        bub.growthRate = Math.max(0.85, bub.growthRate * 0.96);
+        soothedBubble = true;
+      }
+    }
+    this.softness = Math.min(1.0, this.softness + 0.030);
+    this.sweatIntensity = Math.max(0, this.sweatIntensity - 0.22);
+    this.intimacy = Math.min(100, this.intimacy + 1.8);
     this.sootheTicks += 1;
     this.blinkDur = 0;
     this.blinkTimer = Math.max(this.blinkTimer, 2.0);
-    if (this.mood !== 'giggle' || this.moodTimer < 0.55) {
-      this.setMood('giggle', 1.15);
+    if (this.mood !== 'giggle' || this.moodTimer < 0.65) {
+      this.setMood('giggle', 1.25);
     }
     this.earL.vel += (Math.random() - 0.5) * 5.2;
     this.earR.vel += (Math.random() - 0.5) * 5.2;
+    return { soothedBubble: soothedBubble, cooledHot: cooledHot };
   };
 
   // 发起 2.5D 立体翻面（0.42s 单段 / 0.86s 烟火旋风真双段空翻）
@@ -472,6 +522,7 @@
     this.extraBounces = extraBounce ? 2 : (this.alchemyCombo && this.alchemyCombo.id === 'cloud_souffle' ? 2 : 0);
     this.stretchActive = false;
     this.coldResistTimer = 0;
+    this.bakeSinceFlip = 0;
     this.totalFlips += 1;
     if (isGold) this.goldenFlips += 1;
 
@@ -516,27 +567,61 @@
     this.flipStage2Fired = false;
   };
 
-  // 将配料投入未破鼓泡：触发 2.8s 锁泡保护窗（每泡限 1 次）
-  MochiPhysics.prototype.tryLockBubbleWithIngredient = function (lx, ly, ingId) {
+  // 查找宽容磁吸范围内的可锁鼓泡（命中半径放大至 ~1.6x，让鼠标/触屏投馅稳稳吸附）
+  MochiPhysics.prototype.findSnapBubble = function (lx, ly) {
     var best = null;
-    var bestDist = 42;
+    var bestDist = Infinity;
     for (var b = 0; b < MAX_BUBBLES; b++) {
       var bub = this.bubbles[b];
       if (!bub.active || bub.locked || bub.lockedOnce) continue;
       this.syncBubbleWorldPos(bub);
+      var hitR = Math.max(68, bub.radius * 1.6 + 38);
       var d = Math.hypot(bub.wx - lx, bub.wy - ly);
-      if (d < Math.max(bestDist, bub.radius + 22)) {
+      if (d <= hitR && d < bestDist) {
         bestDist = d;
         best = bub;
       }
     }
+    return best;
+  };
+
+  MochiPhysics.prototype.hasLockedBubble = function () {
+    for (var b = 0; b < MAX_BUBBLES; b++) {
+      var bub = this.bubbles[b];
+      if (bub.active && bub.locked && bub.pendingIngredient) return true;
+    }
+    return false;
+  };
+
+  MochiPhysics.prototype.findLockedBubbleAt = function (lx, ly) {
+    var best = null;
+    var bestDist = Infinity;
+    for (var b = 0; b < MAX_BUBBLES; b++) {
+      var bub = this.bubbles[b];
+      if (!bub.active || !bub.locked || !bub.pendingIngredient) continue;
+      this.syncBubbleWorldPos(bub);
+      var hitR = Math.max(54, bub.radius * 1.6 + 26);
+      var d = Math.hypot(bub.wx - lx, bub.wy - ly);
+      if (d <= hitR && d < bestDist) {
+        bestDist = d;
+        best = bub;
+      }
+    }
+    return best;
+  };
+
+  // 将配料投入未破鼓泡：宽容磁吸命中 + 4.2s 锁泡保护窗（每泡限 1 次）
+  MochiPhysics.prototype.tryLockBubbleWithIngredient = function (lx, ly, ingId) {
+    var best = this.findSnapBubble(lx, ly);
     if (!best) return null;
     best.locked = true;
     best.lockedOnce = true;
-    best.lockTimer = 3.2;
-    best.lockMax = 3.2;
+    best.lockTimer = 4.2;
+    best.lockMax = 4.2;
     best.pendingIngredient = ingId;
-    this.setMood('cheer', 0.9);
+    // 锁泡后确保团子立刻进入可翻温软态，绝不被冷硬抗阻卡住封馅
+    this.softness = Math.max(this.softness, 0.28);
+    this.setMood('cheer', 1.0);
     return best;
   };
 
@@ -577,7 +662,7 @@
       if (!bub.active || bub.locked) continue;
       this.syncBubbleWorldPos(bub);
       var d = Math.hypot(bub.wx - lx, bub.wy - ly);
-      if (d <= Math.max(24, bub.radius + 14)) {
+      if (d <= Math.max(30, bub.radius * 1.5 + 14)) {
         bub.active = false;
         this.poppedBubbles += 1;
         var centerIdx = bub.nodeIdx;
@@ -631,21 +716,30 @@
     return rescued;
   };
 
-  // 竹纸扇控火
+  // 竹纸扇控火：统一为「拍扇降温 · 稳火护泡」（文案与物理效果 100% 一致）
   MochiPhysics.prototype.applyFan = function () {
-    var cooling = this.firePower >= 0.78 || this.avgBakeBot >= 0.68;
-    if (cooling) {
-      this.firePower = Math.max(0.32, this.firePower - 0.24);
-      for (var i = 0; i < RING_N; i++) {
-        this.temp[i] = Math.max(0.20, this.temp[i] - 0.12);
+    var wasHot = this.firePower >= 0.64 || this.avgBakeBot >= 0.62 || this.sweatIntensity > 0.2;
+    this.firePower = Math.max(0.32, this.firePower - 0.22);
+    for (var i = 0; i < RING_N; i++) {
+      this.temp[i] = Math.max(0.18, this.temp[i] - 0.14);
+    }
+    this.sweatIntensity = Math.max(0, this.sweatIntensity - 0.48);
+    // 顺带为过热鼓泡降温减速，延长投馅锁泡时间窗
+    var soothedBubbles = 0;
+    for (var b = 0; b < MAX_BUBBLES; b++) {
+      var bub = this.bubbles[b];
+      if (bub.active && !bub.locked) {
+        bub.radius = Math.max(6.5, bub.radius - 3.6);
+        bub.growthRate = Math.max(0.85, bub.growthRate * 0.78);
+        soothedBubbles++;
       }
-      this.sweatIntensity = Math.max(0, this.sweatIntensity - 0.4);
-    } else {
-      this.firePower = Math.min(1.08, this.firePower + 0.20);
+    }
+    if (this.mood === 'panic') {
+      this.setMood('giggle', 1.0);
     }
     this.earL.vel -= 7;
     this.earR.vel += 7;
-    return { cooling: cooling, firePower: this.firePower };
+    return { cooling: true, firePower: this.firePower, soothedBubbles: soothedBubbles, wasHot: wasHot };
   };
 
   // 首屏打盹活体呼吸（零焦化、零计时，打开 1 秒即活）
@@ -715,8 +809,8 @@
     }
 
     // 炭火自然回归基准，海苔 5s 锁焦倒计时
-    var targetFire = actIndex === 0 ? 0.54 : (actIndex === 1 ? 0.72 : 0.88);
-    this.firePower += (targetFire - this.firePower) * dt * 0.16;
+    var targetFire = actIndex === 0 ? 0.62 : (actIndex === 1 ? 0.78 : 0.94);
+    this.firePower += (targetFire - this.firePower) * dt * 0.18;
     if (this.noriLockTimer > 0) {
       this.noriLockTimer = Math.max(0, this.noriLockTimer - dt);
     }
@@ -832,7 +926,8 @@
     var matchaSlow = this.hasFilling('matcha') ? 0.65 : 1.0;
     var azukiFast = this.hasFilling('azuki') ? 1.24 : 1.0;
     var butterEven = this.hasFilling('butter') ? 1.12 : 1.0;
-    var actHeatMul = actIndex === 0 ? 0.78 : (actIndex === 1 ? 1.08 : 1.30);
+    var actHeatMul = actIndex === 0 ? 0.92 : (actIndex === 1 ? 1.18 : 1.38);
+    var deltaBakeSum = 0;
 
     for (var i = 0; i < RING_N; i++) {
       var localHeat = 0.20 * this.firePower;
@@ -858,12 +953,14 @@
 
       if (!frozenByLock) {
         var targetT = Math.min(1.0, localHeat * actHeatMul);
-        var rate = targetT > this.temp[i] ? 0.62 : 0.26;
+        var rate = targetT > this.temp[i] ? 0.66 : 0.26;
         this.temp[i] += (targetT - this.temp[i]) * Math.min(1, dt * rate);
 
         if (!this.flipActive && this.noriLockTimer <= 0 && this.temp[i] > 0.24) {
-          var bakeRate = (this.temp[i] - 0.20) * 0.0255 * actHeatMul * matchaSlow * azukiFast * butterEven;
-          botArr[i] = Math.min(1.0, botArr[i] + bakeRate * dt);
+          var bakeRate = (this.temp[i] - 0.20) * 0.0365 * actHeatMul * matchaSlow * azukiFast * butterEven;
+          var prevB = botArr[i];
+          botArr[i] = Math.min(1.0, prevB + bakeRate * dt);
+          deltaBakeSum += (botArr[i] - prevB);
         }
       }
 
@@ -873,6 +970,9 @@
       if (topArr[i] > maxB) maxB = topArr[i];
       if (botArr[i] > maxB) maxB = botArr[i];
       if (this.temp[i] > maxNodeTemp) maxNodeTemp = this.temp[i];
+    }
+    if (deltaBakeSum > 0) {
+      this.bakeSinceFlip += deltaBakeSum / RING_N;
     }
 
     // 邻接热扩散（黄油匀热更强）
@@ -894,8 +994,8 @@
       this.softness += (targetSoft - this.softness) * Math.min(1, dt * 0.72);
     }
 
-    // 4. 鼓泡生长与 2.8s 锁泡窗口更新
-    this._updateBubbles(dt, avgTemp, actIndex, callbacks);
+    // 4. 鼓泡生长与锁泡窗口更新
+    this._updateBubbles(dt, avgTemp, actIndex, callbacks, elapsedSec);
 
     // 5. 6 子步 PBD/Verlet 软体网格解算 + 实时软体锚点同步
     this._solveSoftBody(dt, avgTemp);
@@ -911,7 +1011,7 @@
     this._updateCharacterLife(dt, elapsedSec, maxNodeTemp, callbacks);
   };
 
-  MochiPhysics.prototype._updateBubbles = function (dt, avgTemp, actIndex, callbacks) {
+  MochiPhysics.prototype._updateBubbles = function (dt, avgTemp, actIndex, callbacks, elapsedSec) {
     var azukiMul = (this.hasFilling('azuki') || (this.alchemyCombo && this.alchemyCombo.id === 'caramel_lava')) ? 1.55 : 1.0;
     this.bubbleCooldown -= dt * azukiMul * (actIndex === 0 ? 0.82 : 1.15);
 
@@ -933,7 +1033,7 @@
       }
       hasUnlocked = true;
       var localT = this.temp[b.nodeIdx];
-      b.radius += b.growthRate * (0.5 + localT) * dt;
+      b.radius += b.growthRate * (0.45 + localT * 0.85) * dt;
       if (b.radius >= b.maxRadius) {
         b.active = false;
         var bot = this.getBottomBakeArray();
@@ -944,7 +1044,10 @@
       }
     }
 
-    if (!this.flipActive && this.bubbleCooldown <= 0 && activeCount < 3 && (avgTemp > 0.24 || this.softness > 0.24)) {
+    // 首泡稳稳在约 4.0~4.5 秒冒出，确保开局引导及时触发且宽容易封
+    var readyForFirst = !this.firstBubbleSpawned && (elapsedSec || 0) >= 4.0;
+    var readyForNormal = this.firstBubbleSpawned && this.bubbleCooldown <= 0 && (avgTemp > 0.24 || this.softness > 0.24);
+    if (!this.flipActive && activeCount < 3 && (readyForFirst || readyForNormal)) {
       var hotIdx = Math.floor(Math.random() * RING_N);
       var bestT = -1;
       for (var k = 0; k < 6; k++) {
@@ -960,18 +1063,18 @@
           var isFirstGuideBub = !this.firstBubbleSpawned && this.sealed.length === 0;
           this.firstBubbleSpawned = true;
           slot.active = true;
-          slot.nodeIdx = hotIdx;
-          slot.localR = isFirstGuideBub ? 0.46 : (0.42 + Math.random() * 0.28);
-          slot.radius = isFirstGuideBub ? 6.5 : 4.5;
-          slot.maxRadius = isFirstGuideBub ? 19.0 : (14.5 + Math.random() * 5.0);
-          slot.growthRate = isFirstGuideBub ? 1.55 : (2.6 + Math.random() * 1.4);
+          slot.nodeIdx = isFirstGuideBub ? 20 : hotIdx;
+          slot.localR = isFirstGuideBub ? 0.44 : (0.42 + Math.random() * 0.26);
+          slot.radius = isFirstGuideBub ? 8.0 : 5.5;
+          slot.maxRadius = isFirstGuideBub ? 22.0 : (17.5 + Math.random() * 4.5);
+          slot.growthRate = isFirstGuideBub ? 1.05 : (2.0 + Math.random() * 1.0);
           slot.locked = false;
           slot.lockedOnce = false;
           slot.lockTimer = 0;
-          slot.lockMax = 3.2;
+          slot.lockMax = 4.2;
           slot.pendingIngredient = null;
           this.syncBubbleWorldPos(slot);
-          this.bubbleCooldown = 2.6 + Math.random() * 1.8;
+          this.bubbleCooldown = 2.6 + Math.random() * 1.6;
           if (!hasUnlocked && this.mood !== 'panic' && this.mood !== 'cheer') {
             this.setMood('puff', 0.85);
           }
@@ -1178,19 +1281,8 @@
       }
     }
 
-    // 约束中心核留在烤网内
-    var cDist = Math.hypot(this.cx, this.cy);
-    var limitC = this.grillRadius - R0 * 0.40;
-    if (cDist > limitC && cDist > 1e-4) {
-      var shiftX = (this.cx / cDist) * limitC - this.cx;
-      var shiftY = (this.cy / cDist) * limitC - this.cy;
-      this.cx += shiftX;
-      this.cy += shiftY;
-      for (var j = 0; j < N; j++) {
-        this.x[j] += shiftX;
-        this.y[j] += shiftY;
-      }
-    }
+    // 约束中心核与全部环节点严守烤网内，杜绝悬空越界
+    this.clampToGrill();
   };
 
   // 实时计算双耳、五官、短手、短尾的软体随动锚点（绝不被拉伸白面团吞没！）
@@ -1333,7 +1425,7 @@
       this.moodTimer = Math.max(0, this.moodTimer - dt);
     }
 
-    var hotDanger = (maxNodeTemp > 0.76 && !this.flipActive && this.noriLockTimer <= 0) || this.avgBakeBot > 0.76;
+    var hotDanger = ((maxNodeTemp > 0.86 && this.avgBakeBot > 0.25) && !this.flipActive && this.noriLockTimer <= 0) || this.avgBakeBot > 0.74;
     if (hotDanger) {
       this.sweatIntensity = Math.min(1, this.sweatIntensity + dt * 1.4);
     } else {

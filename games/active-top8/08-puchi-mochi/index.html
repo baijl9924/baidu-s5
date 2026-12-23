@@ -21,8 +21,8 @@
         <span class="hud-timer" id="hud-timer">90s</span>
       </div>
       <div class="wood-tag hud-bake-tag" aria-label="正反火候">
-        <span class="bake-chip">面<i class="bake-swatch" id="swatch-top"></i></span>
-        <span class="bake-chip">底<i class="bake-swatch" id="swatch-bot"></i></span>
+        <span class="bake-chip" id="chip-top">面<i class="bake-swatch" id="swatch-top"></i><span class="bake-meter" aria-hidden="true"><span class="bake-fill" id="bar-top"></span><span class="bake-gold-zone"></span></span><span class="bake-pct" id="pct-top">0%</span></span>
+        <span class="bake-chip" id="chip-bot">底<i class="bake-swatch" id="swatch-bot"></i><span class="bake-meter" aria-hidden="true"><span class="bake-fill" id="bar-bot"></span><span class="bake-gold-zone"></span></span><span class="bake-pct" id="pct-bot">0%</span></span>
         <span class="hud-score-num" id="hud-score">0</span>
       </div>
       <div class="hud-actions">
@@ -42,11 +42,12 @@
           <p class="game-subtitle">捏泡抻丝翻烤萌团，封馅解锁手作图鉴！</p>
         </div>
         <div class="title-tips">
-          <div class="tip-pill"><span class="tip-key">滑揉</span><span>躲炭</span></div>
+          <div class="tip-pill"><span class="tip-key">滑揉</span><span>安抚</span></div>
           <div class="tip-pill"><span class="tip-key">拎边</span><span>翻面</span></div>
           <div class="tip-pill"><span class="tip-key">投馅</span><span>锁泡</span></div>
           <div class="tip-pill"><span class="tip-key">拍铃</span><span>出炉</span></div>
         </div>
+        <div class="desktop-keys-bar">键鼠皆可：拖/点馅料入泡 · F 翻面 · 1-5 投馅 · 空格降温 · Enter 拍铃</div>
         <div class="btn-row title-actions">
           <button type="button" class="seal-btn primary-btn" id="btn-start">开炉烤团子</button>
           <button type="button" class="paper-btn dex-open-btn" id="btn-open-dex">图鉴 (<span id="title-dex-count">0</span>/10)</button>
@@ -59,7 +60,7 @@
       <div class="washi-card pause-card">
         <div class="seal-badge">炭火暂歇</div>
         <h2 class="card-title">炭炉已盖火</h2>
-        <p class="card-desc">糯叽正趴在温热的烤网上打盹。滑揉躲炭、拖料入泡锁泡并上拉翻面封馅，烤至琥珀金拍铃出炉。<span class="desktop-keys-note">桌面端支持方向键移团、空格扇风、F 翻面、1-5 投馅、Q/E 收口、Enter 拍铃。</span></p>
+        <p class="card-desc">糯叽正趴在温热的烤网上打盹。轻揉安抚护泡、拍扇降温稳火，拖或点选馅料入泡后上拉翻面（或点锁泡）封馅，双面烤至 72–78% 琥珀金带拍铃出炉。<span class="desktop-keys-note">桌面端支持方向键移团、空格降温、F 翻面、1-5 投馅、Q/E 终幕收口、Enter 拍铃。</span></p>
         <div class="btn-row">
           <button type="button" class="seal-btn primary-btn" id="btn-resume">继续烤制</button>
           <button type="button" class="paper-btn" id="btn-pause-restart">重起一炉</button>
@@ -103,6 +104,8 @@
             <span class="tele-val" id="tele-bond">0</span>
           </div>
         </div>
+
+        <div class="res-formula" id="res-formula"></div>
 
         <div class="res-comment" id="res-comment"></div>
 
