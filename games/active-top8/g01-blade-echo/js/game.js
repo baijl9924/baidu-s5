@@ -5,6 +5,14 @@
   var LOGICAL_H = 800;
   var FIXED_DT = 1 / 60;
   var STORAGE_KEY = 'blade_echo_save_v2';
+  var ARENA_MIN_X = 34;
+  var ARENA_MAX_X = LOGICAL_W - 34;
+  var ARENA_MIN_Y = 96;
+  var ARENA_MAX_Y = LOGICAL_H - 116;
+  var SLOWMO_MAX_HOLD_SEC = 3.6;
+  var SLOWMO_EXHAUST_CD = 0.85;
+  var INPUT_BUFFER_MS = 140;
+  var CLICK_LOCK_MS = 600;
 
   var canvas = document.getElementById('game-canvas');
   var ctx = canvas.getContext('2d');
@@ -84,7 +92,7 @@
       pace: 0.85,
       arrowMult: 0.88,
       scoreMult: 0.9,
-      desc: '3 瓣容错 · 敌人节奏放缓 · 0.9× 计分'
+      desc: '3 瓣容错（推荐首战）· 节奏舒缓 · 0.9× 计分'
     },
     normal: {
       label: '墨刃',
@@ -124,7 +132,7 @@
     volMusic: 100,
     volSfx: 100,
     volRain: 100,
-    difficulty: 'normal',
+    difficulty: 'gentle',
     haptics: true,
     reduceShake: false,
     reduceFlash: false
@@ -186,14 +194,14 @@
   var ASSASSIN_PARRY_DIST = 88;
 
   function getDiffConfig() {
-    return DIFF_CONFIGS[saveData.difficulty] || DIFF_CONFIGS.normal;
+    return DIFF_CONFIGS[saveData.difficulty] || DIFF_CONFIGS.gentle;
   }
 
   function getRunDiffConfig() {
     var key = (state && state.runDifficulty && DIFF_CONFIGS[state.runDifficulty])
       ? state.runDifficulty
       : saveData.difficulty;
-    return DIFF_CONFIGS[key] || DIFF_CONFIGS.normal;
+    return DIFF_CONFIGS[key] || DIFF_CONFIGS.gentle;
   }
 
   function hasSeal(sealId) {
@@ -296,9 +304,9 @@
 
   function initControlTipText() {
     if (isTouchPrimary) {
-      ui.controlTip.innerHTML = '<span>随时划斩(0无敌)</span><span class="tip-sep">·</span><span>红光勿撞</span><span class="tip-sep">·</span><span>轻点弹反回慢镜</span>';
+      ui.controlTip.innerHTML = '<span>划屏斩敌</span><span class="tip-sep">·</span><span>下滑落台</span><span class="tip-sep">·</span><span>轻点弹反</span>';
     } else {
-      ui.controlTip.innerHTML = '<span>划斩/J(0无敌)</span><span class="tip-sep">·</span><span>红光勿撞</span><span class="tip-sep">·</span><span>空格弹反回慢镜</span>';
+      ui.controlTip.innerHTML = '<span>划斩 / 方向+J出刀</span><span class="tip-sep">·</span><span>S/↓落台</span><span class="tip-sep">·</span><span>空格弹反</span>';
     }
   }
 
@@ -374,12 +382,17 @@
     lotusTriggers: 0,
     iaiCleaves: 0,
     dashStrikeCounter: 0,
-    runDifficulty: 'normal',
+    runDifficulty: 'gentle',
     activeSeals: [],
     sealDraft: null,
     pendingSealDraft: null,
+    sealDraftLockUntil: 0,
+    resultLockUntil: 0,
+    lockTimers: [],
     shockwaveRings: [],
     parryLastTriggerMs: 0,
+    lastHurtMs: 0,
+    lastDragEndMs: 0,
     lastKillHitstopMs: 0,
     lastParryHitstopMs: 0,
     perfectParryCount: 0,
@@ -389,7 +402,13 @@
     totalDamages: 0,
     checkpoint: null,
     surgeTime: 0, surgeMax: 4,
+    firstArrowFired: false,
     firstArrowCue: false, cueTimer: 0,
+    ch2CoachActive: false, ch2CoachArrow: null,
+    slowMoHoldReal: 0,
+    focusWarnedThisPress: false,
+    keySlowMo: false,
+    inputBuffer: [],
     finale: null, finalStrike: null, finishRank: '',
     pendingChapterSwap: null, bladeCut: null,
     revealVeil: 0, revealVeilMax: 0.30,
@@ -651,25 +670,147 @@
   function createPlayer(x, y) {
     // 严格锁定本局开局难度对应的花瓣上限，杜绝局中切档引发修罗混血！
     var maxHp = getRunDiffConfig().maxHp;
+    var sx = clamp(x, ARENA_MIN_X, ARENA_MAX_X);
+    var sy = clamp(y, ARENA_MIN_Y, ARENA_MAX_Y);
     var initGrounded = false;
     for (var i = 0; i < state.platforms.length; i++) {
       var pl = state.platforms[i];
-      if (x >= pl.x - 10 && x <= pl.x + pl.w + 10 && Math.abs((y + 16) - pl.y) <= 4) {
+      if (sx >= pl.x - 10 && sx <= pl.x + pl.w + 10 && Math.abs((sy + 16) - pl.y) <= 4) {
         initGrounded = true;
         break;
       }
     }
     return {
-      x: x, y: y, vx: 0, vy: 0, r: 16, facing: 1,
+      x: sx, y: sy, vx: 0, vy: 0, r: 16, facing: 1,
       hp: maxHp, maxHp: maxHp,
       charges: 2, maxCharges: 2, chargeRegenTimer: 0,
       focus: 1.0,
+      focusCooldown: 0,
       dashAnim: null,
       grounded: initGrounded, coyoteTimer: 0, hangTimer: 0,
+      dropThroughTimer: 0, dropThroughY: 0,
+      spawnShieldTimer: 0,
       dashCooldown: 0, invulnTimer: 0, parryTimer: 0, parryCooldown: 0,
       perfectParryFlash: 0,
       hurtFlash: 0, scaleX: 1, scaleY: 1, sashPoints: []
     };
+  }
+
+  function grantSpawnShield(durationSec) {
+    var p = state.player;
+    if (!p) return;
+    var dur = typeof durationSec === 'number' ? durationSec : 1.3;
+    p.spawnShieldTimer = Math.max(p.spawnShieldTimer || 0, dur);
+  }
+
+  function getLowestPlatformY() {
+    var maxY = 0;
+    for (var i = 0; i < state.platforms.length; i++) {
+      if (state.platforms[i].y > maxY) maxY = state.platforms[i].y;
+    }
+    return maxY || 650;
+  }
+
+  function getStandingUpperPlatform(p) {
+    if (!p) return null;
+    var lowestY = getLowestPlatformY();
+    var footY = p.y + p.r;
+    for (var i = 0; i < state.platforms.length; i++) {
+      var pl = state.platforms[i];
+      if (pl.y >= lowestY - 12) continue;
+      if (p.x >= pl.x - 12 && p.x <= pl.x + pl.w + 12 && Math.abs(footY - pl.y) <= 10) {
+        return pl;
+      }
+    }
+    return null;
+  }
+
+  function triggerPlatformDrop(p) {
+    if (!p || state.mode !== 'playing' || p.dashAnim) return false;
+    var pl = getStandingUpperPlatform(p);
+    if (!pl) return false;
+    dismissBannerEarly();
+    noteActionUsed();
+    p.dropThroughY = pl.y;
+    p.dropThroughTimer = 0.28;
+    p.grounded = false;
+    p.coyoteTimer = 0;
+    p.hangTimer = 0;
+    p.y = clamp(pl.y - p.r + 5, ARENA_MIN_Y, ARENA_MAX_Y);
+    p.vy = Math.max(p.vy, 320);
+    p.scaleX = 0.84;
+    p.scaleY = 1.24;
+    spawnParticles(p.x, pl.y + 2, 10, '#2a3038', 35, 115, 2, 4.5, 120, Math.PI * 0.5, 1.0);
+    if (global.BladeAudio && typeof global.BladeAudio.playMistStep === 'function') {
+      global.BladeAudio.playMistStep();
+    }
+    return true;
+  }
+
+  function getEnemyXBounds(en) {
+    var margin = en.type === 'boss' ? 56 : (en.type === 'umbrella' ? 42 : ARENA_MIN_X);
+    var minX = margin;
+    var maxX = LOGICAL_W - margin;
+    if (en.type !== 'boss' && en.homePlat) {
+      minX = Math.max(minX, en.homePlat.x + 20);
+      maxX = Math.min(maxX, en.homePlat.x + en.homePlat.w - 20);
+      if (minX > maxX) {
+        var mid = clamp(en.homePlat.x + en.homePlat.w * 0.5, margin, LOGICAL_W - margin);
+        minX = maxX = mid;
+      }
+    }
+    return { minX: minX, maxX: maxX, margin: margin };
+  }
+
+  function relocateEnemyInArena(en) {
+    var p = state.player;
+    var margin = en.type === 'boss' ? 56 : (en.type === 'umbrella' ? 42 : ARENA_MIN_X);
+    spawnParticles(clamp(en.x, 12, LOGICAL_W - 12), clamp(en.y, 80, LOGICAL_H - 90), 14, '#161a21', 40, 140, 2, 5.5, 65);
+    if (en.type === 'boss') {
+      en.x = clamp(en.bossAnchorX || 225, 64, LOGICAL_W - 64);
+      en.y = clamp(en.bossAnchorY || 250, 145, LOGICAL_H - 180);
+      en.vx = 0;
+      en.vy = 0;
+      en.offEdgeTimer = 0;
+      spawnParticles(en.x, en.y, 14, '#d43828', 40, 140, 2, 5, 65);
+      return;
+    }
+    var bestPl = state.platforms[0];
+    if (p && state.platforms.length > 0) {
+      var bestScore = Infinity;
+      for (var i = 0; i < state.platforms.length; i++) {
+        var cand = state.platforms[i];
+        var sc = Math.abs((cand.y - 18) - p.y) + (cand.w < 120 ? 35 : 0);
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestPl = cand;
+        }
+      }
+    }
+    if (!bestPl) return;
+    var safeMin = Math.max(margin + 12, bestPl.x + 24);
+    var safeMax = Math.min(LOGICAL_W - margin - 12, bestPl.x + bestPl.w - 24);
+    if (safeMin > safeMax) {
+      safeMin = safeMax = clamp(bestPl.x + bestPl.w * 0.5, margin, LOGICAL_W - margin);
+    }
+    var targetX = (safeMin + safeMax) * 0.5;
+    if (p) {
+      var awaySide = p.x >= (safeMin + safeMax) * 0.5 ? -1 : 1;
+      targetX = clamp(p.x + awaySide * 108, safeMin, safeMax);
+      if (Math.abs(targetX - p.x) < 64) {
+        targetX = Math.abs(safeMin - p.x) >= Math.abs(safeMax - p.x) ? safeMin : safeMax;
+      }
+    }
+    en.x = clamp(targetX, safeMin, safeMax);
+    en.y = clamp(bestPl.y - 18, ARENA_MIN_Y, ARENA_MAX_Y);
+    en.vx = 0;
+    en.vy = 0;
+    en.grounded = true;
+    en.homePlat = bestPl;
+    en.aiState = 'idle';
+    en.aiTimer = Math.max(en.aiTimer || 0, 0.65);
+    en.offEdgeTimer = 0;
+    spawnParticles(en.x, en.y, 14, '#2a3038', 40, 140, 2, 5.5, 65);
   }
 
   function isPlayerAirborne(p) {
@@ -707,20 +848,36 @@
     var reaction = ((0.18 + Math.random() * 0.24) * (1 - state.pressure)) / diff.pace;
     if (state.runType === 'story' && state.chapterIndex === 0) {
       reaction = (state.waveIndex === 0 ? (0.85 + Math.random() * 0.30) : (0.62 + Math.random() * 0.26)) / Math.min(diff.pace, 1.05);
-    } else if (state.runType === 'story' && state.chapterIndex === 1 && state.waveIndex === 0) {
-      reaction = (def.x < 225 ? 0.20 : 0.46) / diff.pace;
+    } else if (state.runType === 'story' && state.chapterIndex === 1) {
+      if (state.waveIndex === 0) {
+        if (def.type === 'archer') {
+          // 第二折首波：首名弓手延迟 1.05s 射出教学首箭，次名弓手错峰 2.85s，杜绝开场秒杀
+          reaction = (def.x < 225 ? 1.05 : 2.85) / Math.min(diff.pace, 1.05);
+        } else {
+          reaction = (1.80 + Math.random() * 0.35) / Math.min(diff.pace, 1.05);
+        }
+      } else if (def.type === 'archer') {
+        reaction = (def.x < 225 ? 1.15 : 2.05) / diff.pace;
+      }
     } else if (state.runType === 'endless' && state.endlessWave === 1) {
       // 无尽首波开局容错：预留约 1.5s 出手缓冲等待首波题签落定，杜绝 0.9s 抢手冷箭
       reaction = (1.50 + Math.random() * 0.28) * diff.pace;
     }
-    var spawnX = def.x;
-    var spawnY = def.y;
+    // 任意波次弓手均保证开场首箭延迟，配合 1.3s 入场墨盾彻底杜绝出生秒杀
+    if (def.type === 'archer') {
+      reaction = Math.max(reaction, 1.02);
+    }
+    var marginX = def.type === 'boss' ? 56 : (def.type === 'umbrella' ? 42 : ARENA_MIN_X);
+    var spawnX = clamp(def.x, marginX, LOGICAL_W - marginX);
+    var spawnY = clamp(def.y, ARENA_MIN_Y, ARENA_MAX_Y);
     var homePlat = null;
     if (def.type !== 'boss') {
       homePlat = findSupportPlatform(spawnX, spawnY);
       if (homePlat) {
-        spawnX = clamp(spawnX, homePlat.x + 18, homePlat.x + homePlat.w - 18);
-        spawnY = homePlat.y - 18;
+        var minPx = Math.max(marginX, homePlat.x + 20);
+        var maxPx = Math.min(LOGICAL_W - marginX, homePlat.x + homePlat.w - 20);
+        spawnX = minPx <= maxPx ? clamp(spawnX, minPx, maxPx) : clamp(homePlat.x + homePlat.w * 0.5, marginX, LOGICAL_W - marginX);
+        spawnY = clamp(homePlat.y - 18, ARENA_MIN_Y, ARENA_MAX_Y);
       }
     }
 
@@ -752,6 +909,7 @@
       scaleX: 1, scaleY: 1,
       grounded: def.type !== 'boss',
       homePlat: homePlat,
+      offEdgeTimer: 0,
       bossPhase: 1,
       bossPatternIdx: 0,
       bossAnchorX: 225, bossAnchorY: 255,
@@ -835,7 +993,7 @@
     var isSeal = text.indexOf('得印') === 0;
     // 视觉层级降噪：普通得分飘字（+120 / 双斩 +240 / 破绽斩！）缩小变淡，且场上 >=4 怪时自动节流，绝不抢红光预警焦点！
     var isMinorScore = !isSeal && (text[0] === '+' || text.indexOf('+') !== -1 || text === '破绽斩！');
-    var isCritical = isSeal || text.indexOf('红光') !== -1 || text.indexOf('破甲') !== -1 || text.indexOf('封神') !== -1 || text.indexOf('齐鸣') !== -1 || text.indexOf('受创') !== -1 || text.indexOf('花瓣') !== -1;
+    var isCritical = isSeal || text.indexOf('红光') !== -1 || text.indexOf('破甲') !== -1 || text.indexOf('封神') !== -1 || text.indexOf('齐鸣') !== -1 || text.indexOf('受创') !== -1 || text.indexOf('花瓣') !== -1 || text === '偏早' || text === '偏晚' || text.indexOf('完美弹反') !== -1 || text.indexOf('凝神') !== -1 || text === '墨盾护体';
     if (isMinorScore && state.enemies.length >= 4 && list.length >= 2) return;
     var effScale = isMinorScore ? Math.min(0.78, (scale || 1) * 0.76) : (scale || 1);
     var size = Math.round(16 * effScale);
@@ -1045,7 +1203,32 @@
     ui.btnParrySeal.classList.toggle('cooling', p.parryCooldown > 0.02);
   }
 
+  function clearOverlayLockTimers() {
+    for (var i = 0; i < state.lockTimers.length; i++) {
+      global.clearTimeout(state.lockTimers[i]);
+    }
+    state.lockTimers.length = 0;
+    state.sealDraftLockUntil = 0;
+    state.resultLockUntil = 0;
+    if (ui.screenSealDraft) ui.screenSealDraft.classList.remove('input-locked');
+    if (ui.screenResult) ui.screenResult.classList.remove('input-locked');
+  }
+
+  function applyOverlayClickLock(el, stateField, durationMs) {
+    var ms = typeof durationMs === 'number' ? durationMs : CLICK_LOCK_MS;
+    state[stateField] = performance.now() + ms;
+    if (el) {
+      el.classList.add('input-locked');
+      var tid = global.setTimeout(function () {
+        el.classList.remove('input-locked');
+      }, ms);
+      state.lockTimers.push(tid);
+    }
+  }
+
   function clearTransientState() {
+    clearOverlayLockTimers();
+    if (ui.hudBar) ui.hudBar.classList.remove('dragging');
     state.enemies = [];
     state.pendingSpawns = [];
     state.waveReinforceQueue = [];
@@ -1087,7 +1270,15 @@
     state.aimLockedTarget = null;
     state.transitionTimer = 0;
     state.surgeTime = state.cueTimer = state.chainPulse = 0;
+    state.firstArrowFired = false;
     state.firstArrowCue = false;
+    state.ch2CoachActive = false;
+    state.ch2CoachArrow = null;
+    state.slowMoHoldReal = 0;
+    state.focusWarnedThisPress = false;
+    state.keySlowMo = false;
+    state.lastHurtMs = 0;
+    state.inputBuffer = [];
     state.pressure = 0;
     state.finale = state.finalStrike = state.dashBatch = null;
     state.pendingChapterSwap = null;
@@ -1118,7 +1309,7 @@
     state.activeSeals = [];
     state.sealDraft = null;
     state.pendingSealDraft = null;
-    state.runDifficulty = saveData.difficulty || 'normal';
+    state.runDifficulty = saveData.difficulty || 'gentle';
     state.lastKillHitstopMs = state.lastParryHitstopMs = state.parryLastTriggerMs = 0;
     state.sunriseProgress = 0;
     state.checkpoint = null;
@@ -1145,7 +1336,7 @@
     if (resetMode === 'retry' && state.checkpoint) {
       RUN_COUNTERS.forEach(function (key) { state[key] = state.checkpoint[key]; });
       state.activeSeals = state.checkpoint.activeSeals ? state.checkpoint.activeSeals.slice() : [];
-      state.runDifficulty = state.checkpoint.runDifficulty || state.runDifficulty || saveData.difficulty || 'normal';
+      state.runDifficulty = state.checkpoint.runDifficulty || state.runDifficulty || saveData.difficulty || 'gentle';
     } else {
       if (resetMode === 'full') resetRun();
       state.combo = carry ? carriedVal : 0;
@@ -1167,6 +1358,7 @@
     var ch = global.BladeLevels.CHAPTERS[index];
     state.platforms = ch.platforms.slice();
     state.player = createPlayer(ch.playerStart.x, ch.playerStart.y);
+    grantSpawnShield(1.3);
     global.BladeAudio.setBossMode(!!ch.isBoss);
     global.BladeAudio.setRainIntensity(ch.palette.rain);
     if (seamlessCut) {
@@ -1194,9 +1386,9 @@
         state.holdSlowMo = savedPtr.holdSlowMo;
         state.aimAngle = savedPtr.aimAngle;
       }
-      queueWaveTelegraph(ch.waves[0], 1.05);
+      queueWaveTelegraph(ch.waves[0], 1.05, true);
     } else if (resetMode === 'next') {
-      queueWaveTelegraph(ch.waves[0], 0.50);
+      queueWaveTelegraph(ch.waves[0], 0.50, true);
     } else {
       spawnWaveImmediate(ch.waves[0]);
     }
@@ -1245,9 +1437,10 @@
     var sealChar = plan.isBossWave ? '将' : (plan.surgeBonus > 0 ? '极' : (state.endlessWeather === 'thunder' ? '雷' : (state.endlessWeather === 'bloodwind' ? '风' : '罗')));
     showChapterBanner(sealChar, '第 ' + wave + ' 波 · ' + plan.name, hint);
     if (prevCleared === 0) {
+      grantSpawnShield(1.3);
       spawnWaveImmediate(plan.initial);
     } else {
-      queueWaveTelegraph(plan.initial, plan.isBossWave ? 0.56 : 0.40);
+      queueWaveTelegraph(plan.initial, plan.isBossWave ? 0.56 : 0.40, true);
     }
     syncHud();
   }
@@ -1277,7 +1470,7 @@
     }
   }
 
-  function queueWaveTelegraph(waveDefs, customWait) {
+  function queueWaveTelegraph(waveDefs, customWait, grantShield) {
     var wait = typeof customWait === 'number'
       ? customWait
       : (state.runType === 'endless' ? 0.40 - state.pressure * 0.38 : 0.38);
@@ -1288,21 +1481,25 @@
     global.BladeAudio.playWaveSummon();
     for (var i = 0; i < waveDefs.length; i++) {
       var def = waveDefs[i];
+      var marginX = def.type === 'boss' ? 56 : (def.type === 'umbrella' ? 42 : ARENA_MIN_X);
       var pl = def.type !== 'boss' ? findSupportPlatform(def.x, def.y) : null;
-      var sx = pl ? clamp(def.x, pl.x + 18, pl.x + pl.w - 18) : def.x;
-      var sy = pl ? pl.y - 18 : def.y;
+      var sx = pl
+        ? clamp(def.x, Math.max(marginX, pl.x + 20), Math.min(LOGICAL_W - marginX, pl.x + pl.w - 20))
+        : clamp(def.x, marginX, LOGICAL_W - marginX);
+      var sy = clamp(pl ? pl.y - 18 : def.y, ARENA_MIN_Y, ARENA_MAX_Y);
       state.pendingSpawns.push({
         def: Object.assign({}, def, { x: sx, y: sy }),
-        timer: wait, maxTimer: wait
+        timer: wait, maxTimer: wait,
+        grantShield: (grantShield !== false) && i === 0
       });
     }
   }
 
-  function computeAssistedAngle(rawAngle) {
+  function computeAssistedAngle(rawAngle, customCone) {
     var p = state.player;
     var bestTarget = null;
     var bestScore = Infinity;
-    var maxCone = 0.35;
+    var maxCone = typeof customCone === 'number' ? customCone : 0.35;
     var maxDist = 250;
 
     var candidates = [];
@@ -1630,8 +1827,8 @@
             var bVx = -dashDirX * (redLethal ? 285 : 265);
             var bVy = redLethal ? -190 : -175;
             best = {
-              x: clamp(startX + dashDirX * stopD, 26, LOGICAL_W - 26),
-              y: clamp(startY + dashDirY * stopD, 92, LOGICAL_H - 115),
+              x: clamp(startX + dashDirX * stopD, ARENA_MIN_X, ARENA_MAX_X),
+              y: clamp(startY + dashDirY * stopD, ARENA_MIN_Y, ARENA_MAX_Y),
               bounceVx: bVx,
               bounceVy: bVy,
               enemy: ben,
@@ -1656,29 +1853,53 @@
       baseDist = clamp(lockedTarget.dist + 42, 88, Math.round(225 * reachMult));
     }
     return {
-      x: clamp(p.x + Math.cos(angle) * baseDist, 26, LOGICAL_W - 26),
-      y: clamp(p.y + Math.sin(angle) * baseDist, 92, LOGICAL_H - 115)
+      x: clamp(p.x + Math.cos(angle) * baseDist, ARENA_MIN_X, ARENA_MAX_X),
+      y: clamp(p.y + Math.sin(angle) * baseDist, ARENA_MIN_Y, ARENA_MAX_Y)
     };
+  }
+
+  function hasCombatTargetAlongDash(startX, startY, endX, endY) {
+    var widthBonus = hasSeal('chang') ? 8 : 0;
+    for (var i = 0; i < state.projectiles.length; i++) {
+      var pr = state.projectiles[i];
+      if (!pr.deflected && pointToSegmentDist(pr.x, pr.y, startX, startY, endX, endY) <= pr.r + 32 + widthBonus) {
+        return true;
+      }
+    }
+    for (var j = 0; j < state.enemies.length; j++) {
+      var en = state.enemies[j];
+      if (en && en.hp > 0 && pointToSegmentDist(en.x, en.y, startX, startY, endX, endY) <= en.r + 28 + widthBonus) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function tryExecuteDash(angle, lockedTarget) {
     var p = state.player;
     if (!p || state.mode !== 'playing') return false;
     if (p.dashCooldown > 0 || p.dashAnim) {
-      state.bufferedDash = { angle: angle, expiresAt: state.gameTime + 0.24 };
+      queueBufferedAction('dash', angle);
       return false;
     }
 
     dismissBannerEarly();
     noteActionUsed();
     state.bufferedDash = null;
-    state.cueTimer = 0;
+    if (!state.ch2CoachActive) state.cueTimer = 0;
 
-    var startX = p.x;
-    var startY = p.y;
+    var startX = clamp(p.x, ARENA_MIN_X, ARENA_MAX_X);
+    var startY = clamp(p.y, ARENA_MIN_Y, ARENA_MAX_Y);
     var endPt = computeDashEndpoint(p, angle, lockedTarget);
     var endX = endPt.x;
     var endY = endPt.y;
+
+    // 向下斜斩/纵斩时若身处上层平台，自动开启穿台落刃，彻底消除卡台
+    var upperPl = Math.sin(angle) > 0.32 ? getStandingUpperPlatform(p) : null;
+    if (upperPl) {
+      p.dropThroughY = upperPl.y;
+      p.dropThroughTimer = 0.28;
+    }
 
     // 核心规则：随时可斩（绝无蓝条卡死），但出刀本身 0 无敌帧！出刀打断弹反架势；空挥硬直 0.24s 且不续滞空，命中才享极速连斩！
     // 先记录起手瞬间的真实滞空状态（必须在 p.grounded = false 之前采样，根治孤鸿印平地恒双伤！）
@@ -2014,7 +2235,7 @@
     var p = state.player;
     if (!p || state.mode !== 'playing') return false;
     if (p.parryCooldown > 0) {
-      state.bufferedParryUntil = state.gameTime + 0.14;
+      queueBufferedAction('parry', null);
       return false;
     }
     dismissBannerEarly();
@@ -2034,7 +2255,8 @@
 
     for (var i = 0; i < state.projectiles.length; i++) {
       var pr = state.projectiles[i];
-      if (!pr.deflected && Math.hypot(pr.x - p.x, pr.y - p.y) <= 84) {
+      var prParryR = (pr.isCoachArrow && state.ch2CoachActive) ? 98 : 88;
+      if (!pr.deflected && Math.hypot(pr.x - p.x, pr.y - p.y) <= prParryR) {
         deflectProjectile(pr, true, false);
         deflectedCount++;
       }
@@ -2082,14 +2304,55 @@
       state.lightCutCount += 1;
       addTrauma(0.16);
       syncHud();
+    } else {
+      // 显式弹反时机反馈：区分「偏早」（威胁尚在逼近）与「偏晚」（刚受创或飞矢刚掠过）
+      var earlyThreat = false;
+      var lateArrow = false;
+      for (var pi2 = 0; pi2 < state.projectiles.length; pi2++) {
+        var pr2 = state.projectiles[pi2];
+        if (pr2.deflected) continue;
+        var pd = Math.hypot(pr2.x - p.x, pr2.y - p.y);
+        var dot = (p.x - pr2.x) * pr2.vx + (p.y - pr2.y) * pr2.vy;
+        if (dot > 0 && pd > 84 && pd <= 240) {
+          earlyThreat = true;
+          break;
+        } else if (dot <= 0 && pd <= 125) {
+          lateArrow = true;
+        }
+      }
+      if (!earlyThreat) {
+        for (var ei2 = 0; ei2 < state.enemies.length; ei2++) {
+          var en2 = state.enemies[ei2];
+          if (!en2 || en2.hp <= 0 || en2.stunTimer > 0) continue;
+          if ((en2.aiState === 'windup' || en2.aiState === 'aim' || en2.aiState === 'iaido_windup') && Math.hypot(en2.x - p.x, en2.y - p.y) <= 200) {
+            earlyThreat = true;
+            break;
+          }
+        }
+      }
+      if (earlyThreat) {
+        spawnFloatingText(p.x, p.y - 44, '偏早', '#b86b1b', 1.08);
+        if (state.ch2CoachActive) {
+          p.parryCooldown = Math.min(p.parryCooldown, 0.16);
+        }
+      } else if (lateArrow || (performance.now() - state.lastHurtMs <= 340)) {
+        spawnFloatingText(p.x, p.y - 44, '偏晚', '#a62519', 1.08);
+      }
     }
     return true;
   }
 
   function grantParryReward(p, perfect, count, wakeAllEchoes) {
     state.cueTimer = 0;
+    if (state.ch2CoachActive) {
+      state.ch2CoachActive = false;
+      state.ch2CoachArrow = null;
+    }
     state.parries += count;
-    if (perfect) state.perfectParryCount += count;
+    if (perfect) {
+      state.perfectParryCount += count;
+      spawnFloatingText(p.x, p.y - 46, '完美弹反!', '#d69824', 1.20);
+    }
     p.charges = p.maxCharges;
     if (wakeAllEchoes) {
       // 主动轻点/空格弹反：满回慢镜 + 缩减连弹冷却 + 每 5 次主动弹反回 1 瓣（修罗 1 瓣档天然无回血）
@@ -2151,6 +2414,12 @@
 
   function deflectProjectile(pr, perfect, grantStandaloneReward) {
     pr.deflected = true;
+    if (pr.isCoachArrow) {
+      pr.isCoachArrow = false;
+      state.ch2CoachActive = false;
+      state.ch2CoachArrow = null;
+      state.cueTimer = 0;
+    }
     pr.color = '#d69824';
     var nearest = null;
     var bestD = Infinity;
@@ -2346,9 +2615,9 @@
   }
 
   // 统一圆斩兜底：早按 2 帧靠 parryTimer 挡下突袭同样执行反杀/震伞/破甲！
-  function hurtPlayer(sourceX, attacker) {
+  function hurtPlayer(sourceX, attacker, fromCoachArrow) {
     var p = state.player;
-    if (!p || p.invulnTimer > 0 || state.mode !== 'playing' || !state.enemies.length) return;
+    if (!p || state.mode !== 'playing' || !state.enemies.length) return;
 
     if (p.parryTimer > 0) {
       if (attacker) {
@@ -2357,6 +2626,29 @@
       }
       grantParryReward(p, true, 1, true);
       return;
+    }
+
+    if (p.spawnShieldTimer > 0) {
+      if (fromCoachArrow || state.ch2CoachActive) {
+        state.ch2CoachActive = false;
+        state.ch2CoachArrow = null;
+        state.cueTimer = 0;
+        spawnFloatingText(p.x, p.y - 44, '偏晚', '#a62519', 1.08);
+      } else {
+        spawnFloatingText(p.x, p.y - 38, '墨盾护体', '#355e52', 0.94);
+      }
+      spawnParticles(p.x, p.y, 10, '#355e52', 45, 135, 2, 4.5, 65);
+      return;
+    }
+
+    if (p.invulnTimer > 0) return;
+
+    state.lastHurtMs = performance.now();
+    var wasCoachMiss = !!(fromCoachArrow || state.ch2CoachActive);
+    if (state.ch2CoachActive) {
+      state.ch2CoachActive = false;
+      state.ch2CoachArrow = null;
+      state.cueTimer = 0;
     }
 
     p.hp -= 1;
@@ -2376,7 +2668,13 @@
     global.BladeAudio.playHurt();
     triggerHaptic(14);
     spawnParticles(p.x, p.y, 18, '#d43828', 60, 220, 3, 7, 240);
-    spawnFloatingText(p.x, p.y - 28, '受创！', '#a62519', 1.15);
+    if (wasCoachMiss) {
+      spawnFloatingText(p.x, p.y - 44, '偏晚', '#a62519', 1.12);
+    } else if (p.parryCooldown > 0.08) {
+      spawnFloatingText(p.x, p.y - 44, '偏早', '#b86b1b', 1.10);
+    } else {
+      spawnFloatingText(p.x, p.y - 28, '受创！', '#a62519', 1.15);
+    }
     syncHud();
 
     if (p.hp <= 0) finishRun(false);
@@ -2511,10 +2809,12 @@
     }
     ui.sealDraftList.innerHTML = html;
     ui.screenSealDraft.classList.remove('hidden');
+    applyOverlayClickLock(ui.screenSealDraft, 'sealDraftLockUntil', CLICK_LOCK_MS);
   }
 
   function chooseSealOption(choiceIndex) {
     if (state.mode !== 'seal_draft' || !state.sealDraft) return false;
+    if (performance.now() < state.sealDraftLockUntil) return false;
     var draft = state.sealDraft;
     var picked = draft.choices[choiceIndex];
     if (!picked) return false;
@@ -2801,6 +3101,7 @@
     ui.resCombo.textContent = String(state.maxCombo);
     ui.resParries.textContent = String(state.parries);
     ui.screenResult.classList.remove('hidden');
+    applyOverlayClickLock(ui.screenResult, 'resultLockUntil', CLICK_LOCK_MS);
   }
 
   function stepSimulation(dt) {
@@ -2816,11 +3117,11 @@
     state.camZoom += (state.camTargetZoom - state.camZoom) * (1 - Math.exp(-10 * dt));
     state.camTargetZoom += (1.0 - state.camTargetZoom) * (1 - Math.exp(-5 * dt));
 
-    // 凝神慢镜时相机柔和朝瞄准方向牵引 8px，拉升居合空间张力
+    // 凝神慢镜时相机柔和朝瞄准方向牵引 6px，拉升居合空间张力且不裁边
     var leadGoalX = (state.mode === 'playing' && state.pointerActive && state.dragMoved && !state.dragCanceled)
-      ? Math.cos(state.aimAngle) * 8.5 : 0;
+      ? Math.cos(state.aimAngle) * 6.0 : 0;
     var leadGoalY = (state.mode === 'playing' && state.pointerActive && state.dragMoved && !state.dragCanceled)
-      ? Math.sin(state.aimAngle) * 7.5 : 0;
+      ? Math.sin(state.aimAngle) * 6.0 : 0;
     state.camLeadX += (leadGoalX - state.camLeadX) * (1 - Math.exp(-9 * dt));
     state.camLeadY += (leadGoalY - state.camLeadY) * (1 - Math.exp(-9 * dt));
 
@@ -2859,7 +3160,7 @@
               var prevTY = tp.y;
               tp.vx *= Math.exp(-4.5 * dt);
               tp.vy = Math.min(480, tp.vy + 820 * dt);
-              tp.x = clamp(tp.x + tp.vx * dt, 24, LOGICAL_W - 24);
+              tp.x = clamp(tp.x + tp.vx * dt, ARENA_MIN_X, ARENA_MAX_X);
               tp.y += tp.vy * dt;
               if (tp.vy >= 0) {
                 for (var tpi = 0; tpi < state.platforms.length; tpi++) {
@@ -2882,7 +3183,7 @@
               }
             } else {
               tp.vx *= Math.exp(-12 * dt);
-              tp.x = clamp(tp.x + tp.vx * dt, 24, LOGICAL_W - 24);
+              tp.x = clamp(tp.x + tp.vx * dt, ARENA_MIN_X, ARENA_MAX_X);
             }
           }
           updatePlayerSash(tp, dt);
@@ -2974,46 +3275,114 @@
 
     var p = state.player;
     var nowMs = performance.now();
+    if (p && p.focusCooldown > 0) {
+      p.focusCooldown = Math.max(0, p.focusCooldown - dt);
+    }
     // 原地长按 >=165ms 即可进入凝神慢镜（短点 <165ms 松手仍瞬发弹反，绝不让新手原地按住无反应！）
     if (state.pointerActive && !state.dragEntered && !state.dragCanceled && !state.holdSlowMo && (nowMs - state.pointerDownAt >= 165)) {
       state.holdSlowMo = true;
     }
-    var aimingSlow = state.pointerActive && (state.dragMoved || state.holdSlowMo) && !state.dragCanceled && p;
+    var aimingSlow = ((state.pointerActive && (state.dragMoved || state.holdSlowMo) && !state.dragCanceled) || state.keySlowMo) && p;
     var targetScale = 1.0;
     var slowAudio = false;
+    var autoReleaseDash = null;
     if (nowMs < state.hitstopUntil) {
       targetScale = 0.04;
     } else if (aimingSlow) {
-      if (state.surgeTime > 0) {
-        p.focus = 1.0;
-        targetScale = 0.18;
+      var canSlow = state.surgeTime > 0 || (p.focus > 0 && p.focusCooldown <= 0);
+      if (canSlow) {
+        // 按真实流逝时间（未缩放 dt）消耗凝神，单次连续慢镜硬上限 ~3.6s，杜绝无限慢镜拖局
+        state.slowMoHoldReal += dt;
+        if (state.surgeTime > 0) {
+          p.focus = 1.0;
+        } else {
+          p.focus = Math.max(0, p.focus - dt / SLOWMO_MAX_HOLD_SEC);
+        }
+        targetScale = 0.20;
         slowAudio = true;
-      } else if (p.focus > 0.01) {
-        p.focus = Math.max(0, p.focus - dt / 1.15);
-        targetScale = 0.18;
-        slowAudio = true;
+        if ((state.surgeTime <= 0 && p.focus <= 0.005) || state.slowMoHoldReal >= SLOWMO_MAX_HOLD_SEC) {
+          p.focus = 0;
+          p.focusCooldown = SLOWMO_EXHAUST_CD;
+          targetScale = 1.0;
+          slowAudio = false;
+          if (state.pointerActive) {
+            var shouldDash = state.dragEntered && !state.dragCanceled;
+            var releaseAng = state.aimAngle;
+            var releaseLocked = state.aimLockedTarget;
+            resetPointerState();
+            if (shouldDash) {
+              autoReleaseDash = { angle: releaseAng, locked: releaseLocked };
+              spawnFloatingText(p.x, p.y - 42, '凝神终 · 破鞘！', '#b86b1b', 0.96);
+            } else {
+              spawnFloatingText(p.x, p.y - 42, '凝神耗尽', '#a62519', 0.96);
+            }
+          } else if (state.keySlowMo) {
+            state.keySlowMo = false;
+            state.slowMoHoldReal = 0;
+            spawnFloatingText(p.x, p.y - 42, '凝神耗尽', '#a62519', 0.96);
+          }
+        }
       } else {
-        p.focus = 0;
         targetScale = 1.0;
+        slowAudio = false;
+        if (!state.focusWarnedThisPress) {
+          state.focusWarnedThisPress = true;
+          spawnFloatingText(p.x, p.y - 42, '凝神不足 · 斩敌充能', '#a62519', 0.92);
+        }
       }
-    } else if (p && p.focus < 1.0) {
-      p.focus = Math.min(1.0, p.focus + dt * 0.24);
-    }
-    if (state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowCue) {
-      var first = state.projectiles.some(function (pr) {
-        return !pr.deflected && Math.hypot(pr.x - p.x, pr.y - p.y) <= 110;
-      });
-      if (first) {
-        state.firstArrowCue = true;
-        if (!state.parries && !p.parryTimer) state.cueTimer = 0.44;
+    } else {
+      state.slowMoHoldReal = 0;
+      if (p && p.focus < 1.0 && p.focusCooldown <= 0) {
+        p.focus = Math.min(1.0, p.focus + dt * 0.26);
       }
     }
-    if (state.cueTimer > 0) {
+
+    // 第二折首箭弹反教学：来箭临近弹反圈时触发一次性 0.35× 慢镜 + 金圈提示
+    if (state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowCue && p) {
+      for (var ca = 0; ca < state.projectiles.length; ca++) {
+        var cpr = state.projectiles[ca];
+        if (!cpr.deflected && cpr.isCoachArrow) {
+          var cDist = Math.hypot(cpr.x - p.x, cpr.y - p.y);
+          var cDot = (p.x - cpr.x) * cpr.vx + (p.y - cpr.y) * cpr.vy;
+          if (cDot > 0 && cDist <= 195) {
+            state.firstArrowCue = true;
+            state.ch2CoachActive = true;
+            state.ch2CoachArrow = cpr;
+            state.cueTimer = 2.8;
+            break;
+          }
+        }
+      }
+    }
+    if (state.ch2CoachActive) {
+      var coachPr = state.ch2CoachArrow;
+      var coachAlive = coachPr && !coachPr.deflected && state.projectiles.indexOf(coachPr) !== -1;
+      var coachDist = (coachAlive && p) ? Math.hypot(coachPr.x - p.x, coachPr.y - p.y) : Infinity;
+      var coachDot = (coachAlive && p) ? ((p.x - coachPr.x) * coachPr.vx + (p.y - coachPr.y) * coachPr.vy) : -1;
+      if (!coachAlive || state.cueTimer <= 0 || coachDist > 240) {
+        state.ch2CoachActive = false;
+        state.ch2CoachArrow = null;
+        state.cueTimer = 0;
+      } else if (coachDot < 0 && coachDist > 42) {
+        // 教学箭已从身侧掠过未弹反：清晰反馈「偏晚」并退出教学慢镜
+        state.ch2CoachActive = false;
+        state.ch2CoachArrow = null;
+        state.cueTimer = 0;
+        spawnFloatingText(p.x, p.y - 44, '偏晚', '#a62519', 1.08);
+      } else {
+        state.cueTimer = Math.max(0, state.cueTimer - dt);
+        targetScale = Math.min(targetScale, 0.35);
+      }
+    } else if (state.cueTimer > 0) {
       state.cueTimer = Math.max(0, state.cueTimer - dt);
-      targetScale = Math.min(targetScale, 0.40);
+      targetScale = Math.min(targetScale, 0.35);
     }
     global.BladeAudio.setSlowMo(slowAudio);
     updateParrySealUI();
+
+    if (autoReleaseDash) {
+      tryExecuteDash(autoReleaseDash.angle, autoReleaseDash.locked);
+    }
 
     state.timeScale = targetScale;
     var gdt = dt * state.timeScale;
@@ -3082,23 +3451,98 @@
       }
     }
 
-    if (state.bufferedDash && state.gameTime <= state.bufferedDash.expiresAt) {
-      if (p.dashCooldown <= 0 && !p.dashAnim) {
-        var b = state.bufferedDash;
-        state.bufferedDash = null;
-        var bufferedAngle = computeAssistedAngle(b.angle);
-        tryExecuteDash(bufferedAngle, state.aimLockedTarget);
-        state.aimLockedTarget = null;
-      }
-    } else if (state.bufferedDash && state.gameTime > state.bufferedDash.expiresAt) {
-      state.bufferedDash = null;
-    }
+    processInputBuffer();
+  }
 
-    if (state.bufferedParryUntil > 0 && state.gameTime <= state.bufferedParryUntil) {
-      if (p.parryCooldown <= 0) {
-        state.bufferedParryUntil = 0;
-        tryExecuteParry();
+  function queueBufferedAction(type, angle) {
+    var exp = performance.now() + INPUT_BUFFER_MS;
+    for (var i = 0; i < state.inputBuffer.length; i++) {
+      if (state.inputBuffer[i].type === type) {
+        state.inputBuffer[i].expiresAt = exp;
+        state.inputBuffer[i].angle = angle;
+        return;
       }
+    }
+    state.inputBuffer.push({ type: type, angle: angle, expiresAt: exp });
+  }
+
+  function computeKeyboardDashAngle() {
+    var p = state.player;
+    var dx = (state.keys.ArrowRight || state.keys.KeyD ? 1 : 0) - (state.keys.ArrowLeft || state.keys.KeyA ? 1 : 0);
+    var dy = (state.keys.ArrowDown || state.keys.KeyS ? 1 : 0) - (state.keys.ArrowUp || state.keys.KeyW ? 1 : 0);
+    if (dx !== 0 || dy !== 0) {
+      var raw = Math.atan2(dy, dx);
+      return computeAssistedAngle(raw, 0.52);
+    }
+    // 未按方向键时优先自动锁定附近可斩敌/飞矢（优先面朝方向，兼顾近身突袭），让纯键盘操作与划屏同等流畅
+    if (p) {
+      var best = null;
+      var bestScore = Infinity;
+      for (var j = 0; j < state.projectiles.length; j++) {
+        var pr = state.projectiles[j];
+        if (pr.deflected) continue;
+        var pd = Math.hypot(pr.x - p.x, pr.y - p.y);
+        if (pd >= 16 && pd <= 240) {
+          var pScore = pd * 0.72;
+          if (pScore < bestScore) { bestScore = pScore; best = { x: pr.x, y: pr.y, dist: pd, ref: pr }; }
+        }
+      }
+      for (var i = 0; i < state.enemies.length; i++) {
+        var en = state.enemies[i];
+        if (!en || en.hp <= 0 || isRedLethalAttack(en)) continue;
+        var ed = Math.hypot(en.x - p.x, en.y - p.y);
+        if (ed >= 16 && ed <= 265) {
+          var sameSide = ((en.x - p.x) * p.facing >= -16) ? 1.0 : 1.32;
+          var eScore = ed * sameSide;
+          if (eScore < bestScore) { bestScore = eScore; best = { x: en.x, y: en.y, dist: ed, ref: en }; }
+        }
+      }
+      if (best) {
+        var lockAng = Math.atan2(best.y - p.y, best.x - p.x);
+        state.aimLockedTarget = { x: best.x, y: best.y, angle: lockAng, dist: best.dist, ref: best.ref };
+        return lockAng;
+      }
+    }
+    state.aimLockedTarget = null;
+    return (p && p.facing > 0) ? -0.35 : -Math.PI + 0.35;
+  }
+
+  function processInputBuffer() {
+    var p = state.player;
+    if (!p || state.mode !== 'playing' || state.inputBuffer.length === 0) return;
+    var nowMs = performance.now();
+    for (var i = 0; i < state.inputBuffer.length; ) {
+      var act = state.inputBuffer[i];
+      if (nowMs > act.expiresAt) {
+        state.inputBuffer.splice(i, 1);
+        continue;
+      }
+      var consumed = false;
+      if (act.type === 'parry' && p.parryCooldown <= 0) {
+        state.inputBuffer.splice(i, 1);
+        tryExecuteParry();
+        consumed = true;
+      } else if (act.type === 'drop' && !p.dashAnim && getStandingUpperPlatform(p)) {
+        state.inputBuffer.splice(i, 1);
+        triggerPlatformDrop(p);
+        consumed = true;
+      } else if (act.type === 'jump' && !p.dashAnim && (p.grounded || p.coyoteTimer > 0)) {
+        state.inputBuffer.splice(i, 1);
+        p.vy = -385;
+        p.grounded = false;
+        p.coyoteTimer = 0;
+        p.scaleX = 0.82;
+        p.scaleY = 1.24;
+        consumed = true;
+      } else if (act.type === 'dash' && p.dashCooldown <= 0 && !p.dashAnim) {
+        state.inputBuffer.splice(i, 1);
+        var ang = typeof act.angle === 'number' ? computeAssistedAngle(act.angle) : computeKeyboardDashAngle();
+        tryExecuteDash(ang, state.aimLockedTarget);
+        state.aimLockedTarget = null;
+        consumed = true;
+      }
+      if (!consumed) i++;
+      if (state.mode !== 'playing') break;
     }
   }
 
@@ -3110,6 +3554,7 @@
         state.pendingSpawns.splice(i, 1);
         var en = createEnemy(sp.def);
         state.enemies.push(en);
+        if (sp.grantShield) grantSpawnShield(1.3);
         spawnParticles(en.x, en.y, 14, '#1a1f27', 40, 150, 2, 6, 80);
         syncHud();
       }
@@ -3187,6 +3632,8 @@
 
     if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.spawnShieldTimer > 0) p.spawnShieldTimer = Math.max(0, p.spawnShieldTimer - realDt);
+    if (p.dropThroughTimer > 0) p.dropThroughTimer = Math.max(0, p.dropThroughTimer - dt);
     if (p.parryTimer > 0) p.parryTimer = Math.max(0, p.parryTimer - dt);
     if (p.parryCooldown > 0) p.parryCooldown = Math.max(0, p.parryCooldown - dt);
     if (p.perfectParryFlash > 0) p.perfectParryFlash = Math.max(0, p.perfectParryFlash - realDt);
@@ -3202,8 +3649,8 @@
       da.elapsed += realDt;
       var prog = clamp(da.elapsed / da.dur, 0, 1);
       var eased = 1 - Math.pow(1 - prog, 3);
-      p.x = da.x1 + (da.x2 - da.x1) * eased;
-      p.y = da.y1 + (da.y2 - da.y1) * eased;
+      p.x = clamp(da.x1 + (da.x2 - da.x1) * eased, ARENA_MIN_X, ARENA_MAX_X);
+      p.y = clamp(da.y1 + (da.y2 - da.y1) * eased, ARENA_MIN_Y, ARENA_MAX_Y);
       state.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.24, maxLife: 0.24 });
       if (prog >= 1) {
         if (da.bounceVx !== null) {
@@ -3235,19 +3682,24 @@
     p.vy = Math.min(540, p.vy + grav * dt);
 
     var prevY = p.y;
-    p.x = clamp(p.x + p.vx * dt, 22, LOGICAL_W - 22);
-    p.y += p.vy * dt;
+    p.x = clamp(p.x + p.vx * dt, ARENA_MIN_X, ARENA_MAX_X);
+    p.y = clamp(p.y + p.vy * dt, ARENA_MIN_Y, LOGICAL_H - 102);
 
+    var lowestY = getLowestPlatformY();
     var wasGrounded = p.grounded;
     p.grounded = false;
     if (p.vy >= 0) {
       for (var i = 0; i < state.platforms.length; i++) {
         var pl = state.platforms[i];
+        if (p.dropThroughTimer > 0 && pl.y < lowestY - 12 && pl.y <= p.dropThroughY + 8) {
+          continue;
+        }
         if (p.x >= pl.x - 10 && p.x <= pl.x + pl.w + 10) {
           if (prevY + p.r <= pl.y + 8 && p.y + p.r >= pl.y) {
             p.y = pl.y - p.r;
             p.vy = 0;
             p.grounded = true;
+            p.dropThroughTimer = 0;
             if (!wasGrounded) {
               p.scaleX = 1.24;
               p.scaleY = 0.78;
@@ -3381,8 +3833,9 @@
       }
 
       if (en.type === 'footman' || en.type === 'umbrella') {
-        var pMinX = en.homePlat ? en.homePlat.x + 16 : 36;
-        var pMaxX = en.homePlat ? en.homePlat.x + en.homePlat.w - 16 : LOGICAL_W - 36;
+        var eb = getEnemyXBounds(en);
+        var pMinX = eb.minX;
+        var pMaxX = eb.maxX;
         if (en.aiState === 'idle') {
           en.aiTimer -= paceDt;
           // 第一折新手缓坡仅温和迈步；第二折起高速逼近压缩站桩空间
@@ -3507,6 +3960,30 @@
         var bossIdx = state.enemies.indexOf(en);
         i = bossIdx === -1 ? Math.min(i, state.enemies.length) : Math.min(i, bossIdx);
       }
+
+      // 严格竞技场边距钳制 + 2.5s 越界/卡边自救看门狗（墨烟瞬回场内合法平台）
+      if (state.enemies.indexOf(en) !== -1 && en.hp > 0) {
+        var bnd = getEnemyXBounds(en);
+        var outOfArena = (en.x < bnd.margin || en.x > LOGICAL_W - bnd.margin || en.y < ARENA_MIN_Y || en.y > ARENA_MAX_Y);
+        en.x = clamp(en.x, bnd.margin, LOGICAL_W - bnd.margin);
+        if (en.type === 'boss') {
+          en.y = clamp(en.y, 130, LOGICAL_H - 155);
+        } else {
+          en.y = clamp(en.y, ARENA_MIN_Y, ARENA_MAX_Y);
+        }
+        var pinnedAtEdge = (en.type === 'footman' || en.type === 'umbrella') && en.homePlat && en.aiState === 'idle' &&
+          ((en.x <= bnd.minX + 3 && dx < -38) || (en.x >= bnd.maxX - 3 && dx > 38));
+        var unreachableStraggler = en.type !== 'boss' && state.enemies.length <= 2 && en.aiState === 'idle' &&
+          Math.abs(dy) > 155 && dist > 235;
+        if (outOfArena || (en.type !== 'boss' && !en.grounded) || pinnedAtEdge || unreachableStraggler) {
+          en.offEdgeTimer = (en.offEdgeTimer || 0) + dt;
+          if (en.offEdgeTimer >= 2.5) {
+            relocateEnemyInArena(en);
+          }
+        } else {
+          en.offEdgeTimer = Math.max(0, (en.offEdgeTimer || 0) - dt * 2.5);
+        }
+      }
     }
   }
 
@@ -3616,13 +4093,21 @@
   }
 
   function fireArrow(x, y, angle, speed, isGold) {
+    var coachArrow = false;
+    var effSpeed = speed;
+    if (!isGold && state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowFired) {
+      state.firstArrowFired = true;
+      coachArrow = true;
+      effSpeed = speed * 0.78;
+    }
     state.projectiles.push({
       x: x, y: y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      r: isGold ? 9 : 7,
+      vx: Math.cos(angle) * effSpeed,
+      vy: Math.sin(angle) * effSpeed,
+      r: (isGold || coachArrow) ? 9 : 7,
       deflected: false,
-      color: isGold ? '#d69824' : '#d43828',
+      isCoachArrow: coachArrow,
+      color: (isGold || coachArrow) ? '#d69824' : '#d43828',
       life: 3.5
     });
   }
@@ -3642,15 +4127,17 @@
       }
 
       if (!pr.deflected) {
-        if (p.parryTimer > 0 && Math.hypot(pr.x - p.x, pr.y - p.y) <= 80) {
+        var activeParryR = (pr.isCoachArrow && state.ch2CoachActive) ? 94 : 84;
+        if (p.parryTimer > 0 && Math.hypot(pr.x - p.x, pr.y - p.y) <= activeParryR) {
           deflectProjectile(pr, true, true);
           i = Math.min(i, state.projectiles.length);
           if (state.mode !== 'playing') break;
           continue;
         }
         if (Math.hypot(pr.x - p.x, pr.y - p.y) <= pr.r + p.r - 3) {
+          var hitCoach = !!pr.isCoachArrow;
           state.projectiles.splice(i, 1);
-          hurtPlayer(pr.x, null);
+          hurtPlayer(pr.x, null, hitCoach);
           i = Math.min(i, state.projectiles.length);
           if (state.mode !== 'playing') break;
           continue;
@@ -3791,7 +4278,7 @@
       ctx.fillRect(bx, by, bw, bh);
     }
 
-    if (state.mode === 'playing' && state.pointerActive && (state.dragMoved || state.holdSlowMo) && !state.dragCanceled) {
+    if (state.mode === 'playing' && state.player && ((state.pointerActive && (state.dragMoved || state.holdSlowMo) && !state.dragCanceled) || state.keySlowMo) && (state.player.focus > 0.005 || state.surgeTime > 0)) {
       var vg = ctx.createRadialGradient(LOGICAL_W * 0.5, LOGICAL_H * 0.5, 115, LOGICAL_W * 0.5, LOGICAL_H * 0.5, 460);
       vg.addColorStop(0, 'rgba(22,26,33,0)');
       vg.addColorStop(1, 'rgba(22,26,33,0.44)');
@@ -4766,7 +5253,59 @@
       drawCalligraphicArc(34, state.realTime * 6 + Math.PI, 1.96, 2, '#a8321b', 0.9);
       ctx.translate(-p.x, -p.y);
     }
-    if (p.canCounter && !p.dashAnim) {
+    if (state.ch2CoachActive && state.ch2CoachArrow) {
+      var cArrow = state.ch2CoachArrow;
+      var cDist = Math.hypot(cArrow.x - p.x, cArrow.y - p.y);
+      var inZone = cDist <= 96;
+      var ringR = 86;
+      var pulse = 0.5 + 0.5 * Math.sin(state.realTime * (inZone ? 26 : 12));
+
+      // 发光金色弹反圈（进入可弹区即亮金闪烁，未到前配外圈收缩示距）
+      var glowG = ctx.createRadialGradient(p.x, p.y, ringR - 14, p.x, p.y, ringR + 14);
+      glowG.addColorStop(0, 'rgba(240, 190, 79, 0)');
+      glowG.addColorStop(0.5, inZone ? ('rgba(255, 214, 102, ' + (0.32 + pulse * 0.28).toFixed(2) + ')') : 'rgba(224, 174, 68, 0.16)');
+      glowG.addColorStop(1, 'rgba(240, 190, 79, 0)');
+      ctx.fillStyle = glowG;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, ringR + 14, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = inZone ? ('rgba(255, 224, 128, ' + (0.85 + pulse * 0.15).toFixed(2) + ')') : 'rgba(214, 152, 36, 0.72)';
+      ctx.lineWidth = inZone ? 4.2 : 2.6;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = inZone ? 'rgba(255, 252, 234, 0.96)' : 'rgba(255, 245, 212, 0.65)';
+      ctx.lineWidth = inZone ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, ringR - 3.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (cDist > ringR) {
+        ctx.strokeStyle = 'rgba(212, 56, 40, 0.52)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.min(185, cDist), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 宣纸乌丝题签提示（高对比清晰可读，纯国风水墨样式）
+      var coachLabel = '金圈闪亮时划刃/按空格弹反';
+      var coachX = clamp(p.x, 122, LOGICAL_W - 122);
+      var coachY = Math.max(136, p.y - 108);
+      ctx.fillStyle = inZone ? 'rgba(166, 37, 25, 0.94)' : 'rgba(26, 21, 17, 0.88)';
+      ctx.fillRect(coachX - 108, coachY - 15, 216, 26);
+      ctx.strokeStyle = inZone ? '#ffe394' : 'rgba(223, 186, 107, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(coachX - 106.5, coachY - 13.5, 213, 23);
+      ctx.fillStyle = '#fff8e6';
+      ctx.font = '800 12px "STSong", "Songti SC", "PingFang SC", serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(coachLabel, coachX, coachY + 2.5);
+    } else if (p.canCounter && !p.dashAnim) {
       var pulseR = 37 + Math.sin(state.realTime * 22) * 2.5;
       ctx.strokeStyle = 'rgba(182, 42, 28, 0.90)';
       ctx.lineWidth = 2.6;
@@ -5134,26 +5673,33 @@
     ctx.save();
     // 原地长按进入凝神慢镜：亮起金色凝神环 + 轻提示「拖动瞄准」
     if (state.holdSlowMo && !state.dragMoved) {
-      ctx.strokeStyle = p.focus <= 0.01 ? 'rgba(212, 56, 40, 0.58)' : 'rgba(30, 25, 21, 0.22)';
-      ctx.lineWidth = 3.2;
+      var holdFrac = clamp(p.focus, 0, 1);
+      var holdLow = holdFrac <= 0.30 && state.surgeTime <= 0;
+      ctx.strokeStyle = holdFrac <= 0.01 ? 'rgba(212, 56, 40, 0.58)' : 'rgba(30, 25, 21, 0.26)';
+      ctx.lineWidth = 4.0;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 29, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 31, 0, Math.PI * 2);
       ctx.stroke();
-      if (p.focus > 0.01) {
-        ctx.strokeStyle = p.focus > 0.25 ? '#d69824' : '#d43828';
-        ctx.lineWidth = 3.2;
+      if (holdFrac > 0.01) {
+        var hEnd = -Math.PI * 0.5 + Math.PI * 2 * holdFrac;
+        ctx.strokeStyle = holdLow ? '#d43828' : '#e2a832';
+        ctx.lineWidth = 4.0;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 29, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * p.focus);
+        ctx.arc(p.x, p.y, 31, -Math.PI * 0.5, hEnd);
         ctx.stroke();
+        ctx.fillStyle = '#fff8e6';
+        ctx.beginPath();
+        ctx.arc(p.x + Math.cos(hEnd) * 31, p.y + Math.sin(hEnd) * 31, 2.8, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.font = '800 11px "STSong", "Songti SC", serif';
       ctx.textAlign = 'center';
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(246, 239, 224, 0.92)';
-      var holdLabel = p.focus > 0.01 ? '凝神中 · 拖动出刀' : '凝神耗尽 · 实速';
-      ctx.strokeText(holdLabel, clamp(p.x, 56, LOGICAL_W - 56), p.y - 38);
-      ctx.fillStyle = p.focus > 0.01 ? '#8c5e18' : '#a62519';
-      ctx.fillText(holdLabel, clamp(p.x, 56, LOGICAL_W - 56), p.y - 38);
+      var holdLabel = holdFrac <= 0.01 ? '凝神耗尽 · 实速' : (holdLow ? '凝神将尽 · 速出刀' : '凝神中 · 拖动出刀');
+      ctx.strokeText(holdLabel, clamp(p.x, 56, LOGICAL_W - 56), p.y - 40);
+      ctx.fillStyle = holdLow ? '#a62519' : '#8c5e18';
+      ctx.fillText(holdLabel, clamp(p.x, 56, LOGICAL_W - 56), p.y - 40);
       ctx.restore();
       return;
     }
@@ -5190,27 +5736,55 @@
     var drawEndX = blockPrev ? blockPrev.x : endPt.x;
     var drawEndY = blockPrev ? blockPrev.y : endPt.y;
 
-    // 凝神慢镜精力底槽 + 动态金弧（耗尽时红圈警示实速！）
-    ctx.strokeStyle = p.focus <= 0.01 ? 'rgba(212, 56, 40, 0.58)' : 'rgba(22, 26, 33, 0.2)';
-    ctx.lineWidth = 3.2;
+    // 凝神慢镜精力底槽 + 动态金弧与流光端珠（按真实时间清晰回落，低余量朱红警示！）
+    var fFrac = clamp(p.focus, 0, 1);
+    var fLow = fFrac <= 0.30 && state.surgeTime <= 0;
+    ctx.strokeStyle = fFrac <= 0.01 ? 'rgba(212, 56, 40, 0.58)' : 'rgba(22, 26, 33, 0.26)';
+    ctx.lineWidth = 4.0;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 28, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, 31, 0, Math.PI * 2);
     ctx.stroke();
 
-    if (p.focus > 0.01) {
-      ctx.strokeStyle = p.focus > 0.25 ? '#d69824' : '#d43828';
-      ctx.lineWidth = 3.2;
+    if (fFrac > 0.01) {
+      var fEnd = -Math.PI * 0.5 + Math.PI * 2 * fFrac;
+      ctx.strokeStyle = fLow ? '#d43828' : '#e2a832';
+      ctx.lineWidth = 4.0;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 28, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * p.focus);
+      ctx.arc(p.x, p.y, 31, -Math.PI * 0.5, fEnd);
       ctx.stroke();
+      ctx.fillStyle = '#fff8e6';
+      ctx.beginPath();
+      ctx.arc(p.x + Math.cos(fEnd) * 31, p.y + Math.sin(fEnd) * 31, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      if (fLow) {
+        ctx.font = '800 10.5px "STSong", "Songti SC", serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(246, 239, 224, 0.92)';
+        ctx.strokeText('凝神将尽', clamp(p.x, 50, LOGICAL_W - 50), p.y - 39);
+        ctx.fillStyle = '#a62519';
+        ctx.fillText('凝神将尽', clamp(p.x, 50, LOGICAL_W - 50), p.y - 39);
+      }
     } else {
       ctx.font = '800 10.5px "PingFang SC", "Songti SC", serif';
       ctx.textAlign = 'center';
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(246, 239, 224, 0.92)';
-      ctx.strokeText('凝神耗尽 · 实速', clamp(p.x, 50, LOGICAL_W - 50), p.y - 36);
+      ctx.strokeText('凝神耗尽 · 实速', clamp(p.x, 50, LOGICAL_W - 50), p.y - 39);
       ctx.fillStyle = '#a62519';
-      ctx.fillText('凝神耗尽 · 实速', clamp(p.x, 50, LOGICAL_W - 50), p.y - 36);
+      ctx.fillText('凝神耗尽 · 实速', clamp(p.x, 50, LOGICAL_W - 50), p.y - 39);
+    }
+
+    // 上层平台垂直下滑提示「落刃下台」
+    var rawDownAng = Math.atan2(state.dragCurrY - state.dragStartY, state.dragCurrX - state.dragStartX);
+    if (!blockPrev && !state.aimLockedTarget && Math.sin(rawDownAng) > 0.72 && getStandingUpperPlatform(p) && !hasCombatTargetAlongDash(p.x, p.y, endPt.x, endPt.y)) {
+      ctx.font = '800 11px "STSong", "Songti SC", serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(246, 239, 224, 0.94)';
+      ctx.strokeText('松手 · 落刃下台', clamp(p.x, 56, LOGICAL_W - 56), p.y + 42);
+      ctx.fillStyle = '#355e52';
+      ctx.fillText('松手 · 落刃下台', clamp(p.x, 56, LOGICAL_W - 56), p.y + 42);
     }
 
     ctx.strokeStyle = blockPrev
@@ -5519,7 +6093,24 @@
       ctx.arc(0, 0, 26 + Math.sin(state.realTime * 14) * 2.5, state.realTime * 4, state.realTime * 4 + Math.PI * 1.1);
       ctx.stroke();
     }
-    if (p.invulnTimer > 0 && Math.floor(state.realTime * 18) % 2 === 0 && !p.dashAnim) {
+    // 入场/恢复墨盾光环（柔墨青金双弧护身，清晰传达无敌保护且不闪烁遮眼）
+    if (p.spawnShieldTimer > 0 && !isInvert) {
+      var shFade = clamp(p.spawnShieldTimer / 0.35, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = shFade;
+      var shAura = ctx.createRadialGradient(0, 0, 10, 0, 0, 32);
+      shAura.addColorStop(0, 'rgba(53, 94, 82, 0.06)');
+      shAura.addColorStop(0.75, 'rgba(53, 94, 82, 0.20)');
+      shAura.addColorStop(1, 'rgba(223, 186, 107, 0)');
+      ctx.fillStyle = shAura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+      drawCalligraphicArc(28, state.realTime * 2.4, Math.PI * 1.15, 2.8, 'rgba(53, 94, 82, 0.68)', 0.7);
+      drawCalligraphicArc(31, -state.realTime * 2.0 + Math.PI, Math.PI * 0.95, 1.9, 'rgba(218, 174, 78, 0.74)', 2.4);
+      ctx.restore();
+    }
+    if (p.invulnTimer > 0 && p.spawnShieldTimer <= 0 && Math.floor(state.realTime * 18) % 2 === 0 && !p.dashAnim) {
       ctx.globalAlpha = 0.52;
     }
     drawSwordsmanSprite(0, 0, p.facing, p.scaleX, p.scaleY, p.hurtFlash > 0 || isInvert, true, pose);
@@ -6347,13 +6938,22 @@
     };
   }
 
-  // 阻断移动端 iOS/Android 下拉刷新、橡皮筋滚动对大拇指快速划斩的劫持
+  // 阻断移动端 iOS/Android 下拉刷新、橡皮筋滚动及长按菜单对划斩的劫持
   canvas.addEventListener('touchstart', function (e) {
     if (state.mode === 'playing') e.preventDefault();
   }, { passive: false });
   canvas.addEventListener('touchmove', function (e) {
     if (state.mode === 'playing') e.preventDefault();
   }, { passive: false });
+  canvas.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+  });
+  canvas.addEventListener('dragstart', function (e) {
+    e.preventDefault();
+  });
+  canvas.addEventListener('selectstart', function (e) {
+    if (state.mode === 'playing') e.preventDefault();
+  });
 
   function updateDragFromClient(clientX, clientY) {
     var pt = clientToLogical(clientX, clientY);
@@ -6388,6 +6988,7 @@
   }
 
   function resetPointerState() {
+    var wasDrag = state.dragMoved || state.holdSlowMo;
     state.pointerActive = false;
     state.pointerId = null;
     state.pointerDownAt = 0;
@@ -6397,7 +6998,11 @@
     state.dragCanceled = false;
     state.holdSlowMo = false;
     state.parrySealOwned = false;
+    state.slowMoHoldReal = 0;
+    state.focusWarnedThisPress = false;
     state.aimLockedTarget = null;
+    if (wasDrag) state.lastDragEndMs = performance.now();
+    if (ui.hudBar) ui.hudBar.classList.remove('dragging');
     global.BladeAudio.setSlowMo(false);
   }
 
@@ -6422,6 +7027,9 @@
     state.dragEntered = false;
     state.dragMoved = false;
     state.dragCanceled = false;
+    state.slowMoHoldReal = 0;
+    state.focusWarnedThisPress = false;
+    if (ui.hudBar) ui.hudBar.classList.add('dragging');
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
   });
 
@@ -6440,6 +7048,9 @@
     var canceled = state.dragCanceled;
     var wasHoldSlow = state.holdSlowMo;
     var fromParrySeal = !!state.parrySealOwned;
+    var rawDx = state.dragCurrX - state.dragStartX;
+    var rawDy = state.dragCurrY - state.dragStartY;
+    var rawAng = Math.atan2(rawDy, rawDx);
     var ang = state.aimAngle;
     var locked = state.aimLockedTarget;
     resetPointerState();
@@ -6449,8 +7060,19 @@
       // 回鞘取消：不斩击、不扣气力、不误触弹反
       return;
     }
-    if (entered) tryExecuteDash(ang, locked);
-    else if (!fromParrySeal && !wasHoldSlow) tryExecuteParry();
+    if (entered) {
+      var p = state.player;
+      if (p && !locked && Math.sin(rawAng) > 0.72 && getStandingUpperPlatform(p)) {
+        var downEnd = computeDashEndpoint(p, ang, null);
+        if (!hasCombatTargetAlongDash(p.x, p.y, downEnd.x, downEnd.y)) {
+          triggerPlatformDrop(p);
+          return;
+        }
+      }
+      tryExecuteDash(ang, locked);
+    } else if (!fromParrySeal && !wasHoldSlow) {
+      tryExecuteParry();
+    }
   });
 
   global.addEventListener('pointercancel', function (e) {
@@ -6494,7 +7116,7 @@
   global.addEventListener('keydown', function (e) {
     state.keys[e.code] = true;
 
-    if (e.code === 'Escape') {
+    if (e.code === 'Escape' || (e.code === 'KeyP' && !e.repeat && (state.mode === 'playing' || state.mode === 'paused'))) {
       if (!ui.screenCodex.classList.contains('hidden')) ui.screenCodex.classList.add('hidden');
       else if (!ui.screenPause.classList.contains('hidden')) closePause();
       else if (state.mode === 'playing') openPause();
@@ -6502,6 +7124,7 @@
     }
 
     if (state.mode === 'seal_draft') {
+      if (performance.now() < state.sealDraftLockUntil) return;
       if (!e.repeat) {
         if (e.code === 'Digit1' || e.code === 'Numpad1') { e.preventDefault(); chooseSealOption(0); }
         else if (e.code === 'Digit2' || e.code === 'Numpad2') { e.preventDefault(); chooseSealOption(1); }
@@ -6511,6 +7134,7 @@
     }
 
     if (state.mode === 'result') {
+      if (performance.now() < state.resultLockUntil) return;
       if (!e.repeat && (e.code === 'KeyR' || e.code === 'Space' || e.code === 'Enter')) {
         e.preventDefault();
         ui.btnResPrimary.click();
@@ -6522,29 +7146,48 @@
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) !== -1) {
       e.preventDefault();
     }
-    if (e.repeat && (e.code === 'Space' || e.code === 'KeyK' || e.code === 'KeyJ' || e.code === 'Enter')) return;
+    if (e.repeat && (e.code === 'Space' || e.code === 'KeyK' || e.code === 'KeyJ' || e.code === 'Enter' || e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'KeyS' || e.code === 'ArrowDown')) return;
     global.BladeAudio.ensure();
 
-    if (e.code === 'Space' || e.code === 'KeyK') {
-      tryExecuteParry();
-    } else if ((e.code === 'KeyW' || e.code === 'ArrowUp') && state.player && (state.player.grounded || state.player.coyoteTimer > 0)) {
-      state.player.vy = -385;
-      state.player.grounded = false;
-      state.player.coyoteTimer = 0;
-      state.player.scaleX = 0.82;
-      state.player.scaleY = 1.24;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      state.keySlowMo = true;
+      state.focusWarnedThisPress = false;
+    } else if (e.code === 'Space' || e.code === 'KeyK') {
+      if (!tryExecuteParry()) queueBufferedAction('parry', null);
+    } else if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+      if (state.player && !state.player.dashAnim && (state.player.grounded || state.player.coyoteTimer > 0)) {
+        state.player.vy = -385;
+        state.player.grounded = false;
+        state.player.coyoteTimer = 0;
+        state.player.scaleX = 0.82;
+        state.player.scaleY = 1.24;
+      } else {
+        queueBufferedAction('jump', null);
+      }
+    } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+      if (!triggerPlatformDrop(state.player)) {
+        if (state.player && !state.player.grounded && !state.player.dashAnim) {
+          state.player.vy = Math.max(state.player.vy, 320);
+          state.player.dropThroughY = state.player.y + state.player.r + 120;
+          state.player.dropThroughTimer = Math.max(state.player.dropThroughTimer || 0, 0.24);
+        }
+        queueBufferedAction('drop', null);
+      }
     } else if (e.code === 'KeyJ' || e.code === 'Enter') {
-      var dx = (state.keys.ArrowRight || state.keys.KeyD ? 1 : 0) - (state.keys.ArrowLeft || state.keys.KeyA ? 1 : 0);
-      var dy = (state.keys.ArrowDown || state.keys.KeyS ? 1 : 0) - (state.keys.ArrowUp || state.keys.KeyW ? 1 : 0);
-      var raw = (dx === 0 && dy === 0) ? (state.player.facing > 0 ? -0.35 : -Math.PI + 0.35) : Math.atan2(dy, dx);
-      var ang = computeAssistedAngle(raw);
-      tryExecuteDash(ang, state.aimLockedTarget);
+      var ang = computeKeyboardDashAngle();
+      if (!tryExecuteDash(ang, state.aimLockedTarget)) {
+        queueBufferedAction('dash', null);
+      }
       state.aimLockedTarget = null;
     }
   });
 
   global.addEventListener('keyup', function (e) {
     state.keys[e.code] = false;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      state.keySlowMo = false;
+      state.slowMoHoldReal = 0;
+    }
   });
 
   function updateMuteUI() {
@@ -6603,6 +7246,8 @@
     resetPointerState();
     state.bufferedDash = null;
     state.bufferedParryUntil = 0;
+    state.inputBuffer = [];
+    state.keySlowMo = false;
     state.keys = {};
   }
 
@@ -6663,9 +7308,13 @@
     ui.screenPause.classList.add('hidden');
     if (state.mode === 'paused') {
       state.mode = 'playing';
+      // 恢复战斗赠予 0.8s 墨盾保护，杜绝解除暂停瞬间遭偷袭
+      grantSpawnShield(0.8);
       lastTime = performance.now();
       accum = 0;
       state.keys = {};
+      state.inputBuffer = [];
+      state.keySlowMo = false;
       scheduleFrame();
     }
   }
@@ -6748,12 +7397,15 @@
     ui.screenCodex.classList.add('hidden');
   });
 
-  ui.btnMute.addEventListener('click', toggleMute);
+  ui.btnMute.addEventListener('click', function () {
+    if (this && typeof this.blur === 'function') this.blur();
+    toggleMute();
+  });
   ui.btnTitleMute.addEventListener('click', toggleMute);
 
   if (ui.btnTitleDiff) {
     ui.btnTitleDiff.addEventListener('click', function () {
-      var order = ['normal', 'shura', 'gentle'];
+      var order = ['gentle', 'normal', 'shura'];
       var next = order[(order.indexOf(saveData.difficulty) + 1) % order.length];
       saveData.difficulty = next;
       syncSettingsUI();
@@ -6793,6 +7445,8 @@
   });
 
   document.getElementById('btn-pause').addEventListener('click', function () {
+    if (state.pointerActive || (performance.now() - state.lastDragEndMs < 250)) return;
+    if (this && typeof this.blur === 'function') this.blur();
     playUiFoley('default');
     openPause();
   });
@@ -6821,7 +7475,7 @@
     state.chapterIndex = 0;
     state.activeSeals = [];
     state.player = null;
-    state.runDifficulty = saveData.difficulty || 'normal';
+    state.runDifficulty = saveData.difficulty || 'gentle';
     state.sunriseProgress = 0;
     ui.screenPause.classList.add('hidden');
     ui.screenResult.classList.add('hidden');
@@ -6842,11 +7496,13 @@
     returnToTitle();
   });
   document.getElementById('btn-result-title').addEventListener('click', function () {
+    if (performance.now() < state.resultLockUntil) return;
     playUiFoley('default');
     returnToTitle();
   });
 
   ui.btnResPrimary.addEventListener('click', function () {
+    if (performance.now() < state.resultLockUntil) return;
     ui.screenResult.classList.add('hidden');
     global.BladeAudio.ensure();
     playUiFoley('primary');
@@ -6856,6 +7512,7 @@
   });
 
   document.getElementById('btn-result-endless').addEventListener('click', function () {
+    if (performance.now() < state.resultLockUntil) return;
     ui.screenResult.classList.add('hidden');
     global.BladeAudio.ensure();
     playUiFoley('primary');
@@ -6892,6 +7549,7 @@
 
   if (ui.sealDraftList) {
     ui.sealDraftList.addEventListener('click', function (e) {
+      if (performance.now() < state.sealDraftLockUntil) return;
       var btn = e.target.closest('.seal-choice-btn');
       if (!btn) return;
       var idx = parseInt(btn.getAttribute('data-seal-idx'), 10);
