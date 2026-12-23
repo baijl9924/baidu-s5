@@ -13,7 +13,7 @@
   var CANCEL_DEADZONE_PX = 14;
   var PULL_OVERLOAD_START_PX = 102; // Exact top 15% of 120px full pull -> 102..120px red overload zone
   var PULL_MAX_PX = 120;
-  var OVERLOAD_TIMEOUT_S = 1.45;
+  var OVERLOAD_TIMEOUT_S = 3.20;
   var PANT_LOCK_S = 0.30;
 
   var HOVER_BRAKE_S = 0.075;
@@ -23,9 +23,16 @@
   var AIM_SLOW_SCALE = 0.18;
   var ONBOARD_SLOW_SCALE = 0.42;
   var AIM_MAX_ANGLE = 34 * Math.PI / 180;
+  var RESUME_GRACE_S = 0.80;
+  var MODAL_CLICK_LOCK_MS = 350;
+  var CANVAS_POST_MODAL_LOCK_MS = 280;
+  var TIDE_AIM_SLOW_FACTOR = 0.20;
 
   var V_DOWN = 1280;
   var V_SLAM = 1040;
+  var V_OFFCENTER_SLAM = 650;
+  var V_EARLY_MISS_SLAM = 560;
+  var V_GROUND_VY_CAP = 835;
   var V_AIM = 1140;
   var V_BOX = 980;
   var V_STEAM = 1185;
@@ -47,6 +54,7 @@
   var hudScoreEl = document.getElementById('hud-score');
   var hudComboEl = document.getElementById('hud-combo');
   var hudCushionsEl = document.getElementById('hud-cushions');
+  var hudTideEl = document.getElementById('hud-tide');
   var btnMute = document.getElementById('btn-mute');
   var btnPause = document.getElementById('btn-pause');
 
@@ -456,16 +464,21 @@
   var comboIdx = 0;
   var smileChain = 0;
   var maxSmileChain = 0;
-  var maxFloor = 0;
+  var currentFloor = 0;
+  var peakFloor = 0;
   var highestSlammedFloor = 0;
 
   var cushions = 1;
   var maxCushions = 2;
   var ownedPatches = {};
   var nextMilestoneFloor = 12;
+  var pendingMilestoneQueue = [];
   var activePatchChoices = [];
   var patchLockUntil = 0;
   var patchLockTimerId = 0;
+  var resultLockUntil = 0;
+  var resultLockTimerId = 0;
+  var canvasInputLockUntil = 0;
   var pauseSuspendTimerId = 0;
 
   // Dedicated 50ms HITSTOP -> Pending Launch buffer (preserves full 50ms squash before upward stretch!)
@@ -522,9 +535,14 @@
   var launchGraceTimer = 0;
   var pantLockTimer = 0;
   var floatProtectTimer = 0;
+  var resumeGraceTimer = 0;
+  var airTime = 0;
+  var slamWasEarly = false;
   var wallBoostUsed = false;
   var slamInitiated = false;
   var holdSlamActive = false;
+  var lastPointerUpMs = 0;
+  var lastBlurGuardMs = 0;
 
   var silkSlideVx = 0;
   var lastCauseHint = 'tide';
@@ -576,6 +594,103 @@
 
   function hasPatch(id) {
     return !!ownedPatches[id];
+  }
+
+  function getOpeningBullBoostLimit() {
+    // Floors 1-3 always get 1.5x widened red heart; stays active up to 6F until player lands their first bullseye smile
+    return (tel && tel.bullseyes > 0) ? 3 : 6;
+  }
+
+  function getEffectiveBullseyeWidth(plat) {
+    if (!plat) return 40;
+    var openBoost = plat.floor >= 1 && plat.floor <= getOpeningBullBoostLimit();
+    return level.getBullseyeWidth(plat, hasPatch('wide_bull'), openBoost);
+  }
+
+  function isPlayerAimingLaunch() {
+    return appState === 'PLAYING' && ((movePhase === 'GROUNDED' && (dragActive || kbChargeActive)) || movePhase === 'AIM_SQUASH');
+  }
+
+  function isPointerOrKeyHolding() {
+    return activePointerId !== null || dragActive || holdSlamActive || kbChargeActive || keys.charge || keys.slam;
+  }
+
+  function getTideDistanceCun() {
+    return Math.max(0, Math.round((tideY - (pony.y + PONY_R)) / 24));
+  }
+
+  function computeCurrentFloor() {
+    if (movePhase === 'GROUNDED' && groundedPlat) return groundedPlat.floor;
+    if (movePhase === 'AIM_SQUASH' && aimSquashPlat) return aimSquashPlat.floor;
+    if (movePhase === 'HITSTOP' && pendingLaunch.plat) return pendingLaunch.plat.floor;
+    var footY = pony.y + PONY_R;
+    var highest = 0;
+    for (var i = 0; i < level.platforms.length; i++) {
+      var p = level.platforms[i];
+      if (p.floor > highest && footY <= p.y + 8) {
+        highest = p.floor;
+      }
+    }
+    return highest;
+  }
+
+  function syncFloorProgress(minFloorOverride) {
+    var cf = computeCurrentFloor();
+    currentFloor = Math.max(0, cf);
+    var candPeak = Math.max(peakFloor, currentFloor, minFloorOverride || 0);
+    if (candPeak > peakFloor) {
+      score += (candPeak - peakFloor) * 15;
+      peakFloor = candPeak;
+    }
+    if (peakFloor >= 4 && !tideActive) {
+      tideActive = true;
+      tideY = Math.max(camY + view.viewLogH + 120, pony.y + 420);
+    }
+  }
+
+  function findPlatformDirectlyBelow(px, py) {
+    var bestPlat = null;
+    var bestY = Infinity;
+    for (var i = 0; i < level.platforms.length; i++) {
+      var p = level.platforms[i];
+      if (p.broken || p.collapsed) continue;
+      var sy = level.getSurfaceYAt(p, px);
+      if (sy > py + 6 && Math.abs(px - p.x) <= p.w * 0.5 + 10) {
+        if (sy < bestY) {
+          bestY = sy;
+          bestPlat = p;
+        }
+      }
+    }
+    if (!bestPlat) return null;
+    var effBullW = getEffectiveBullseyeWidth(bestPlat);
+    var isFreshFloor = bestPlat.floor > highestSlammedFloor;
+    var onBullseye = Math.abs(px - bestPlat.x) <= effBullW * 0.5 + (bestPlat.type === 'seesaw' ? 10 : 6);
+    return {
+      plat: bestPlat,
+      surfaceY: bestY,
+      isFreshFloor: isFreshFloor,
+      effBullW: effBullW,
+      onBullseye: onBullseye
+    };
+  }
+
+  function findNearestTargetBelow(px, py) {
+    var bestPlat = null;
+    var bestScore = Infinity;
+    for (var i = 0; i < level.platforms.length; i++) {
+      var p = level.platforms[i];
+      if (p.broken || p.collapsed || p.floor <= highestSlammedFloor) continue;
+      var dy = p.y - py;
+      if (dy > 8 && dy < 290) {
+        var sc = dy + Math.abs(px - p.x) * 0.65;
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestPlat = p;
+        }
+      }
+    }
+    return bestPlat;
   }
 
   function currentMult() {
@@ -660,9 +775,13 @@
   var _lastHudCombo = '';
   var _lastHudCushions = '';
   var _lastHudComboClass = '';
+  var _lastHudTide = '';
+  var _lastHudTideClass = '';
 
   function syncHud() {
-    var fTxt = maxFloor + '层';
+    var fTxt = (currentFloor < peakFloor)
+      ? (currentFloor + '层/顶' + peakFloor)
+      : (peakFloor + '层');
     if (fTxt !== _lastHudFloor) {
       _lastHudFloor = fTxt;
       hudFloorEl.textContent = fTxt;
@@ -695,6 +814,29 @@
     if (cuTxt !== _lastHudCushions) {
       _lastHudCushions = cuTxt;
       hudCushionsEl.textContent = cuTxt;
+    }
+
+    if (hudTideEl) {
+      if (!tideActive || appState === 'TITLE') {
+        var hidCls = 'stitch-tag tag-tide is-hidden';
+        if (hidCls !== _lastHudTideClass) {
+          _lastHudTideClass = hidCls;
+          hudTideEl.className = hidCls;
+        }
+      } else {
+        var distCun = getTideDistanceCun();
+        var aimSlow = isPlayerAimingLaunch();
+        var tTxt = '剪刀 ' + distCun + '寸' + (aimSlow ? '·慢' : '');
+        if (tTxt !== _lastHudTide) {
+          _lastHudTide = tTxt;
+          hudTideEl.textContent = tTxt;
+        }
+        var tCls = 'stitch-tag tag-tide' + (aimSlow ? ' is-slowed' : (distCun <= 6 ? ' is-danger' : ''));
+        if (tCls !== _lastHudTideClass) {
+          _lastHudTideClass = tCls;
+          hudTideEl.className = tCls;
+        }
+      }
     }
   }
 
@@ -746,10 +888,15 @@
       clearTimeout(patchLockTimerId);
       patchLockTimerId = 0;
     }
+    if (resultLockTimerId) {
+      clearTimeout(resultLockTimerId);
+      resultLockTimerId = 0;
+    }
     if (pauseSuspendTimerId) {
       clearTimeout(pauseSuspendTimerId);
       pauseSuspendTimerId = 0;
     }
+    if (btnRestart) btnRestart.classList.remove('is-locked');
     if (bankFlashTimerId) {
       clearTimeout(bankFlashTimerId);
       bankFlashTimerId = 0;
@@ -772,7 +919,8 @@
     comboIdx = 0;
     smileChain = 0;
     maxSmileChain = 0;
-    maxFloor = 0;
+    currentFloor = 0;
+    peakFloor = 0;
     highestSlammedFloor = 0;
 
     cushions = 1;
@@ -780,8 +928,10 @@
     ownedPatches = {};
     textures.refreshLeftShelf(ownedPatches);
     nextMilestoneFloor = 12;
+    pendingMilestoneQueue = [];
     activePatchChoices = [];
     patchLockUntil = 0;
+    resultLockUntil = 0;
     newlyUnlockedIds = [];
 
     pendingLaunch.active = false;
@@ -802,6 +952,9 @@
     launchGraceTimer = 0;
     pantLockTimer = 0;
     floatProtectTimer = 0;
+    resumeGraceTimer = 0;
+    airTime = 0;
+    slamWasEarly = false;
     wallBoostUsed = false;
     slamInitiated = false;
     holdSlamActive = false;
@@ -836,6 +989,8 @@
     _lastHudCombo = '';
     _lastHudCushions = '';
     _lastHudComboClass = '';
+    _lastHudTide = '';
+    _lastHudTideClass = '';
 
     resetCameraToGround();
     audio.stopStretch();
@@ -879,10 +1034,26 @@
     return clamp(Math.atan2(dx, upY), -1.18, 1.18);
   }
 
-  function executeGroundLaunch(angle, speed, powerNorm, isOverload) {
-    var v = Math.min(speed, V_CAP);
-    pony.vx = Math.sin(angle) * v;
-    pony.vy = -Math.cos(angle) * v;
+  // Unified ground launch velocity (caps blind straight-up max-pull vertical speed while keeping angled shots full-power!)
+  function computeGroundLaunchVelocity(angle, distPx) {
+    var info = computePullVelocity(distPx);
+    if (info.speed <= 0) {
+      return { vx: 0, vy: 0, speed: 0, norm: 0, overload: false };
+    }
+    var v = Math.min(info.speed, V_CAP);
+    var vx = Math.sin(angle) * v;
+    var vy = -Math.cos(angle) * v;
+    if (-vy > V_GROUND_VY_CAP) {
+      vy = -V_GROUND_VY_CAP;
+    }
+    return { vx: vx, vy: vy, speed: Math.hypot(vx, vy), norm: info.norm, overload: info.overload };
+  }
+
+  function executeGroundLaunch(angle, distPx) {
+    var launch = computeGroundLaunchVelocity(angle, distPx);
+    if (launch.speed <= 0) return;
+    pony.vx = launch.vx;
+    pony.vy = launch.vy;
     pony.triggerStretchLaunch(pony.vx, pony.vy);
     pony.squashGroundY = null;
 
@@ -890,6 +1061,8 @@
     silkSlideVx = 0;
     movePhase = 'AIRBORNE';
     launchGraceTimer = 0.055;
+    airTime = 0;
+    slamWasEarly = false;
     wallBoostUsed = false;
     slamInitiated = false;
     holdSlamActive = false;
@@ -901,7 +1074,7 @@
     }
 
     audio.stopStretch();
-    audio.playLaunch(powerNorm, !!isOverload);
+    audio.playLaunch(launch.norm, !!launch.overload);
     spawnBurst(0, pony.x, pony.y + 18, 8, 40, 150, 3, 6, 0.42, ['#FAF0DC', '#FFD166']);
   }
 
@@ -991,6 +1164,7 @@
 
   function beginSlamFromAir(pointerX) {
     if (movePhase !== 'AIRBORNE' || launchGraceTimer > 0) return;
+    slamWasEarly = airTime < 0.22 && pony.vy < -460;
     movePhase = 'HOVER_BRAKE';
     hoverTimer = HOVER_BRAKE_S;
     onboardSlowTimer = 0;
@@ -1020,6 +1194,8 @@
     aimSquashPlat = null;
     movePhase = 'AIRBORNE';
     launchGraceTimer = 0.065;
+    airTime = 0;
+    slamWasEarly = false;
     wallBoostUsed = false;
     slamInitiated = false;
     holdSlamActive = false;
@@ -1128,10 +1304,10 @@
       return;
     }
 
-    var bullW = level.getBullseyeWidth(plat, hasPatch('wide_bull'));
+    var bullW = getEffectiveBullseyeWidth(plat);
     var offCenter = hitX - plat.x;
     var absOff = Math.abs(offCenter);
-    var isBullseye = absOff <= bullW * 0.5 + 4;
+    var isBullseye = absOff <= bullW * 0.5 + 6;
 
     // 2. Seesaw off-center slam wipeout check
     if (plat.type === 'seesaw') {
@@ -1152,16 +1328,75 @@
 
     // Valid new higher floor slam!
     highestSlammedFloor = plat.floor;
-    if (plat.floor > maxFloor) {
-      score += (plat.floor - maxFloor) * 15;
-      maxFloor = plat.floor;
-    }
-    if (maxFloor >= 4 && !tideActive) {
-      tideActive = true;
-      tideY = Math.max(camY + view.viewLogH + 75, pony.y + 390);
+    currentFloor = plat.floor;
+    syncFloorProgress(plat.floor);
+    tel.totalSlams += 1;
+
+    // --- Graded Hit Check: Off-Center Slam (missed red heart) ---
+    // Cannot build or sustain smile combo (连笑), and caps launch height to close instant-slam exploit!
+    if (!isBullseye) {
+      if (smileChain > 0 || comboIdx > 0) {
+        smileChain = 0;
+        comboIdx = 0;
+        pony.frenzy = false;
+        pony.setSmile(false, 0.85);
+        audio.setBgmIntensity(1, false);
+      }
+      score += 25;
+
+      if (plat.type === 'silk') {
+        plat.silkLocked = true;
+        plat.silkLockX = clamp(offCenter, -plat.w * 0.4, plat.w * 0.4);
+        tel.silkLocks += 1;
+        audio.playSilkStitchLock();
+        spawnPopup(pony.x, pony.y - 82, '金针咬停!', '#E0E5FF', 0.90);
+      }
+
+      var missBounceSpd = slamWasEarly ? V_EARLY_MISS_SLAM : V_OFFCENTER_SLAM;
+      if (plat.type === 'cardboard') {
+        plat.broken = true;
+        tel.cardboardSmashes += 1;
+        audio.playCardboardBurst();
+        spawnBurst(1, plat.x, plat.y + 8, 14, 70, 220, 4.5, 9.5, 0.55, ['#D9A76A', '#B57F45', '#FAF0DC']);
+        missBounceSpd = Math.max(missBounceSpd, 680);
+      } else if (plat.type === 'steam' && plat.steamActive) {
+        tel.steamBlasts += 1;
+        audio.playSteamBlast();
+        spawnBurst(0, plat.x, surfaceY, 16, 70, 240, 5, 11, 0.55, ['#FFFFFF', '#E6F4F9', '#FFD166']);
+        missBounceSpd = 920;
+      } else {
+        audio.playDullBounce();
+      }
+
+      pony.injectImpact(0.85, 0, -1);
+      shakeMag = 3.2;
+      spawnRing(pony.x, surfaceY, 46, '#EED7A8', 2.2, 0.24);
+      spawnBurst(0, pony.x, surfaceY, 6, 45, 130, 2.5, 5, 0.36, ['#FAF0DC', '#EED7A8']);
+      spawnPopup(pony.x, pony.y - 50, '砸偏了一点', '#FFD0A8', 0.96);
+      if (tel.bullseyes === 0) {
+        spawnPopup(pony.x, pony.y - 78, '对准红心再砸连笑!', '#FFE38A', 0.86);
+      }
+
+      var missAng = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 6);
+      pony.x = hitX;
+      pony.y = surfaceY - PONY_R;
+      pony.vx = Math.sin(missAng) * missBounceSpd;
+      pony.vy = -Math.cos(missAng) * missBounceSpd;
+      pony.hitstopHold = false;
+      pony.squashGroundY = null;
+      pony.triggerStretchLaunch(pony.vx, pony.vy);
+      movePhase = 'AIRBORNE';
+      airTime = 0;
+      slamWasEarly = false;
+      slamInitiated = false;
+      holdSlamActive = false;
+      launchGraceTimer = 0.12;
+      syncHud();
+      return;
     }
 
-    // Advance 3-stage onboarding cleanly once player lands their first slam
+    // --- Genuine Red-Heart Hit: Builds & Sustains Smile Combo (连笑)! ---
+    // Advance 3-stage onboarding cleanly once player lands their first red-heart smile
     if (onboardStage <= 1) {
       onboardStage = 2;
       onboardSlowTimer = 0;
@@ -1178,14 +1413,13 @@
       spawnBubble(lateralBubbleX(pony.x), pony.y - 24, '啾!', '#FFF6D6', '#D83A2E');
     }
 
-    // 4. Combo, Telemetry & Score Escalation
+    // 4. Combo, Telemetry & Score Escalation (strictly earned via genuine red-heart hits!)
     var stepGain = plat.type === 'cardboard' ? 2 : 1;
     comboIdx = Math.min(MULTIPLIERS.length - 1, comboIdx + stepGain);
     smileChain += 1;
     if (smileChain > maxSmileChain) maxSmileChain = smileChain;
 
-    tel.totalSlams += 1;
-    if (isBullseye) tel.bullseyes += 1;
+    tel.bullseyes += 1;
     var curM = currentMult();
     if (curM > tel.bestComboMult) tel.bestComboMult = curM;
 
@@ -1196,7 +1430,7 @@
       tel.frenzyCount += 1;
     }
 
-    var basePts = (isBullseye ? 120 : 75) + plat.floor * 5;
+    var basePts = 120 + plat.floor * 5;
     if (plat.type === 'cardboard') basePts += 60;
     if (plat.type === 'steam' && plat.steamActive) basePts += 90;
     pendingBaseScore += basePts;
@@ -1209,12 +1443,12 @@
 
     // 5. Pin pony into full 50ms HITSTOP deep pancake squash with > < squeeze-joy eyes!
     hitstopTimer = HITSTOP_S;
-    shakeMag = isBullseye ? 8.0 : 5.5;
+    shakeMag = 8.0;
     pony.x = hitX;
     pony.y = surfaceY - PONY_R * 0.72;
     pony.vx = 0;
     pony.vy = 0;
-    pony.enterHitstopSquash(surfaceY, isBullseye);
+    pony.enterHitstopSquash(surfaceY, true);
     aimSquashAngle = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 18);
     aimDragBaseAngle = aimSquashAngle;
 
@@ -1226,21 +1460,21 @@
       spawnPopup(pony.x, pony.y - 82, '金针咬停!', '#E0E5FF', 0.92);
     }
 
-    if (hasPatch('wide_bull') && isBullseye) {
+    if (hasPatch('wide_bull')) {
       spawnRing(pony.x, surfaceY, 140, '#FFD166', 3.5, 0.38);
       magnetizeThreads(140);
     } else if (pony.frenzy) {
       magnetizeThreads(115);
     }
 
-    // Corrugated cardboard burst -> 50ms squash then guaranteed V_BOX upward rocket
+    // Corrugated cardboard center burst -> 50ms squash then guaranteed V_BOX upward rocket
     if (plat.type === 'cardboard') {
       plat.broken = true;
       tel.cardboardSmashes += 1;
       audio.playCardboardBurst();
       spawnBurst(1, plat.x, plat.y + 8, 18, 90, 310, 5, 11, 0.65, ['#D9A76A', '#B57F45', '#FAF0DC']);
       spawnRing(pony.x, surfaceY, 82, '#FFD166', 3.2, 0.30);
-      spawnPopup(pony.x, pony.y - 50, '纸板砸爆! ' + formatMult(curM), '#FFD166', 1.15);
+      spawnPopup(pony.x, pony.y - 50, '纸板砸爆! 连笑×' + smileChain, '#FFD166', 1.15);
       spawnBubble(lateralBubbleX(pony.x), pony.y - 24, '咔嚓!', '#F6DF96', '#7D4D32');
 
       var boxAng = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 10);
@@ -1264,7 +1498,7 @@
       audio.playSteamBlast();
       spawnBurst(0, plat.x, surfaceY, 20, 80, 290, 6, 14, 0.62, ['#FFFFFF', '#E6F4F9', '#FFD166']);
       spawnRing(pony.x, surfaceY, 96, '#FFFFFF', 4, 0.34);
-      spawnPopup(pony.x, pony.y - 50, '蒸汽冲天! ' + formatMult(curM), '#FFF6E0', 1.2);
+      spawnPopup(pony.x, pony.y - 50, '蒸汽冲天! 连笑×' + smileChain, '#FFF6E0', 1.2);
 
       var stAng = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 8);
       pendingLaunch.active = true;
@@ -1279,19 +1513,16 @@
       return;
     }
 
-    // Regular / Bullseye / Silk / Mover / Pincushion / Seesaw-Center slam
-    audio.playSlam(comboIdx, isBullseye);
-    spawnRing(pony.x, surfaceY, isBullseye ? 84 : 60, isBullseye ? '#FFD166' : '#FAF0DC', isBullseye ? 3.5 : 2.5, 0.30);
-    spawnBurst(0, pony.x, surfaceY, isBullseye ? 14 : 9, 60, 210, 3, 6.5, 0.45,
-      isBullseye ? ['#FFD166', '#D83A2E', '#FAF0DC'] : ['#FAF0DC', '#EED7A8']);
-    if (isBullseye) {
-      spawnNoteSparks(pony.x, surfaceY - 12, 3, ['#FFD166', '#FFE38A', '#FF785A']);
-    }
+    // Genuine Bullseye Red-Heart Slam!
+    audio.playSlam(comboIdx, true);
+    spawnRing(pony.x, surfaceY, 84, '#FFD166', 3.5, 0.30);
+    spawnBurst(0, pony.x, surfaceY, 14, 60, 210, 3, 6.5, 0.45, ['#FFD166', '#D83A2E', '#FAF0DC']);
+    spawnNoteSparks(pony.x, surfaceY - 12, 3, ['#FFD166', '#FFE38A', '#FF785A']);
 
     var callout = enteredFrenzy
-      ? '金线福马狂潮! ' + formatMult(curM)
-      : (isBullseye ? '红心弹笑! ' + formatMult(curM) : '啪叽翻笑 ' + formatMult(curM));
-    spawnPopup(pony.x, pony.y - 50, callout, isBullseye || enteredFrenzy ? '#FFD166' : '#FFF6E0', isBullseye ? 1.12 : 1.0);
+      ? ('金线福马狂潮! 连笑×' + smileChain)
+      : ('正中红心! 连笑×' + smileChain);
+    spawnPopup(pony.x, pony.y - 50, callout, '#FFD166', 1.12);
 
     var recoilAng = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 12);
     var vLaunch = Math.min(V_SLAM, V_CAP);
@@ -1333,6 +1564,8 @@
     pony.vy = pendingLaunch.vy;
     pony.triggerStretchLaunch(pony.vx, pony.vy);
     movePhase = 'AIRBORNE';
+    airTime = 0;
+    slamWasEarly = false;
     slamInitiated = false;
     holdSlamActive = false;
     launchGraceTimer = pendingLaunch.launchGrace;
@@ -1350,18 +1583,14 @@
 
     groundedPlat = plat;
     movePhase = 'GROUNDED';
+    airTime = 0;
+    slamWasEarly = false;
     slamInitiated = false;
     holdSlamActive = false;
     kbAimAngle = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 28);
 
-    if (plat.floor > maxFloor) {
-      score += (plat.floor - maxFloor) * 15;
-      maxFloor = plat.floor;
-    }
-    if (maxFloor >= 4 && !tideActive) {
-      tideActive = true;
-      tideY = Math.max(camY + view.viewLogH + 75, pony.y + 390);
-    }
+    currentFloor = plat.floor;
+    syncFloorProgress(plat.floor);
 
     // Defensive banking of live at-risk combo score -> permanently safe #hud-score (100% parity via currentPendingTotal!)
     var mult = currentMult();
@@ -1403,7 +1632,7 @@
       audio.playSoftPlop(0, false);
     }
 
-    if (maxFloor >= 6 && onboardStage < 3) {
+    if (peakFloor >= 6 && tel.bullseyes >= 1 && onboardStage < 3) {
       onboardStage = 3;
       profile.tutorialDone = true;
       Storage.saveProfile(profile);
@@ -1433,28 +1662,43 @@
     }
 
     syncHud();
+
+    // Deferred 12F / 24F milestone modal: open cleanly ONLY on stable grounded landing!
+    if (appState === 'PLAYING' && pendingMilestoneQueue.length > 0) {
+      silkSlideVx = 0;
+      if (plat.type === 'cardboard') plat.collapseTimer = -1;
+      openPatchSelection(pendingMilestoneQueue.shift());
+    }
   }
 
-  // --- 12F Red Ribbon Milestone & Tailor Patch 2-Choice ---
+  // --- 12F Red Ribbon Milestone & Deferred Tailor Patch 2-Choice (never interrupts mid-air!) ---
   function checkMilestoneRibbon() {
     for (var i = 0; i < level.ribbons.length; i++) {
       var rb = level.ribbons[i];
-      if (!rb.torn && pony.y <= rb.y && rb.floor === nextMilestoneFloor) {
+      if (!rb.torn && pony.y <= rb.y && rb.floor >= nextMilestoneFloor) {
         rb.torn = true;
+        nextMilestoneFloor = rb.floor + 12;
+        syncFloorProgress(rb.floor);
+        pendingMilestoneQueue.push(rb.floor);
         audio.playRibbonTear();
         spawnBurst(2, SHAFT_W * 0.5, rb.y, 24, 90, 280, 5, 9, 0.85, ['#D83A2E', '#FFD166', '#FAF0DC']);
         spawnBubble(lateralBubbleX(pony.x), rb.y - 16, '咔嚓!', '#FFF6D6', '#D83A2E');
-        openPatchSelection(rb.floor);
+        spawnPopup(SHAFT_W * 0.5, rb.y - 28, rb.floor + '层红绸已剪! 落台选改件', '#FFD166', 1.05);
+        syncHud();
         return;
       }
     }
   }
 
   function openPatchSelection(floorNum) {
+    syncFloorProgress(floorNum);
+    syncHud();
+
     appState = 'PATCH_SELECT';
     dragActive = false;
     activePointerId = null;
     kbChargeActive = false;
+    kbChargeDist = 0;
     audio.stopStretch();
 
     var all = window.KUKU_PATCHES;
@@ -1484,9 +1728,9 @@
     }
 
     activePatchChoices = pair;
-    patchMilestoneText.textContent = '已剪破 ' + floorNum + ' 层红绸！挑一件工坊暗线强化';
+    patchMilestoneText.textContent = '已剪破 ' + floorNum + ' 层红绸（最高 ' + peakFloor + ' 层）！挑一件工坊暗线强化';
 
-    patchLockUntil = performance.now() + 300;
+    patchLockUntil = performance.now() + MODAL_CLICK_LOCK_MS;
     patchLockHint.textContent = '红绸飘落中…请看清再点';
 
     for (var c = 0; c < 2; c++) {
@@ -1507,7 +1751,7 @@
         patchCards[k].classList.remove('is-locked');
       }
       patchLockHint.textContent = '轻点一张改件卡立刻生效';
-    }, 305);
+    }, MODAL_CLICK_LOCK_MS + 5);
   }
 
   function applyPatchChoice(index) {
@@ -1536,10 +1780,22 @@
       textures.refreshLeftShelf(ownedPatches);
     }
 
-    nextMilestoneFloor += 12;
     overlayPatch.classList.add('is-hidden');
     appState = 'PLAYING';
     lastFrameMs = 0;
+    canvasInputLockUntil = performance.now() + CANVAS_POST_MODAL_LOCK_MS;
+    lastBlurGuardMs = performance.now();
+    resumeGraceTimer = RESUME_GRACE_S;
+
+    // Keep grounded landing completely stable after picking upgrade
+    silkSlideVx = 0;
+    if (movePhase === 'GROUNDED' && groundedPlat) {
+      if (groundedPlat.type === 'cardboard') groundedPlat.collapseTimer = 0.65;
+      if (groundedPlat.type === 'seesaw') {
+        groundedPlat.angle *= 0.25;
+        groundedPlat.angVel = 0;
+      }
+    }
 
     floatProtectTimer = 0.55;
     if (movePhase !== 'GROUNDED') {
@@ -1580,10 +1836,12 @@
       pendingLaunch.active = false;
       hitstopTimer = 0;
       movePhase = 'AIRBORNE';
+      airTime = 0;
+      slamWasEarly = false;
       slamInitiated = false;
       holdSlamActive = false;
       launchGraceTimer = 0.14;
-      tideY += 135;
+      tideY += 155;
 
       if (hasPatch('magic_needle') && comboIdx > 0) {
         comboIdx = Math.max(1, Math.floor(comboIdx * 0.6));
@@ -1638,9 +1896,9 @@
     if (tel.bestComboMult > profile.bestComboMult) {
       profile.bestComboMult = tel.bestComboMult;
     }
-    var beatFloor = maxFloor > prevBestFloor && maxFloor > 0;
+    var beatFloor = peakFloor > prevBestFloor && peakFloor > 0;
     var beatScore = score > prevBestScore && score > 0;
-    if (beatFloor) profile.bestFloor = maxFloor;
+    if (beatFloor) profile.bestFloor = peakFloor;
     if (beatScore) profile.bestScore = score;
 
     var newlyUnlocked = Storage.evaluateUnlocks(profile);
@@ -1651,28 +1909,28 @@
     Storage.saveProfile(profile);
     textures.refreshRightShelf(Storage.FELT_SKINS, profile.unlockedSkins, profile.activeSkin);
 
-    // 8-Tier Factory Quality-Inspection Red Stamp
-    var stampObj = Storage.getStampForFloor(maxFloor);
+    // 8-Tier Factory Quality-Inspection Red Stamp (unified on peakFloor!)
+    var stampObj = Storage.getStampForFloor(peakFloor);
     var receiptNum = String(profile.totalGames).padStart ? String(profile.totalGames).padStart(3, '0') : ('00' + profile.totalGames).slice(-3);
     resultCodeEl.textContent = 'NO.' + receiptNum + ' · 工坊质检回执单';
     resultStampLabelEl.textContent = stampObj.label;
     resultStampSubEl.textContent = stampObj.sub;
 
     var heading = '哭哭马掉进剪刀堆啦';
-    if (maxFloor >= 56) heading = '绝版国宝福马诞生！';
-    else if (maxFloor >= 30) heading = '全网求返单的笑笑马！';
-    else if (maxFloor >= 12) heading = '红绸已破，手感渐入佳境！';
+    if (peakFloor >= 56) heading = '绝版国宝福马诞生！';
+    else if (peakFloor >= 30) heading = '全网求返单的笑笑马！';
+    else if (peakFloor >= 12) heading = '红绸已破，手感渐入佳境！';
     else if (tel.smileFlips >= 1) heading = '刚刚把嘴角弹笑啦！';
 
     resultHeadingEl.textContent = heading;
-    resFloorEl.textContent = maxFloor + '层';
+    resFloorEl.textContent = peakFloor + '层';
     resScoreEl.textContent = String(score);
     resBestEl.textContent = String(profile.bestScore);
     resChainEl.textContent = maxSmileChain + '连';
 
     // Telemetry-driven comedy receipt recap & prioritized next-milestone gap hook
-    resultRecapEl.textContent = Storage.buildTelemetryRecap(tel, maxFloor, score);
-    resultHookEl.textContent = Storage.buildNextGoalHook(profile, maxFloor, score, newlyUnlocked, beatFloor, beatScore);
+    resultRecapEl.textContent = Storage.buildTelemetryRecap(tel, peakFloor, score);
+    resultHookEl.textContent = Storage.buildNextGoalHook(profile, peakFloor, score, newlyUnlocked, beatFloor, beatScore);
 
     // Prepare interactive embroidery hoop mini pony with active felt colorway
     hoopPony.reset(0, 0);
@@ -1680,6 +1938,15 @@
     hoopPony.setSmile(maxSmileChain >= 2, 1.0);
     hoopPony.frenzy = maxSmileChain >= 3;
     hoopParticles.length = 0;
+
+    // 350ms click-through lock on result modal so mid-action taps never accidentally restart!
+    resultLockUntil = performance.now() + MODAL_CLICK_LOCK_MS;
+    if (btnRestart) btnRestart.classList.add('is-locked');
+    if (resultLockTimerId) clearTimeout(resultLockTimerId);
+    resultLockTimerId = setTimeout(function () {
+      resultLockTimerId = 0;
+      if (btnRestart) btnRestart.classList.remove('is-locked');
+    }, MODAL_CLICK_LOCK_MS + 5);
 
     refreshAllSwatchBars();
     overlayResult.classList.remove('is-hidden');
@@ -1699,14 +1966,25 @@
     if (launchGraceTimer > 0) launchGraceTimer = Math.max(0, launchGraceTimer - realDt);
     if (pantLockTimer > 0) pantLockTimer = Math.max(0, pantLockTimer - realDt);
     if (floatProtectTimer > 0) floatProtectTimer = Math.max(0, floatProtectTimer - realDt);
+    if (resumeGraceTimer > 0) resumeGraceTimer = Math.max(0, resumeGraceTimer - realDt);
+    if (movePhase === 'AIRBORNE') airTime += realDt;
 
-    // 2. Scissors Red Tide strictly advances on realDt (dual-clock isolation!)
+    // 2. Scissors Red Tide strictly advances on realDt (0% during resume grace, 20% while pulling/aiming!)
     scissorsAnim += realDt * 4.5;
     if (tideActive && appState === 'PLAYING') {
-      var vTide = Math.min(84, 24 + maxFloor * 0.80);
-      tideY -= vTide * realDt;
-      var maxLagY = camY + view.viewLogH + 145;
-      if (tideY > maxLagY) tideY = maxLagY;
+      var vTide = Math.min(84, 24 + peakFloor * 0.80);
+      var tideMult = 1.0;
+      if (resumeGraceTimer > 0) {
+        tideMult = 0.0;
+      } else if (isPlayerAimingLaunch()) {
+        tideMult = TIDE_AIM_SLOW_FACTOR;
+      }
+      tideY -= vTide * tideMult * realDt;
+      // Smooth wide rubber-band only when > 460px below viewport bottom (keeps distance readout genuinely dynamic!)
+      var maxLagY = camY + view.viewLogH + 460;
+      if (tideY > maxLagY) {
+        tideY -= Math.min(tideY - maxLagY, 240 * realDt);
+      }
     }
 
     // 3. Non-blocking 50ms HITSTOP freeze (sets simDt = 0; keeps keyboard steering & deck springs alive!)
@@ -1723,16 +2001,17 @@
     // 4. Keyboard Continuous Controls (supports A/D steering even during 50ms HITSTOP!)
     updateKeyboardControls(realDt);
 
-    // 5. Stage 1 Diegetic Onboarding: soft 0.42x slow-mo when first passing over 2F or 3F red bullseye
-    if (onboardStage === 1 && movePhase === 'AIRBORNE' && !onboardSlowTriggered) {
-      var candFloors = [2, 3];
+    // 5. Stage 1 Diegetic Onboarding: soft 0.42x slow-mo when first passing over Floors 1-3 widened red heart
+    if (onboardStage === 1 && movePhase === 'AIRBORNE' && !onboardSlowTriggered && tel.bullseyes === 0) {
+      var candFloors = [1, 2, 3];
       for (var cf = 0; cf < candFloors.length; cf++) {
         var fp = findPlatformByFloor(candFloors[cf]);
-        if (fp && !fp.broken && !fp.collapsed) {
-          if (pony.y < fp.y - 16 && pony.y > fp.y - 175 && Math.abs(pony.x - fp.x) <= fp.w * 0.5 + 42 && pony.vy > -280) {
+        if (fp && !fp.broken && !fp.collapsed && fp.floor > highestSlammedFloor) {
+          var obBullW = getEffectiveBullseyeWidth(fp);
+          if (pony.y < fp.y - 20 && pony.y > fp.y - 200 && Math.abs(pony.x - fp.x) <= obBullW * 0.5 + 24 && pony.vy > -380) {
             onboardSlowTriggered = true;
             onboardSlowFloor = fp.floor;
-            onboardSlowTimer = 1.45;
+            onboardSlowTimer = 1.65;
             break;
           }
         }
@@ -1863,7 +2142,7 @@
       var prevBottom = pony.y + PONY_R;
 
       if (movePhase === 'AIRBORNE') {
-        var grav = floatProtectTimer > 0 ? G * 0.25 : G;
+        var grav = (floatProtectTimer > 0 || resumeGraceTimer > 0) ? G * 0.30 : G;
         pony.vy += grav * effectiveSimDt;
         if (pony.vy < -V_CAP) pony.vy = -V_CAP;
         if (pony.vy > 1350) pony.vy = 1350;
@@ -1939,14 +2218,22 @@
       }
     }
 
-    // 9. Generate platforms ahead of camera
-    var estFloor = Math.max(maxFloor, Math.ceil(-camY / 110));
+    // 9. Keep currentFloor & peakFloor continuously synced + generate platforms ahead of camera
+    syncFloorProgress();
+    var estFloor = Math.max(peakFloor, Math.ceil(-camY / 110));
     level.ensureUpToFloor(estFloor + 24);
 
-    // 10. Check 12F Red Ribbon Milestone
+    // 10. Check 12F Red Ribbon Milestone (deferred until stable grounded landing!)
     if (appState === 'PLAYING') {
       checkMilestoneRibbon();
+      if (movePhase === 'GROUNDED' && groundedPlat && !dragActive && !kbChargeActive && pendingMilestoneQueue.length > 0) {
+        silkSlideVx = 0;
+        if (groundedPlat.type === 'cardboard') groundedPlat.collapseTimer = -1;
+        openPatchSelection(pendingMilestoneQueue.shift());
+      }
     }
+
+    syncHud();
 
     // 11. Bottom Brass Shears Red Tide OR 0-3F Newbie Abyss Safety Reset (re-syncs kbAimAngle & accounts lostUnbanked!)
     if (appState === 'PLAYING') {
@@ -2113,11 +2400,12 @@
         pony.pullNorm = velInfo.norm;
         pony.isOverload = velInfo.overload;
       } else if (kbChargeActive) {
-        var info = computePullVelocity(kbChargeDist);
+        var chargeDistSnap = kbChargeDist;
+        var info = computePullVelocity(chargeDistSnap);
         kbChargeActive = false;
         kbChargeDist = 0;
         if (info.speed > 0) {
-          executeGroundLaunch(kbAimAngle, info.speed, info.norm, info.overload);
+          executeGroundLaunch(kbAimAngle, chargeDistSnap);
         } else {
           pony.pullNorm = 0;
           pony.isOverload = false;
@@ -2230,21 +2518,22 @@
     ctx.setTransform(scale * dpr, 0, 0, scale * dpr, (offsetX + shakeX * scale) * dpr, shakeY * scale * dpr);
     ctx.translate(0, -camY);
 
-    // Platforms, Ribbons, Golden Thread Spools
-    level.draw(ctx, textures, camY, view.viewLogH, hasPatch('wide_bull'), highestSlammedFloor, beatPhase, scale);
+    // Platforms, Ribbons, Golden Thread Spools (passes Floors 1-3 / first-smile 1.5x bullseye boost!)
+    level.draw(ctx, textures, camY, view.viewLogH, hasPatch('wide_bull'), highestSlammedFloor, beatPhase, scale, getOpeningBullBoostLimit());
 
     // Diegetic 3-Stage Onboarding Guides (Zero popups, zero sightline obstruction!)
-    if (appState === 'PLAYING' && onboardStage < 3) {
+    if (appState === 'PLAYING' && (onboardStage < 3 || tel.bullseyes === 0)) {
       drawDiegeticOnboarding();
     }
 
-    // Predictive Aim Trajectories / Plumb-Line / Desktop Aim Chevron
+    // Predictive Aim Trajectories / Airborne Drop-Line & Glowing Red-Heart Ring / Desktop Aim Chevron
     drawAimGuides();
 
-    // Protective 0.55s float bubble after picking a 12F patch
-    if (floatProtectTimer > 0) {
+    // Protective 0.55s float bubble after picking a 12F patch OR 0.8s resume grace halo
+    var graceVisual = Math.max(floatProtectTimer, resumeGraceTimer);
+    if (graceVisual > 0 && appState === 'PLAYING') {
       ctx.save();
-      ctx.globalAlpha = clamp(floatProtectTimer * 1.8, 0, 0.85);
+      ctx.globalAlpha = clamp(graceVisual * 1.4, 0, 0.85);
       ctx.strokeStyle = '#FFD166';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
@@ -2300,8 +2589,8 @@
 
     drawBankCoins();
 
-    // Show red-tide distance badge ONLY when scissors red tide is strictly off-screen below (> +24px)!
-    if (tideActive && tideY > camY + view.viewLogH + 24 && appState === 'PLAYING') {
+    // Show dynamic red-tide distance badge whenever tide is active and below pony!
+    if (tideActive && appState === 'PLAYING' && tideY > pony.y + PONY_R + 20) {
       drawTideDistanceBadge();
     }
   }
@@ -2330,8 +2619,8 @@
       var rightBoardY = Math.round(Math.max(82, 82 + (availH - drawH) * 0.5)); // STRICTLY y >= 82px!
       ctx.drawImage(textures.rightShelfBoard, rightBoardX, rightBoardY, drawW, drawH);
 
-      // Lightweight live altitude pointer riding along the right-shelf tailor tape measure!
-      var tapeFrac = clamp(maxFloor / 75, 0, 1);
+      // Lightweight live altitude pointer riding along the right-shelf tailor tape measure (unified on peakFloor)!
+      var tapeFrac = clamp(peakFloor / 75, 0, 1);
       var markerX = rightBoardX + 184 * fitScale;
       var markerY = rightBoardY + (362 - tapeFrac * 126) * fitScale;
       ctx.save();
@@ -2351,7 +2640,7 @@
       ctx.font = '900 ' + Math.max(9, Math.round(10 * fitScale)) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(maxFloor + 'F', rightBoardX + 236 * fitScale, markerY);
+      ctx.fillText(peakFloor + 'F', rightBoardX + 236 * fitScale, markerY);
       ctx.restore();
       return;
     }
@@ -2450,35 +2739,31 @@
       ctx.strokeText(hint0, SHAFT_W * 0.5, pony.y + 106);
       ctx.fillStyle = '#FFE38A';
       ctx.fillText(hint0, SHAFT_W * 0.5, pony.y + 106);
-    } else if (onboardStage === 1 && onboardSlowTimer > 0) {
-      // Stage 1: Floors 2-3 gentle 0.42x slow-mo bullseye slam prompt (keyboard-adaptive copy!)
-      var fp = findPlatformByFloor(onboardSlowFloor) || findPlatformByFloor(2);
-      if (fp && !fp.broken && !fp.collapsed) {
-        var pulse = 0.5 + 0.5 * Math.sin(onboardAnimPhase * 4);
-        ctx.strokeStyle = '#FFD166';
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.ellipse(fp.x, fp.y + 3, 28 + pulse * 10, 9 + pulse * 3, 0, 0, TWO_PI);
-        ctx.stroke();
+    } else if (movePhase === 'AIRBORNE' && (tel.bullseyes === 0 || (onboardStage === 1 && onboardSlowTimer > 0)) && peakFloor <= 6) {
+      // Opening Guidance: crisp airborne cue until first red-heart smile (never blocks pony or top HUD!)
+      var dropCheck = findPlatformDirectlyBelow(pony.x, pony.y);
+      var alignedHeart = !!(dropCheck && dropCheck.isFreshFloor && dropCheck.onBullseye);
+      var cueText = alignedHeart ? '正对红心! 轻点/按空格 砸笑!' : '空中轻点/按空格 砸中红心连笑!';
+      var topSafeLog = Math.max(96, 92 / Math.max(0.45, view.scale));
+      var ty = camY + topSafeLog;
+      var tx = SHAFT_W * 0.5;
+      var pillW = alignedHeart ? 214 : 232;
+      var pillH = 30;
 
-        // Crisp pill callout above pony/bullseye without blocking red heart
-        var tx = clamp(fp.x, 86, SHAFT_W - 86);
-        var ty = clamp(fp.y - 54, camY + 96, camY + view.viewLogH - 138);
-        ctx.fillStyle = 'rgba(216, 58, 46, 0.94)';
-        ctx.strokeStyle = '#FFF6D6';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(tx - 78, ty - 15, 156, 30, 15);
-        else ctx.rect(tx - 78, ty - 15, 156, 30);
-        ctx.fill();
-        ctx.stroke();
+      ctx.fillStyle = alignedHeart ? 'rgba(216, 58, 46, 0.95)' : 'rgba(36, 22, 18, 0.88)';
+      ctx.strokeStyle = alignedHeart ? '#FFD166' : '#FFE38A';
+      ctx.lineWidth = alignedHeart ? 2.4 : 1.8;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(tx - pillW * 0.5, ty - pillH * 0.5, pillW, pillH, 15);
+      else ctx.rect(tx - pillW * 0.5, ty - pillH * 0.5, pillW, pillH);
+      ctx.fill();
+      ctx.stroke();
 
-        ctx.fillStyle = '#FFF9EE';
-        ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(hasUsedKeyboard ? '按空格把嘴砸笑!' : '点屏把嘴砸笑!', tx, ty + 0.5);
-      }
+      ctx.fillStyle = '#FFF9EE';
+      ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cueText, tx, ty + 0.5);
     } else if (onboardStage === 2) {
       // Stage 2: 4F warm-yellow pincushion soft-land banking prompt
       var f4 = findPlatformByFloor(4);
@@ -2526,18 +2811,16 @@
       ctx.restore();
     }
 
-    // 1. Grounded slingshot chalk trajectory preview
+    // 1. Grounded slingshot chalk trajectory preview (100% matched to computeGroundLaunchVelocity!)
     if (movePhase === 'GROUNDED' && (dragActive || kbChargeActive || keys.left || keys.right)) {
       var dist = dragActive ? Math.hypot(dragStartX - dragCurrX, dragStartY - dragCurrY) : (kbChargeActive ? kbChargeDist : 68);
       var angle = dragActive ? computeLaunchAngleFromDrag(dragStartX - dragCurrX, dragStartY - dragCurrY) : kbAimAngle;
-      var velInfo = computePullVelocity(dist);
+      var launchInfo = computeGroundLaunchVelocity(angle, dist);
 
-      if (velInfo.speed > 0) {
-        var vx = Math.sin(angle) * Math.min(velInfo.speed, V_CAP);
-        var vy = -Math.cos(angle) * Math.min(velInfo.speed, V_CAP);
-        drawChalkParabola(pony.x, pony.y, vx, vy, velInfo.overload ? '#FF6B57' : '#FFF6E0', 14);
+      if (launchInfo.speed > 0) {
+        drawChalkParabola(pony.x, pony.y, launchInfo.vx, launchInfo.vy, launchInfo.overload ? '#FF6B57' : '#FFF6E0', 14);
 
-        if (velInfo.overload && overloadTimer > 0) {
+        if (launchInfo.overload && overloadTimer > 0) {
           var rem = clamp(1 - overloadTimer / OVERLOAD_TIMEOUT_S, 0, 1);
           ctx.strokeStyle = '#FF5247';
           ctx.lineWidth = 3.5;
@@ -2548,40 +2831,101 @@
       }
     }
 
-    // 2. Aerial 75ms Hover-Brake / Slam-Dive vertical vermilion chalk plumb-line
-    if (movePhase === 'HOVER_BRAKE' || movePhase === 'SLAM_DIVE') {
-      var targetY = camY + view.viewLogH;
-      var onBullseye = false;
-      var bullWMult = hasPatch('wide_bull') ? 1.28 : 1.0;
+    // 2. Crisp Airborne Vertical Drop-Line + Glowing Red-Heart Target Ring (ALWAYS visible mid-air over targets!)
+    if (appState === 'PLAYING' && (movePhase === 'AIRBORNE' || movePhase === 'HOVER_BRAKE' || movePhase === 'SLAM_DIVE')) {
+      var dropInfo = findPlatformDirectlyBelow(pony.x, pony.y);
+      var ringPlat = (dropInfo && dropInfo.isFreshFloor) ? dropInfo.plat : findNearestTargetBelow(pony.x, pony.y);
+      var pulse = 0.5 + 0.5 * Math.sin(onboardAnimPhase * 4.2);
 
-      for (var i = 0; i < level.platforms.length; i++) {
-        var p = level.platforms[i];
-        if (p.broken || p.collapsed) continue;
-        if (p.y > pony.y + 8 && Math.abs(pony.x - p.x) <= p.w * 0.5 + 10) {
-          var sy = level.getSurfaceYAt(p, pony.x);
-          if (sy < targetY) {
-            targetY = sy;
-            onBullseye = Math.abs(pony.x - p.x) <= p.bullW * bullWMult * 0.5 + 4;
-          }
+      // 2a. Glowing Red-Heart Target Ring on the target platform below
+      if (ringPlat) {
+        var rBullW = getEffectiveBullseyeWidth(ringPlat);
+        var rSurfY = ringPlat.y + ringPlat.bounceOffset + (ringPlat.type === 'pincushion' ? 1 : 3);
+        var lockedOn = !!(dropInfo && dropInfo.plat === ringPlat && dropInfo.onBullseye);
+
+        ctx.save();
+        // Soft warm radial glow behind red heart (pre-baked sprite, zero shadowBlur!)
+        if (textures && (lockedOn ? textures.goldGlow : textures.crimsonGlow)) {
+          var glowW = rBullW + (lockedOn ? 46 : 30) + pulse * 10;
+          var glowH = (lockedOn ? 34 : 24) + pulse * 6;
+          ctx.globalAlpha = lockedOn ? 0.92 : 0.58;
+          ctx.drawImage(
+            lockedOn ? textures.goldGlow : textures.crimsonGlow,
+            ringPlat.x - glowW * 0.5,
+            rSurfY - glowH * 0.5,
+            glowW,
+            glowH
+          );
         }
+
+        // Crisp glowing elliptical ring wrapping the red heart
+        ctx.globalAlpha = lockedOn ? 0.96 : (0.55 + pulse * 0.30);
+        ctx.strokeStyle = lockedOn ? '#FFD166' : '#FF6B57';
+        ctx.lineWidth = lockedOn ? 3.2 : 2.2;
+        ctx.beginPath();
+        ctx.ellipse(ringPlat.x, rSurfY, rBullW * 0.5 + 5 + pulse * 4.5, 8 + pulse * 2.5, 0, 0, TWO_PI);
+        ctx.stroke();
+
+        if (lockedOn) {
+          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = '#FFF9EE';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(ringPlat.x, rSurfY, rBullW * 0.5 + 1.5, 5.5, 0, 0, TWO_PI);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
-      ctx.save();
-      ctx.strokeStyle = onBullseye ? '#FFD166' : '#FF6B57';
-      ctx.lineWidth = onBullseye ? 3.2 : 2.4;
-      for (var py = pony.y + 24; py < targetY - 6; py += 14) {
-        ctx.beginPath();
-        ctx.moveTo(pony.x, py);
-        ctx.lineTo(pony.x, Math.min(targetY - 2, py + 7));
-        ctx.stroke();
+      // 2b. Vertical Drop-Line whenever pony is airborne over a cushion/platform OR diving
+      if (dropInfo || movePhase === 'HOVER_BRAKE' || movePhase === 'SLAM_DIVE') {
+        var targetY = dropInfo ? dropInfo.surfaceY : (camY + view.viewLogH);
+        var isFresh = dropInfo ? dropInfo.isFreshFloor : false;
+        var onBullseye = !!(dropInfo && dropInfo.isFreshFloor && dropInfo.onBullseye);
+        var isDiving = movePhase === 'HOVER_BRAKE' || movePhase === 'SLAM_DIVE';
+
+        ctx.save();
+        if (onBullseye) {
+          // Bold golden-vermilion lock-on plumb-line
+          ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(pony.x, pony.y + 24);
+          ctx.lineTo(pony.x, Math.max(pony.y + 24, targetY - 2));
+          ctx.stroke();
+
+          ctx.strokeStyle = '#FFF9EE';
+          ctx.lineWidth = 2.6;
+        } else if (isDiving) {
+          ctx.strokeStyle = '#FF6B57';
+          ctx.lineWidth = 2.5;
+        } else if (isFresh) {
+          ctx.strokeStyle = 'rgba(255, 240, 214, 0.78)';
+          ctx.lineWidth = 2.1;
+        } else {
+          ctx.strokeStyle = 'rgba(238, 215, 168, 0.36)';
+          ctx.lineWidth = 1.6;
+        }
+
+        for (var py = pony.y + 24; py < targetY - 5; py += 12) {
+          ctx.beginPath();
+          ctx.moveTo(pony.x, py);
+          ctx.lineTo(pony.x, Math.min(targetY - 2, py + 6.5));
+          ctx.stroke();
+        }
+
+        // Crisp landing reticle at exact drop point on platform surface
+        if (dropInfo && targetY < camY + view.viewLogH - 4) {
+          ctx.fillStyle = onBullseye ? '#FFD166' : (isFresh ? '#FF7B63' : 'rgba(238, 215, 168, 0.5)');
+          ctx.strokeStyle = '#241612';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.ellipse(pony.x, targetY, onBullseye ? 13 : 8.5, onBullseye ? 4.2 : 3.2, 0, 0, TWO_PI);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      if (targetY < camY + view.viewLogH - 4) {
-        ctx.fillStyle = onBullseye ? '#FFD166' : '#FF6B57';
-        ctx.beginPath();
-        ctx.ellipse(pony.x, targetY, onBullseye ? 16 : 11, 4, 0, 0, TWO_PI);
-        ctx.fill();
-      }
-      ctx.restore();
     }
 
     // 3. 360ms / 420ms Slow-Mo Aim-Squash bright golden trajectory + radial timer ring
@@ -3002,22 +3346,30 @@
   }
 
   function drawTideDistanceBadge() {
-    var distMeters = Math.max(0, Math.round((tideY - (pony.y + PONY_R)) / 24));
+    var distCun = getTideDistanceCun();
+    var aimSlow = isPlayerAimingLaunch();
+    var isDanger = distCun <= 6 && !aimSlow;
     var bx = view.cssW * 0.5;
     var by = view.cssH - 102;
+    var label = aimSlow
+      ? ('瞄准缓潮 · 剪刀距 ' + distCun + ' 寸')
+      : (isDanger ? ('剪刀逼近! 距 ' + distCun + ' 寸') : ('剪刀红潮距 ' + distCun + ' 寸'));
+    var bw = aimSlow ? 164 : 138;
     ctx.save();
-    ctx.fillStyle = 'rgba(184, 33, 24, 0.88)';
-    ctx.strokeStyle = '#FAF0DC';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = aimSlow
+      ? 'rgba(92, 68, 56, 0.90)'
+      : (isDanger ? 'rgba(216, 42, 30, 0.96)' : 'rgba(184, 33, 24, 0.88)');
+    ctx.strokeStyle = isDanger ? '#FFD166' : '#FAF0DC';
+    ctx.lineWidth = isDanger ? 2.2 : 1.5;
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(bx - 64, by - 12, 128, 24, 12) : ctx.rect(bx - 64, by - 12, 128, 24);
+    ctx.roundRect ? ctx.roundRect(bx - bw * 0.5, by - 12, bw, 24, 12) : ctx.rect(bx - bw * 0.5, by - 12, bw, 24);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFF9EE';
     ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('剪刀红潮距 ' + distMeters + ' 寸', bx, by + 0.5);
+    ctx.fillText(label, bx, by + 0.5);
     ctx.restore();
   }
 
@@ -3159,7 +3511,7 @@
     lastFrameMs = 0;
   }
 
-  // --- Unified Pointer Events (pointerId isolated, pointercancel safe) ---
+  // --- Unified Pointer Events (pointerId isolated, pointercancel safe, click-through guarded) ---
   function onStagePointerDown(e) {
     if (e.target && e.target !== canvas && e.target !== stageEl) return;
 
@@ -3167,8 +3519,12 @@
       if (dragActive) cancelSlingshot();
       return;
     }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     audio.unlock();
+
+    // Prevent double-tap bleed-through onto canvas right after closing upgrade/pause/result modal
+    if (performance.now() < canvasInputLockUntil) return;
 
     if (appState === 'TITLE') {
       resetGameState(true);
@@ -3268,6 +3624,7 @@
     var wasDragging = dragActive;
     activePointerId = null;
     dragActive = false;
+    lastPointerUpMs = performance.now();
 
     try {
       if (canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) {
@@ -3289,7 +3646,7 @@
       var info = computePullVelocity(dist);
       if (info.speed > 0) {
         var ang = computeLaunchAngleFromDrag(dx, dy);
-        executeGroundLaunch(ang, info.speed, info.norm, info.overload);
+        executeGroundLaunch(ang, dist);
       } else {
         cancelSlingshot();
       }
@@ -3304,6 +3661,7 @@
   function onStagePointerCancel(e) {
     if (e.pointerId !== activePointerId) return;
     activePointerId = null;
+    lastPointerUpMs = performance.now();
     if (dragActive) {
       cancelSlingshot();
     }
@@ -3319,9 +3677,15 @@
   canvas.addEventListener('pointermove', onStagePointerMove);
   canvas.addEventListener('pointerup', onStagePointerUp);
   canvas.addEventListener('pointercancel', onStagePointerCancel);
+  // Long-press on mobile/touchpad triggers contextmenu: prevent default WITHOUT cancelling active aim drag!
   canvas.addEventListener('contextmenu', function (e) {
     e.preventDefault();
-    if (dragActive) cancelSlingshot();
+  });
+  stageEl.addEventListener('selectstart', function (e) {
+    e.preventDefault();
+  });
+  stageEl.addEventListener('dragstart', function (e) {
+    e.preventDefault();
   });
 
   // --- Interactive Embroidery Hoop Touch/Click ---
@@ -3393,7 +3757,9 @@
     }
 
     if (appState === 'RESULT' && (code === 'Space' || code === 'Enter')) {
+      if (performance.now() < resultLockUntil) return;
       hasUsedKeyboard = true;
+      canvasInputLockUntil = performance.now() + CANVAS_POST_MODAL_LOCK_MS;
       audio.resume(false);
       resetGameState(true);
       audio.playButtonClick();
@@ -3488,7 +3854,7 @@
       audio.suspend();
     }
     if (pauseStatsEl) {
-      pauseStatsEl.textContent = '当前 ' + maxFloor + ' 层 · 已落袋 ' + score + ' 分 · 软枕×' + cushions;
+      pauseStatsEl.textContent = '当前 ' + currentFloor + ' 层 · 最高 ' + peakFloor + ' 层 · 已落袋 ' + score + ' 分 · 软枕×' + cushions;
     }
     overlayPause.classList.remove('is-hidden');
   }
@@ -3502,19 +3868,39 @@
     overlayPause.classList.add('is-hidden');
     appState = 'PLAYING';
     lastFrameMs = 0;
+    resumeGraceTimer = RESUME_GRACE_S;
+    canvasInputLockUntil = performance.now() + CANVAS_POST_MODAL_LOCK_MS;
+    lastBlurGuardMs = performance.now();
     audio.resume(true);
   }
 
+  function blurActiveButton(el) {
+    if (el && typeof el.blur === 'function') {
+      try { el.blur(); } catch (_) {}
+    }
+  }
+
   btnStart.addEventListener('click', function () {
+    blurActiveButton(btnStart);
     audio.unlock();
+    canvasInputLockUntil = performance.now() + 180;
+    lastBlurGuardMs = performance.now();
     resetGameState(true);
     audio.playButtonClick();
   });
 
-  btnMute.addEventListener('click', toggleMute);
-  btnMutePause.addEventListener('click', toggleMute);
+  btnMute.addEventListener('click', function () {
+    blurActiveButton(btnMute);
+    lastBlurGuardMs = performance.now();
+    toggleMute();
+  });
+  btnMutePause.addEventListener('click', function () {
+    blurActiveButton(btnMutePause);
+    toggleMute();
+  });
 
   btnPause.addEventListener('click', function () {
+    blurActiveButton(btnPause);
     if (appState === 'PLAYING') {
       openPause(true);
     } else if (appState === 'PAUSED') {
@@ -3524,27 +3910,50 @@
   });
 
   btnResume.addEventListener('click', function () {
+    blurActiveButton(btnResume);
     closePause();
     audio.playButtonClick();
   });
 
   btnRestartPause.addEventListener('click', function () {
+    blurActiveButton(btnRestartPause);
     audio.unlock();
     audio.resume(false);
+    canvasInputLockUntil = performance.now() + CANVAS_POST_MODAL_LOCK_MS;
+    lastBlurGuardMs = performance.now();
     resetGameState(true);
     audio.playButtonClick();
   });
 
   btnRestart.addEventListener('click', function () {
+    blurActiveButton(btnRestart);
+    if (performance.now() < resultLockUntil) return;
     audio.unlock();
     audio.resume(false);
+    canvasInputLockUntil = performance.now() + CANVAS_POST_MODAL_LOCK_MS;
+    lastBlurGuardMs = performance.now();
     resetGameState(true);
     audio.playButtonClick();
+  });
+
+  // Guard modal backdrops so tapping outside cards never leaks to canvas & gives helpful feedback
+  overlayPatch.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+    if (e.target === overlayPatch && patchLockHint) {
+      patchLockHint.textContent = '请先点选上方一件改件卡继续！';
+    }
+  });
+  overlayPause.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+  });
+  overlayResult.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
   });
 
   for (var pc = 0; pc < patchCards.length; pc++) {
     (function (idx) {
       patchCards[idx].addEventListener('click', function () {
+        blurActiveButton(patchCards[idx]);
         applyPatchChoice(idx);
       });
     })(pc);
@@ -3558,6 +3967,10 @@
     if (patchLockTimerId) {
       clearTimeout(patchLockTimerId);
       patchLockTimerId = 0;
+    }
+    if (resultLockTimerId) {
+      clearTimeout(resultLockTimerId);
+      resultLockTimerId = 0;
     }
     if (pauseSuspendTimerId) {
       clearTimeout(pauseSuspendTimerId);
@@ -3578,10 +3991,19 @@
     if (appState === 'PLAYING') {
       appState = 'PAUSED';
       if (pauseStatsEl) {
-        pauseStatsEl.textContent = '当前 ' + maxFloor + ' 层 · 已落袋 ' + score + ' 分 · 软枕×' + cushions;
+        pauseStatsEl.textContent = '当前 ' + currentFloor + ' 层 · 最高 ' + peakFloor + ' 层 · 已落袋 ' + score + ' 分 · 软枕×' + cushions;
       }
       overlayPause.classList.remove('is-hidden');
     }
+  }
+
+  function handleWindowBlur() {
+    // Holding/dragging to aim (or immediate post-release focus flicker) while visible must NEVER trigger accidental pause!
+    var nowMs = performance.now();
+    if (!document.hidden && (isPointerOrKeyHolding() || (nowMs - lastPointerUpMs) < 300 || (nowMs - lastBlurGuardMs) < 300)) {
+      return;
+    }
+    handleBackgroundPause();
   }
 
   function handleForegroundResume() {
@@ -3598,8 +4020,13 @@
         patchLockHint.textContent = '轻点一张改件卡立刻生效';
       }
     }
+    if (appState === 'RESULT') {
+      resultLockUntil = 0;
+      if (btnRestart) btnRestart.classList.remove('is-locked');
+    }
 
     if (appState === 'PLAYING') {
+      resumeGraceTimer = Math.max(resumeGraceTimer, RESUME_GRACE_S);
       audio.resume(true);
     }
     startLoop();
@@ -3610,7 +4037,7 @@
     else handleForegroundResume();
   });
   window.addEventListener('pagehide', handleBackgroundPause);
-  window.addEventListener('blur', handleBackgroundPause);
+  window.addEventListener('blur', handleWindowBlur);
   window.addEventListener('pageshow', handleForegroundResume);
   window.addEventListener('focus', handleForegroundResume);
 
