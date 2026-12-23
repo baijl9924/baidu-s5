@@ -99,9 +99,13 @@
   var btnRotRight = document.getElementById('btn-rot-right');
   var btnWater = document.getElementById('btn-water');
 
+  var missionBarEl = document.getElementById('mission-bar');
+  var brassDockEl = document.getElementById('brass-dock');
   var levelTitleEl = document.getElementById('level-title');
   var starStripEl = document.getElementById('star-strip');
   var missionTextEl = document.getElementById('mission-text');
+  var mobTelAngleEl = document.getElementById('mob-tel-angle');
+  var mobTelMediumEl = document.getElementById('mob-tel-medium');
   var dockReadoutEl = document.getElementById('dock-readout');
   var ctrlContinuousEl = document.getElementById('ctrl-continuous');
   var vernierTrackEl = document.getElementById('vernier-track');
@@ -149,16 +153,36 @@
     var isMobileLandscape = !isDesktop && cssW > cssH && cssH <= 540;
     var safeLeft = 8;
     var safeRight = 8;
-    var safeTop = cssH <= 700 ? 114 : 120;
-    var safeBottom = cssH <= 700 ? 174 : 186;
+    var safeTop = cssH <= 700 ? 148 : 156;
+    var safeBottom = cssH <= 700 ? 178 : 190;
     if (isDesktop) {
-      safeRight = Math.round(Math.min(384, Math.max(320, cssW * 0.30))) + 10;
+      safeRight = Math.round(Math.min(384, Math.max(328, cssW * 0.30))) + 10;
       safeTop = 18;
       safeBottom = 92;
+      if (openingCueEl) openingCueEl.style.top = '';
+      if (toastEl) toastEl.style.top = '';
     } else if (isMobileLandscape) {
       safeRight = Math.round(Math.min(356, Math.max(288, cssW * 0.42))) + 8;
       safeTop = 8;
       safeBottom = 8;
+      if (openingCueEl) openingCueEl.style.top = '';
+      if (toastEl) toastEl.style.top = '';
+    } else {
+      // 竖屏按实际任务卡底边与底坞顶边动态留白（仅在 resize/切关触发，零每帧回流）
+      if (missionBarEl) {
+        var mbRect = missionBarEl.getBoundingClientRect();
+        if (mbRect.height > 0) {
+          safeTop = Math.max(safeTop, Math.ceil(mbRect.bottom - rect.top) + 6);
+        }
+      }
+      if (brassDockEl) {
+        var dkRect = brassDockEl.getBoundingClientRect();
+        if (dkRect.height > 0) {
+          safeBottom = Math.max(safeBottom, Math.ceil(rect.bottom - dkRect.top) + 4);
+        }
+      }
+      if (openingCueEl) openingCueEl.style.top = (safeTop + 4) + 'px';
+      if (toastEl) toastEl.style.top = (safeTop + 4) + 'px';
     }
 
     var safeW = Math.max(160, cssW - safeLeft - safeRight);
@@ -343,6 +367,7 @@
 
     renderer.invalidateBg();
     retraceAndSyncUI();
+    resizeViewport();
     syncOpeningCue();
   }
 
@@ -375,6 +400,7 @@
 
     renderer.invalidateBg();
     retraceAndSyncUI();
+    resizeViewport();
     syncOpeningCue();
   }
 
@@ -438,6 +464,12 @@
 
   var DOCK_SHORT_NAMES = {
     '高窗反光镜': '反光镜',
+    '中左圆镜': '圆镜',
+    '窗边圆镜': '圆镜',
+    '上左圆镜': '圆镜',
+    '上左主镜': '主镜',
+    '矿泉水瓶': '水瓶',
+    '遮光黑卡': '黑卡',
     '透明圆水球': '圆水球',
     '上层玻璃砖槽': '上砖槽',
     '下层玻璃砖槽': '下砖槽',
@@ -469,7 +501,7 @@
         valueText: disp.toFixed(1) + '°',
         leftTxt: '左转',
         rightTxt: '右转',
-        label: (item.kind === 'polarizer' ? '透光轴 ' : '倾角 ') + disp.toFixed(1) + '°'
+        label: (item.kind === 'polarizer' ? '轴 ' : '') + disp.toFixed(1) + '°'
       };
     }
     if (item.pressureControl) {
@@ -563,12 +595,15 @@
     var info = getItemRangeInfo(item);
 
     if (item.toggleWater && !info) {
-      // 纯注放水器件（玻璃砖水槽、鱼缸水阀）
+      // 纯注放水器件（玻璃砖水槽、鱼缸水阀）：选中后以底部独立大按钮切换注水/放水
       var filled = !!state[item.fillKey];
-      dockReadoutEl.textContent = idxTag + dockName + '·' + (filled ? '清水1.33' : '空气1.00');
+      var emptyTag = item.kind === 'valve' ? '空缸' : '空腔';
+      dockReadoutEl.textContent = idxTag + dockName + ' · ' + (filled ? '已注水' : emptyTag);
       ctrlContinuousEl.classList.add('hidden');
-      btnWater.classList.remove('hidden');
-      btnWater.textContent = filled ? '点击放水（变空气）' : '点击注水（入清水）';
+      btnWater.classList.remove('hidden', 'is-compact');
+      btnWater.style.flex = '';
+      btnWater.textContent = filled ? '已注水 · 点击放水' : (emptyTag + ' · 点击注水');
+      btnWater.setAttribute('aria-pressed', filled ? 'true' : 'false');
       btnWater.classList.toggle('is-filled', filled);
     } else if (item.toggleWater && info) {
       // 圆水球：同时支持水平滑轨与注放水对比
@@ -577,24 +612,29 @@
       dockReadoutEl.textContent = idxTag + dockName + '·' + (bFilled ? '满水' : '空球') + ' ' + pctBall + '%';
       ctrlContinuousEl.classList.remove('hidden');
       btnWater.classList.remove('hidden');
+      btnWater.classList.add('is-compact');
+      btnWater.style.flex = '';
       btnWater.textContent = bFilled ? '放水' : '注水';
+      btnWater.setAttribute('aria-pressed', bFilled ? 'true' : 'false');
       btnWater.classList.toggle('is-filled', bFilled);
-      btnWater.style.flex = '0 0 58px';
       btnRotLeft.textContent = info.leftTxt;
       btnRotRight.textContent = info.rightTxt;
       syncVernierSlider(info);
     } else if (info) {
-      dockReadoutEl.textContent = idxTag + dockName + '·' + info.label;
+      dockReadoutEl.textContent = idxTag + dockName + ' · ' + info.label;
       ctrlContinuousEl.classList.remove('hidden');
       btnWater.classList.add('hidden');
+      btnWater.classList.remove('is-compact');
       btnWater.style.flex = '';
       btnRotLeft.textContent = info.leftTxt;
       btnRotRight.textContent = info.rightTxt;
       syncVernierSlider(info);
     } else {
-      dockReadoutEl.textContent = idxTag + dockName + '·可直接在窗台拖动';
+      dockReadoutEl.textContent = idxTag + dockName + ' · 窗台拖动';
       ctrlContinuousEl.classList.add('hidden');
       btnWater.classList.add('hidden');
+      btnWater.classList.remove('is-compact');
+      btnWater.style.flex = '';
     }
 
     btnNormal.classList.toggle('is-active', showNormal);
@@ -622,26 +662,34 @@
     if (mode === 'l2_ball') {
       var focusClamped = Optics.clamp(tel.focusCount, 0, 13);
       if (!tel.mirrorHit) {
-        telAngleEl.textContent = '未入射 · 0/13 道';
+        telAngleEl.textContent = '尚无光入射 · 0/13 道';
       } else if (!tel.ballHit) {
-        telAngleEl.textContent = '未入射水球 · 0/13 道';
+        telAngleEl.textContent = '水球尚无光入射 · 0/13 道';
       } else {
         telAngleEl.textContent = '汇聚光线 ' + focusClamped + '/13 道';
       }
       telMediumEl.textContent = (state.ball_filled !== false ? '清水 · 折射率 1.33' : '空气 · 折射率 1.00');
       telGoalEl.textContent = traceResult.mainTargetHit ? '铜翅风车加速中' : '需汇聚十道以上';
     } else if (mode === 'l3_tir') {
+      var sel3 = getSelectedItem();
       if (!tel.tankHypHit) {
-        telAngleEl.textContent = '斜边未入射';
-        telMediumEl.textContent = '临界角 ' + (state.tankA_water ? '61.3°' : '41.1°');
+        telAngleEl.textContent = '尚无光入射';
+        if (sel3 && sel3.kind === 'glassTank') {
+          var selFilled3 = !!state[sel3.fillKey];
+          telMediumEl.textContent = selFilled3 ? '清水 1.33 · 临界角 61.3°' : '空气 1.00 · 临界角 41.1°';
+        } else {
+          telMediumEl.textContent = (state.tankA_water || state.tankB_water)
+            ? ('上' + (state.tankA_water ? '满' : '空') + '/下' + (state.tankB_water ? '满' : '空') + ' · 临界角 ' + (state.tankA_water ? '61.3°' : '41.1°'))
+            : '空气 1.00 · 临界角 41.1°';
+        }
       } else {
         telAngleEl.textContent = '斜边入射 ' + tel.tankIncDeg.toFixed(1) + '° · ' + (tel.tankEventKind === 3 ? '全反' : ('折射 ' + tel.tankRefDeg.toFixed(1) + '°'));
-        telMediumEl.textContent = '临界角 ' + tel.tankCritDeg.toFixed(1) + '°';
+        telMediumEl.textContent = (tel.tankCritDeg > 50 ? '清水 1.33' : '空气 1.00') + ' · 临界角 ' + tel.tankCritDeg.toFixed(1) + '°';
       }
-      telGoalEl.textContent = traceResult.mainTargetHit ? '八音盒正在蓄能' : '上干下湿破全反';
+      telGoalEl.textContent = traceResult.mainTargetHit ? '八音盒正在蓄能' : '上空下满破全反';
     } else if (mode === 'l4_stream') {
       if (!tel.bottleHit) {
-        telAngleEl.textContent = '水柱未入射';
+        telAngleEl.textContent = '水柱尚无光入射';
       } else if (tel.streamBounces === 0 && !traceResult.streamLeaked) {
         telAngleEl.textContent = '已入水柱 · 未触壁';
       } else {
@@ -652,10 +700,10 @@
     } else if (mode === 'l5_fish') {
       var tankFilled5 = state.tank_filled !== false;
       if (!tankFilled5) {
-        telAngleEl.textContent = tel.mirrorHit ? ('空气直穿 · 镜入射 ' + tel.incDeg.toFixed(1) + '°') : '未入射';
+        telAngleEl.textContent = tel.mirrorHit ? ('空气直穿 · 镜入射 ' + tel.incDeg.toFixed(1) + '°') : '尚无光入射';
         telMediumEl.textContent = '空气 · 折射率 1.00';
       } else if (!tel.waterSurfaceHit) {
-        telAngleEl.textContent = '水面未入射';
+        telAngleEl.textContent = '水面尚无光入射';
         telMediumEl.textContent = '清水 · 折射率 1.33';
       } else {
         telAngleEl.textContent = '水面入射 ' + tel.waterIncDeg.toFixed(1) + '° · 折射 ' + tel.waterRefDeg.toFixed(1) + '°';
@@ -664,7 +712,7 @@
       telGoalEl.textContent = traceResult.mainTargetHit ? '真钥匙正在蓄能' : '避开河豚瞄真钥匙';
     } else if (mode === 'l6_prism') {
       if (!tel.prismHit) {
-        telAngleEl.textContent = '棱镜未入射';
+        telAngleEl.textContent = '棱镜尚无光入射';
       } else {
         telAngleEl.textContent = '棱镜倾角 ' + (state.p_rot || 0).toFixed(1) + '° · 入射 ' + tel.prismIncDeg.toFixed(1) + '°';
       }
@@ -674,24 +722,24 @@
         : ((traceResult.redBoxHit ? '红光入箱' : '待分红光') + ' · ' + (traceResult.algaeBlueHit ? '蓝光照藻' : '待引蓝光'));
     } else if (mode === 'l7_polar') {
       if (!tel.waterSurfaceHit) {
-        telAngleEl.textContent = '水面未入射';
+        telAngleEl.textContent = '水面尚无光入射';
         telMediumEl.textContent = '眩光未入画卷';
-        telGoalEl.textContent = '幽兰未入射';
+        telGoalEl.textContent = '幽兰尚无光入射';
       } else {
         telAngleEl.textContent = isBrewster
           ? ('布鲁斯特角 ' + tel.waterIncDeg.toFixed(1) + '°')
           : ('水面入射 ' + tel.waterIncDeg.toFixed(1) + '° · 折射 ' + tel.waterRefDeg.toFixed(1) + '°');
         telMediumEl.textContent = traceResult.glareHitPainting ? ('眩光残留 ' + tel.glarePct.toFixed(1) + '%') : '眩光未入画卷';
-        telGoalEl.textContent = traceResult.orchidHit ? ('幽兰透光 ' + Math.round(tel.orchidPct) + '%') : '幽兰未入射';
+        telGoalEl.textContent = traceResult.orchidHit ? ('幽兰透光 ' + Math.round(tel.orchidPct) + '%') : '幽兰尚无光入射';
       }
     } else if (mode === 'l8_finale') {
       var litCount = Optics.clamp(traceResult.mainTargetCount, 0, 4);
       telAngleEl.textContent = '已点亮 ' + litCount + '/4 件珍藏';
-      telMediumEl.textContent = traceResult.orchidHit ? ('幽兰透光 ' + Math.round(tel.orchidPct) + '%') : '幽兰未入射';
+      telMediumEl.textContent = traceResult.orchidHit ? ('幽兰透光 ' + Math.round(tel.orchidPct) + '%') : '幽兰尚无光入射';
       telGoalEl.textContent = traceResult.mainTargetHit ? '四路稳态齐明' : '协调上下双光路';
     } else {
       if (!tel.anyOpticalHit) {
-        telAngleEl.textContent = '未入射';
+        telAngleEl.textContent = '尚无光入射';
         telMediumEl.textContent = '空气 · 折射率 1.00';
       } else {
         var evLbl = tel.eventKind === 2 ? '折射 ' : (tel.eventKind === 3 ? '全反 ' : '反射 ');
@@ -699,6 +747,15 @@
         telMediumEl.textContent = '折射率 ' + tel.mediumN.toFixed(2);
       }
       telGoalEl.textContent = traceResult.mainTargetHit ? '目标正在蓄能' : '调整窗台器件';
+    }
+
+    // 同步移动端实时光学读数条
+    if (mobTelAngleEl) {
+      mobTelAngleEl.textContent = telAngleEl.textContent;
+      mobTelAngleEl.classList.toggle('is-brewster', isBrewster);
+    }
+    if (mobTelMediumEl) {
+      mobTelMediumEl.textContent = telMediumEl.textContent;
     }
   }
 
@@ -852,12 +909,12 @@
 
   function findHitItem(lx, ly) {
     var bestIdx = -1;
-    var bestD = 38;
+    var bestD = 50;
     for (var i = 0; i < activeLevel.items.length; i++) {
       var it = activeLevel.items[i];
       var p = Optics.getItemPos(it, state);
       var d = Math.hypot(lx - p.x, ly - p.y);
-      var hitR = it.kind === 'waterBall' ? 42 : 34;
+      var hitR = it.kind === 'waterBall' ? 42 : (it.kind === 'glassTank' ? 44 : 34);
       if (d < hitR && d < bestD) {
         bestD = d;
         bestIdx = i;
@@ -903,7 +960,7 @@
       }
     }
 
-    // 2. 点击器件本体：选中并进入拖拽/旋转/切换水阀
+    // 2. 点击器件本体：选中并进入拖拽/旋转（纯注放水器件仅选中，绝不顺手触发注水/放水）
     var hit = findHitItem(pt.x, pt.y);
     if (hit >= 0) {
       var changed = (hit !== selectedIdx);
@@ -912,7 +969,7 @@
       if (changed) audio.playWoodTap();
 
       if (it.toggleWater && !it.movable && !it.rotatable) {
-        toggleSelectedWater();
+        retraceAndSyncUI();
         return;
       }
 
@@ -1602,7 +1659,7 @@
   var HAZARD_PREWARN = {
     cat: '预警：镜光正晃向午睡橘猫，快移开（{s}秒后自动救援并扣零险星）',
     newspaper: '预警：水球焦斑正烤热旧报纸，快移开（{s}秒后自动救援并扣零险星）',
-    dove: '预警：干槽全反射正惊扰白鸽，快注水或调角（{s}秒后自动救援并扣零险星）',
+    dove: '预警：干槽全反射正惊扰白鸽，快点选下槽并点注水或调角（{s}秒后自动救援并扣零险星）',
     leak: '预警：水柱曲率过急漏光，快增压（{s}秒后自动救援并扣零险星）',
     overflow: '预警：水柱正冲向插座盒，快减压（{s}秒后自动救援并扣零险星）',
     puffer: '预警：折射光正照向河豚，快抬平圆镜（{s}秒后自动救援并扣零险星）',

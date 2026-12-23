@@ -115,14 +115,15 @@
     }
 
     function measureCachedText(ctx, txt) {
-      var w = textWidthCache[txt];
+      var key = ctx.font + '|' + txt;
+      var w = textWidthCache[key];
       if (w !== undefined) return w;
       w = Math.ceil(ctx.measureText(txt).width);
       if (textWidthCacheSize > 160) {
         textWidthCache = {};
         textWidthCacheSize = 0;
       }
-      textWidthCache[txt] = w;
+      textWidthCache[key] = w;
       textWidthCacheSize++;
       return w;
     }
@@ -860,23 +861,41 @@
 
       if (filled) {
         var waterTop = boxT + 6;
-        ctx.fillStyle = PAL.waterFill;
+        ctx.fillStyle = 'rgba(72, 184, 208, 0.44)';
         ctx.beginPath();
         ctx.moveTo(boxL + 1, boxB - 1);
         ctx.lineTo(boxL + 1, waterTop);
-        for (var wx = boxL + 1; wx <= boxR - 1; wx += 10) {
-          ctx.lineTo(wx, waterTop + Math.sin(wx * 0.16 + time * 3.2) * 1.3);
+        for (var wx = boxL + 1; wx <= boxR - 1; wx += 8) {
+          ctx.lineTo(wx, waterTop + Math.sin(wx * 0.16 + time * 3.2) * 1.6);
         }
         ctx.lineTo(boxR - 1, boxB - 1);
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(216, 248, 244, 0.58)';
-        ctx.lineWidth = 1.2;
+        // 下半水体深色层次（零每帧渐变分配）
+        ctx.fillStyle = 'rgba(34, 120, 148, 0.22)';
+        ctx.fillRect(boxL + 1, cy, boxR - boxL - 2, boxB - cy - 1);
+
+        // 明亮水体弯月面波纹线
+        ctx.strokeStyle = 'rgba(220, 252, 255, 0.88)';
+        ctx.lineWidth = 1.9;
         ctx.beginPath();
-        ctx.moveTo(boxL + 2, waterTop);
-        ctx.lineTo(boxR - 2, waterTop);
+        ctx.moveTo(boxL + 2, waterTop + Math.sin((boxL + 2) * 0.16 + time * 3.2) * 1.4);
+        for (var wx2 = boxL + 8; wx2 <= boxR - 2; wx2 += 8) {
+          ctx.lineTo(wx2, waterTop + Math.sin(wx2 * 0.16 + time * 3.2) * 1.6);
+        }
         ctx.stroke();
+
+        // 水中微泡（强化已注水可读性）
+        ctx.fillStyle = 'rgba(226, 252, 255, 0.62)';
+        for (var bi = 0; bi < 3; bi++) {
+          var bFrac = (time * 0.35 + bi * 0.33) % 1;
+          var bbx = boxL + 12 + ((bi * 21 + 7) % Math.max(18, Math.round(boxR - boxL - 22)));
+          var bby = boxB - 6 - bFrac * (boxB - waterTop - 12);
+          ctx.beginPath();
+          ctx.arc(bbx, bby, 1.6 + (bi % 2) * 0.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // 内部 45° 无镀银冕牌玻璃直角砖
@@ -891,9 +910,9 @@
         ctx.lineTo(xL, yB);
       }
       ctx.closePath();
-      ctx.fillStyle = filled ? 'rgba(184, 228, 220, 0.24)' : 'rgba(202, 238, 230, 0.34)';
+      ctx.fillStyle = filled ? 'rgba(184, 232, 230, 0.20)' : 'rgba(204, 238, 230, 0.34)';
       ctx.fill();
-      ctx.strokeStyle = '#a2dacb';
+      ctx.strokeStyle = filled ? 'rgba(156, 224, 222, 0.68)' : '#a2dacb';
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
@@ -906,24 +925,58 @@
         ctx.moveTo(xL, yB);
         ctx.lineTo(xR, yT);
       }
-      ctx.strokeStyle = filled ? 'rgba(166, 218, 212, 0.36)' : 'rgba(255, 248, 224, 0.90)';
-      ctx.lineWidth = filled ? 1.2 : 2.6;
+      if (filled) {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(186, 238, 240, 0.46)';
+        ctx.lineWidth = 1.3;
+      } else {
+        ctx.strokeStyle = 'rgba(255, 250, 226, 0.96)';
+        ctx.lineWidth = 2.8;
+      }
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      ctx.strokeStyle = isSel ? PAL.brassHi : PAL.glassEdge;
-      ctx.lineWidth = isSel ? 2.2 : 1.4;
+      ctx.strokeStyle = isSel ? PAL.brassHi : (filled ? '#86dce8' : PAL.glassEdge);
+      ctx.lineWidth = isSel ? 2.6 : 1.6;
       ctx.strokeRect(boxL, boxT, boxR - boxL, boxB - boxT);
 
       // 侧边注放水铜栓
       var vx = boxR + 5;
       var vy = cy;
-      ctx.fillStyle = filled ? '#5da6b8' : PAL.brassMid;
+      ctx.fillStyle = filled ? '#50b8cc' : PAL.brassMid;
       ctx.beginPath();
       ctx.arc(vx, vy, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#2d1c10';
       ctx.lineWidth = 1;
       ctx.stroke();
+
+      // 画布清晰水态状态牌（空腔 vs 已注水），零遮挡光线
+      var tagTxt = filled ? '已注水' : '空腔';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      var tagW = measureCachedText(ctx, tagTxt) + 12;
+      var tagH = 18;
+      var tagX = item.rightWallX ? ((boxL + boxR) * 0.5 - tagW * 0.5) : (boxR + 12);
+      var tagY = item.rightWallX ? (boxT - tagH - 4) : (boxT + 2);
+      tagX = Math.max(4, Math.min(STAGE_W - tagW - 4, tagX));
+      tagY = Math.max(4, Math.min(STAGE_H - tagH - 4, tagY));
+
+      ctx.fillStyle = filled ? 'rgba(20, 86, 108, 0.94)' : 'rgba(42, 28, 18, 0.92)';
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(tagX, tagY, tagW, tagH, 4);
+      } else {
+        ctx.rect(tagX, tagY, tagW, tagH);
+      }
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#ffe28a' : (filled ? '#8ce4f2' : '#cfa85e');
+      ctx.lineWidth = isSel ? 1.6 : 1.1;
+      ctx.stroke();
+
+      ctx.fillStyle = filled ? '#eefcff' : '#fff0cb';
+      ctx.fillText(tagTxt, tagX + tagW * 0.5, tagY + tagH * 0.5 + 0.5);
       ctx.restore();
     }
 
@@ -1940,8 +1993,8 @@
         ctx.moveTo(13, 0); ctx.lineTo(13, 5);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(226, 242, 232, 0.80)';
-        ctx.font = '10px sans-serif';
+        ctx.fillStyle = 'rgba(234, 248, 238, 0.92)';
+        ctx.font = 'bold 11.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('浅水虚像', 2, -10);
         ctx.restore();
@@ -2420,6 +2473,20 @@
           ctx.closePath();
           ctx.fill();
           ctx.restore();
+        } else if (selItem.kind === 'glassTank') {
+          var sLeg = selItem.leg || 56;
+          var sHalf = sLeg * 0.5;
+          var sPad = 12;
+          var sbL = selPos.x - sHalf - sPad;
+          var sbR = (selItem.rightWallX ? selItem.rightWallX : (selPos.x + sHalf + 8)) + 4;
+          var sbT = selPos.y - sHalf - sPad;
+          var sbB = (selItem.bottomY ? selItem.bottomY : (selPos.y + sHalf + 8)) + 4;
+          ctx.save();
+          ctx.strokeStyle = anim.charge > 0.02 ? 'rgba(255, 232, 148, 0.96)' : 'rgba(248, 214, 132, 0.92)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeRect(sbL, sbT, sbR - sbL, sbB - sbT);
+          ctx.restore();
         } else {
           ctx.save();
           ctx.strokeStyle = anim.charge > 0.02 ? 'rgba(255, 228, 140, 0.94)' : 'rgba(242, 206, 126, 0.82)';
@@ -2435,7 +2502,7 @@
       // 3. 最后绘制全部空间+文本去重的大半径外推角度胶囊（真实折射角 refD + 布鲁斯特角实时高亮）
       if (validHits.length > 0) {
         ctx.save();
-        ctx.font = 'bold 10px sans-serif';
+        ctx.font = 'bold 11.5px sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         var placedLabels = [];
@@ -2456,8 +2523,8 @@
           }
 
           var tw = measureCachedText(ctx, txt);
-          var boxW = tw + 12;
-          var boxH = 16;
+          var boxW = tw + 14;
+          var boxH = 20;
 
           var cxL = h2.hx + h2.nx * 26;
           var cyL = h2.hy + h2.ny * 26;
@@ -2521,20 +2588,20 @@
             ctx.stroke();
           }
 
-          ctx.fillStyle = h2.isBrewster ? 'rgba(92, 54, 14, 0.95)' : 'rgba(30, 20, 13, 0.91)';
+          ctx.fillStyle = h2.isBrewster ? 'rgba(92, 54, 14, 0.96)' : 'rgba(22, 14, 9, 0.94)';
           ctx.beginPath();
           if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(bx, by, boxW, boxH, 3);
+            ctx.roundRect(bx, by, boxW, boxH, 4);
           } else {
             ctx.rect(bx, by, boxW, boxH);
           }
           ctx.fill();
-          ctx.strokeStyle = h2.isBrewster ? '#ffe28a' : '#c99e4b';
-          ctx.lineWidth = h2.isBrewster ? 1.5 : 1;
+          ctx.strokeStyle = h2.isBrewster ? '#ffe28a' : '#e2b85f';
+          ctx.lineWidth = h2.isBrewster ? 1.5 : 1.1;
           ctx.stroke();
 
-          ctx.fillStyle = h2.isBrewster ? '#fff6ce' : '#fbe6b2';
-          ctx.fillText(txt, bx + 6, by + boxH * 0.5 + 0.5);
+          ctx.fillStyle = h2.isBrewster ? '#fff8d4' : '#fff4d0';
+          ctx.fillText(txt, bx + 7, by + boxH * 0.5 + 0.5);
         }
         ctx.restore();
       }
