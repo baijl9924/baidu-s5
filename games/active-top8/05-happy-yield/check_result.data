@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-23T12:12:23+0800",
+ "checked_at": "2026-12-23T22:36:55+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 7,
-  "bytes": 296172,
+  "bytes": 377836,
   "digest": "0b5f2ad682cc3fbd6b43eb2085fd6edc"
  },
  "orientation": {

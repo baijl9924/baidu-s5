@@ -21,6 +21,11 @@
             <strong id="hud-wave" class="metric-value">第 1 波</strong>
           </div>
           <div class="metric-divider" aria-hidden="true"></div>
+          <div class="metric-chip metric-remain" id="metric-remain-wrap">
+            <span id="hud-remain-label" class="metric-label">剩余</span>
+            <strong id="hud-remain" class="metric-value">3</strong>
+          </div>
+          <div class="metric-divider" aria-hidden="true"></div>
           <div class="metric-chip metric-score">
             <span class="metric-label">清净分</span>
             <strong id="hud-score" class="metric-value">0</strong>
@@ -40,6 +45,17 @@
           <div class="serene-track">
             <div id="serene-fill" class="serene-fill"></div>
           </div>
+        </div>
+
+        <div class="drill-bar is-hidden" id="drill-bar" aria-label="规则演练进度">
+          <div class="drill-steps" id="drill-steps" aria-label="五步规则演练">
+            <span class="drill-dot" data-step="1">1</span>
+            <span class="drill-dot" data-step="2">2</span>
+            <span class="drill-dot" data-step="3">3</span>
+            <span class="drill-dot" data-step="4">4</span>
+            <span class="drill-dot" data-step="5">5</span>
+          </div>
+          <button type="button" id="btn-skip-drill" class="enamel-btn skip-drill-btn">跳过演练</button>
         </div>
 
         <aside class="desktop-only side-enamel-card side-guide" aria-label="操作指南">
@@ -69,6 +85,10 @@
         <aside class="desktop-only side-enamel-card side-status" aria-label="本局态势">
           <div class="card-stripe stripe-gold"></div>
           <div class="card-heading">清净广播</div>
+          <div class="status-stat-row status-remain-row">
+            <span>剩余目标</span>
+            <strong id="side-remain">3 个</strong>
+          </div>
           <div class="status-stat-row">
             <span>最高一退连清</span>
             <strong id="side-max-chain">0 连</strong>
@@ -81,6 +101,7 @@
             <span id="side-best-label">站台纪录</span>
             <strong id="side-best">1200</strong>
           </div>
+          <div id="side-clear-cond" class="side-clear-cond">通关条件：清掉全部暴躁箭与铁块</div>
           <p id="side-tip" class="side-tip">轻点转牌滑步退让，引爆暴躁箭连锁清场。</p>
         </aside>
       </div>
@@ -96,8 +117,11 @@
         </div>
       </div>
       <div class="title-cta-dock">
-        <button type="button" id="btn-start" class="vermilion-btn">开始试玩</button>
-        <div class="title-hint">点按钮或直接滑动主角开玩</div>
+        <div class="title-cta-buttons">
+          <button type="button" id="btn-start" class="vermilion-btn">开始试玩</button>
+          <button type="button" id="btn-drill" class="cream-btn title-drill-btn">5步规则演练</button>
+        </div>
+        <div class="title-hint">首次点开始自动进入 5 步上手演练，也可直接滑步开玩</div>
       </div>
     </section>
 
@@ -111,6 +135,7 @@
         <p class="pause-desc">退一步海阔天空，随时归位继续清场。</p>
         <div class="pause-actions">
           <button type="button" id="btn-resume" class="vermilion-btn">继续游玩</button>
+          <button type="button" id="btn-drill-pause" class="cream-btn">重玩5步演练</button>
           <button type="button" id="btn-restart-pause" class="cream-btn" data-action="restart">重开本局</button>
         </div>
       </div>

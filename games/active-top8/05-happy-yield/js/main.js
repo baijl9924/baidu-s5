@@ -58,13 +58,20 @@
     if (!canvas) return;
 
     var elWave = document.getElementById('hud-wave');
+    var elRemain = document.getElementById('hud-remain');
+    var elRemainLabel = document.getElementById('hud-remain-label');
+    var elRemainWrap = document.getElementById('metric-remain-wrap');
     var elScore = document.getElementById('hud-score');
     var elHearts = document.getElementById('hud-hearts');
     var elMult = document.getElementById('hud-mult');
     var elSereneWrap = document.getElementById('serene-wrap');
     var elSereneFill = document.getElementById('serene-fill');
     var elSereneLabel = document.getElementById('serene-label');
+    var elDrillBar = document.getElementById('drill-bar');
+    var drillDots = document.querySelectorAll('#drill-steps .drill-dot');
 
+    var elSideRemain = document.getElementById('side-remain');
+    var elSideClearCond = document.getElementById('side-clear-cond');
     var elSideChain = document.getElementById('side-max-chain');
     var elSideGraze = document.getElementById('side-graze');
     var elSideBestLabel = document.getElementById('side-best-label');
@@ -76,6 +83,9 @@
     var overlayGameOver = document.getElementById('overlay-gameover');
 
     var btnStart = document.getElementById('btn-start');
+    var btnDrill = document.getElementById('btn-drill');
+    var btnDrillPause = document.getElementById('btn-drill-pause');
+    var btnSkipDrill = document.getElementById('btn-skip-drill');
     var btnPause = document.getElementById('btn-pause');
     var btnResume = document.getElementById('btn-resume');
     var btnRestartPause = document.getElementById('btn-restart-pause');
@@ -113,6 +123,8 @@
     }
 
     var lastMode = '';
+    var lastDrillKey = '';
+    var lastRemainKey = '';
     var lastScore = -1;
     var lastWave = -1;
     var lastTip = '';
@@ -132,14 +144,41 @@
 
     function syncUI() {
       var s = sim.state;
+      var inDrill = !!(s.drill && s.drill.active);
+      var drillKey = inDrill ? (s.drill.step + ':' + (s.drill.stepSuccess ? 1 : 0)) : 'off';
 
-      if (s.mode !== lastMode) {
+      if (s.mode !== lastMode || drillKey !== lastDrillKey) {
         lastMode = s.mode;
+        lastDrillKey = drillKey;
         var modeClass = s.mode === 'TITLE_LIVE' ? 'state-title' : ('state-' + s.mode.toLowerCase());
-        document.body.className = modeClass;
+        document.body.className = inDrill ? (modeClass + ' is-drill') : modeClass;
         if (s.mode === 'PLAYING') {
           blurActiveButton();
         }
+        if (elDrillBar) {
+          if (inDrill && s.mode === 'PLAYING') {
+            elDrillBar.classList.remove('is-hidden');
+          } else {
+            elDrillBar.classList.add('is-hidden');
+          }
+        }
+        if (drillDots && drillDots.length > 0) {
+          for (var di = 0; di < drillDots.length; di++) {
+            var dStep = di + 1;
+            drillDots[di].classList.remove('is-done', 'is-current');
+            if (inDrill) {
+              if (dStep < s.drill.step || (dStep === s.drill.step && s.drill.stepSuccess)) {
+                drillDots[di].classList.add('is-done');
+              } else if (dStep === s.drill.step) {
+                drillDots[di].classList.add('is-current');
+              }
+            }
+          }
+        }
+        if (elWave) {
+          elWave.textContent = inDrill ? ('演练 ' + s.drill.step + '/5') : ('第 ' + s.wave + ' 波');
+        }
+        lastWave = inDrill ? -1 : s.wave;
 
         if (overlayTitle) {
           overlayTitle.setAttribute('aria-hidden', s.mode === 'TITLE_LIVE' ? 'false' : 'true');
@@ -190,9 +229,42 @@
         }
       }
 
-      if (s.wave !== lastWave) {
+      if (!inDrill && s.wave !== lastWave) {
         lastWave = s.wave;
         if (elWave) elWave.textContent = '第 ' + s.wave + ' 波';
+      }
+
+      var remKey = (inDrill ? 'D' : 'W') + ':' + s.remainingTargets + ':' + s.remainingIrons + ':' + s.wave;
+      if (remKey !== lastRemainKey) {
+        lastRemainKey = remKey;
+        if (elRemainLabel) {
+          elRemainLabel.textContent = inDrill ? '目标' : '剩余';
+        }
+        if (elRemain) {
+          elRemain.textContent = String(s.remainingTargets);
+        }
+        if (elRemainWrap) {
+          elRemainWrap.classList.toggle('is-low', !inDrill && s.remainingTargets > 0 && s.remainingTargets <= 3);
+          elRemainWrap.classList.toggle('is-clear', s.remainingTargets === 0);
+        }
+        if (elSideRemain) {
+          if (inDrill) {
+            elSideRemain.textContent = '演练 ' + s.drill.step + '/5';
+          } else if (s.remainingIrons > 0) {
+            elSideRemain.textContent = s.remainingTargets + ' 个（含' + s.remainingIrons + '铁块）';
+          } else {
+            elSideRemain.textContent = s.remainingTargets + ' 支暴躁箭';
+          }
+        }
+        if (elSideClearCond) {
+          if (inDrill) {
+            elSideClearCond.textContent = '演练目标：按提示完成 5 项核心机制（随时可跳过）';
+          } else if (s.remainingIrons > 0) {
+            elSideClearCond.textContent = '通关条件：清掉全部暴躁箭与铁块 · 剩余 ' + s.remainingTargets;
+          } else {
+            elSideClearCond.textContent = '通关条件：清掉全部暴躁箭即过关 · 剩余 ' + s.remainingTargets + '（蓝牌不用清）';
+          }
+        }
       }
 
       var curTip = (s.coach && s.coach.text) ? s.coach.text : s.tip;
@@ -445,7 +517,15 @@
       if (code === 'Enter' && sim.state.mode === 'TITLE_LIVE') {
         e.preventDefault();
         blurActiveButton();
-        sim.beginPlay();
+        sim.beginPlay(false);
+        syncUI();
+        return;
+      }
+
+      if (code === 'Enter' && sim.state.mode === 'PLAYING' && sim.state.drill && sim.state.drill.active && sim.state.drill.step === 4) {
+        e.preventDefault();
+        blurActiveButton();
+        sim.tapCell(2, 4);
         syncUI();
         return;
       }
@@ -507,9 +587,36 @@
       btnStart.addEventListener('click', function () {
         btnStart.blur();
         if (sim.state.mode === 'TITLE_LIVE') {
-          sim.beginPlay();
+          sim.beginPlay(false);
           syncUI();
         }
+      });
+    }
+
+    if (btnDrill) {
+      btnDrill.addEventListener('click', function () {
+        btnDrill.blur();
+        audio.unlock();
+        sim.startDrill();
+        syncUI();
+      });
+    }
+
+    if (btnDrillPause) {
+      btnDrillPause.addEventListener('click', function () {
+        btnDrillPause.blur();
+        audio.unlock();
+        sim.startDrill();
+        syncUI();
+      });
+    }
+
+    if (btnSkipDrill) {
+      btnSkipDrill.addEventListener('click', function () {
+        btnSkipDrill.blur();
+        audio.unlock();
+        sim.skipDrill();
+        syncUI();
       });
     }
 

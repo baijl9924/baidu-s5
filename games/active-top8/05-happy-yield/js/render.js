@@ -95,8 +95,9 @@
     var bakedBoardKey = '';
     var bakedSlabKey = '';
 
-    // Cached text widths (NEVER call ctx.measureText per frame!)
+    // Cached text widths & wrapped lines (NEVER call ctx.measureText per frame!)
     var textWidthCache = {};
+    var textWrapCache = {};
     function getCachedTextWidth(fontStr, text) {
       var k = fontStr + '|' + text;
       var cached = textWidthCache[k];
@@ -105,6 +106,45 @@
       var w = ctx.measureText(text).width;
       textWidthCache[k] = w;
       return w;
+    }
+
+    function getWrappedLines(fontStr, text, maxW, maxLines) {
+      var k = fontStr + '|' + Math.round(maxW) + '|' + maxLines + '|' + text;
+      var cached = textWrapCache[k];
+      if (cached !== undefined) return cached;
+      var totalW = getCachedTextWidth(fontStr, text);
+      if (totalW <= maxW || maxLines <= 1) {
+        var single = [text];
+        textWrapCache[k] = single;
+        return single;
+      }
+      ctx.font = fontStr;
+      var lines = [];
+      var cur = '';
+      for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        var test = cur + ch;
+        if (ctx.measureText(test).width > maxW && cur.length > 0) {
+          // Avoid stranding closing punctuation at start of line 2
+          var noLeadPunct = '，。！？、）)】》·：；';
+          if (noLeadPunct.indexOf(ch) !== -1 && cur.length > 1) {
+            lines.push(cur.slice(0, -1));
+            cur = cur.slice(-1) + ch;
+          } else {
+            lines.push(cur);
+            cur = ch;
+          }
+          if (lines.length >= maxLines - 1) {
+            cur += text.slice(i + 1);
+            break;
+          }
+        } else {
+          cur = test;
+        }
+      }
+      if (cur) lines.push(cur);
+      textWrapCache[k] = lines;
+      return lines;
     }
 
     // 8 deterministic slow-drifting sunlight dust motes (zero per-frame GC)
@@ -513,48 +553,49 @@
       var boardX = 0;
       var boardY = 0;
       var gridPad = 6;
-      var pillBandH = 34; // Out-of-board whitespace band below board for onboarding pills!
+      var isShortDesktop = isDesktop && h <= 560;
+      var isShortPortrait = !isDesktop && !isMobileLand && !isTabletPortrait && h <= 700;
+      var pillBandH = isMobileLand ? 38 : (isShortDesktop ? 38 : (isShortPortrait ? 58 : 64));
 
       if (isDesktop) {
-        // Desktop 1280x720 -> ~524px | Short Desktop 1280x500 -> ~354px (with clean 34px pill strip below!)
-        var topMargin = h <= 540 ? 12 : 20;
-        var availH = h - bottomSafe - topMargin - pillBandH - 6;
+        // Desktop 1280x720 -> ~518px | Short Desktop 1280x500 -> ~346px (with clean coach plaque strip below!)
+        var topMargin = h <= 560 ? 10 : 18;
+        var availH = h - bottomSafe - topMargin - pillBandH - 8;
         var availW = w - 580;
-        if (h <= 540) {
-          boardSize = Math.min(360, Math.floor(availH), Math.floor(availW));
+        if (h <= 560) {
+          boardSize = Math.min(354, Math.floor(availH), Math.floor(availW));
           gridPad = 7;
         } else {
-          boardSize = Math.min(532, Math.floor(availH), Math.floor(availW));
+          boardSize = Math.min(524, Math.floor(availH), Math.floor(availW));
           gridPad = 8;
         }
         boardSize = Math.max(210, boardSize);
         boardX = Math.round((w - boardSize) * 0.5);
-        boardY = Math.round(topMargin + Math.max(0, (availH - boardSize) * 0.45));
+        boardY = Math.round(topMargin + Math.max(0, (availH - boardSize) * 0.42));
       } else if (isMobileLand) {
         // Mobile Landscape 844x390 -> left HUD gutter 234px, right capsule/buttons gutter 128px, zero overlap
         var leftGutter = Math.min(238, Math.round(w * 0.285));
         var rightGutter = 128;
         var landTop = 10;
-        var landPill = mode === 'TITLE_LIVE' ? 12 : 34;
+        var landPill = mode === 'TITLE_LIVE' ? 12 : 38;
         var availHL = h - bottomSafe - landTop - landPill - 6;
         var availWL = w - leftGutter - rightGutter - 18;
-        boardSize = Math.max(200, Math.min(310, Math.floor(availHL), Math.floor(availWL)));
+        boardSize = Math.max(196, Math.min(306, Math.floor(availHL), Math.floor(availWL)));
         gridPad = 5;
         boardX = Math.round(leftGutter + (w - leftGutter - rightGutter - boardSize) * 0.5);
-        boardY = Math.round(landTop + Math.max(0, (availHL - boardSize) * 0.42));
+        boardY = Math.round(landTop + Math.max(0, (availHL - boardSize) * 0.40));
       } else if (isTabletPortrait) {
         // Tablet Portrait 768x1024 -> spacious ~504px board matching centered HUD width
-        var tabTop = mode === 'TITLE_LIVE' ? 186 : 138;
-        var tabBot = mode === 'TITLE_LIVE' ? (h - 216) : (h - bottomSafe - pillBandH - 18);
+        var tabTop = mode === 'TITLE_LIVE' ? 186 : 136;
+        var tabBot = mode === 'TITLE_LIVE' ? (h - 216) : (h - bottomSafe - pillBandH - 14);
         var tabAvail = Math.max(300, tabBot - tabTop);
         boardSize = Math.min(504, w - 120, Math.floor(tabAvail));
         gridPad = 8;
         boardX = Math.round((w - boardSize) * 0.5);
-        boardY = Math.round(tabTop + (tabAvail - boardSize) * 0.45);
+        boardY = Math.round(tabTop + (tabAvail - boardSize) * 0.42);
       } else {
         // Mobile Portrait: 390x844 -> 366x366 | 375x667 -> 354x354
-        var isShort = h <= 700;
-        if (isShort) {
+        if (isShortPortrait) {
           boardSize = Math.min(354, w - 20);
           gridPad = 3;
         } else {
@@ -562,17 +603,17 @@
           gridPad = 6;
         }
 
-        var topBound = isShort ? (mode === 'TITLE_LIVE' ? 124 : 106) : (mode === 'TITLE_LIVE' ? 168 : 116);
+        var topBound = isShortPortrait ? (mode === 'TITLE_LIVE' ? 128 : 104) : (mode === 'TITLE_LIVE' ? 168 : 114);
         var botBound = mode === 'TITLE_LIVE'
-          ? (isShort ? h - 168 : h - 196)
-          : (h - bottomSafe - pillBandH - 10);
+          ? (isShortPortrait ? h - 184 : h - 204)
+          : (h - bottomSafe - pillBandH - 8);
 
         var availBand = Math.max(220, botBound - topBound);
         if (boardSize > availBand) {
           boardSize = Math.floor(availBand);
         }
         boardX = Math.round((w - boardSize) * 0.5);
-        boardY = Math.round(topBound + (availBand - boardSize) * 0.42);
+        boardY = Math.round(topBound + (availBand - boardSize) * 0.38);
       }
 
       var inner = boardSize - gridPad * 2;
@@ -587,10 +628,12 @@
       view.cellPitch = pitch;
       view.tileFace = tileFace;
 
-      // Guaranteed out-of-board onboarding pill center Y strictly below board AND above bottom 88px paving!
-      var maxPillCenterY = h - bottomSafe - 18;
-      var idealPillCenterY = boardY + boardSize + 21;
-      view.pillY = Math.min(maxPillCenterY, Math.max(boardY + boardSize + 18, idealPillCenterY));
+      // Dedicated out-of-board coach plaque band strictly below board AND above bottom 88px paving!
+      var bandTop = boardY + boardSize + 6;
+      var bandBot = h - bottomSafe - 6;
+      view.pillTopY = bandTop;
+      view.pillBotY = bandBot;
+      view.pillY = Math.round((bandTop + bandBot) * 0.5);
 
       bakeBoardFrame();
       bakeSlabAtlas();
@@ -1447,6 +1490,35 @@
         }
         ctx.restore();
 
+        // Drill Step 1: Animated directional lane chevrons along arrow path so trajectory direction is unmistakable!
+        if (simState.coach && simState.coach.showLaneChevrons && pr.cells.length > 0) {
+          ctx.save();
+          ctx.strokeStyle = '#CC3B28';
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          var chevPhase = (simState.clock * 3.2) % 1.0;
+          var cLen = pitch * 0.13;
+          for (var lc = 0; lc <= limitIdx; lc++) {
+            var lcell = pr.cells[lc];
+            if (lcell.isHappyCell) continue;
+            var lcx = bx0 + (lcell.c + 0.5) * pitch;
+            var lcy = by0 + (lcell.r + 0.5) * pitch;
+            var ddxL = DC[lcell.dir];
+            var ddyL = DR[lcell.dir];
+            var pxL = -ddyL;
+            var pyL = ddxL;
+            var waveA = 0.42 + 0.52 * (0.5 + 0.5 * Math.sin((chevPhase * 6.28) - lc * 1.1));
+            ctx.globalAlpha = waveA;
+            ctx.beginPath();
+            ctx.moveTo(lcx - ddxL * cLen * 0.6 + pxL * cLen, lcy - ddyL * cLen * 0.6 + pyL * cLen);
+            ctx.lineTo(lcx + ddxL * cLen * 0.7, lcy + ddyL * cLen * 0.7);
+            ctx.lineTo(lcx - ddxL * cLen * 0.6 - pxL * cLen, lcy - ddyL * cLen * 0.6 - pyL * cLen);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
         // Multi-hop domino cascade preview
         if (pr.dominoSegments && pr.dominoSegments.length > 0 && pr.truncateAtIndex < 0) {
           var boostA = simState.reflectorFlashTimer > 0 ? 1.45 : 1.0;
@@ -1516,20 +1588,24 @@
     }
 
     // =========================================================================
-    // SINGLE UNIFIED OUT-OF-BOARD ENAMEL COACH BANNER (NEVER COVERS GRID TILES)
-    // + Cached text width (ZERO per-frame ctx.measureText!)
+    // ENLARGED HIGH-CONTRAST OUT-OF-BOARD ENAMEL COACH PLAQUE (NEVER COVERS GRID)
+    // Supports clean 2-line wrap on small mobile viewports with ZERO per-frame GC
     // =========================================================================
-    var PILL_FONT = '700 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    var BADGE_FONT = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var PILL_FONT_SM = '800 13.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var BADGE_FONT_SM = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var PILL_FONT_MOB = '800 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var BADGE_FONT_MOB = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var PILL_FONT_LG = '800 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var BADGE_FONT_LG = '900 13.5px "PingFang SC", "Microsoft YaHei", sans-serif';
 
     var COACH_TONES = {
-      green:  { bg: '#1E6E54', badgeBg: '#FAF6EC', badgeTxt: '#134A38', txt: '#FAF6EC', border: '#FAF6EC' },
-      teal:   { bg: '#1D6472', badgeBg: '#FAF6EC', badgeTxt: '#154C57', txt: '#FAF6EC', border: '#FAF6EC' },
-      red:    { bg: '#9E2A1C', badgeBg: '#FFF0EC', badgeTxt: '#A62314', txt: '#FFFBF2', border: '#F5C4B8' },
-      orange: { bg: '#C66010', badgeBg: '#FFF4DE', badgeTxt: '#A84D08', txt: '#FFFBF2', border: '#FFE0A3' },
-      gold:   { bg: '#D68608', badgeBg: '#26221E', badgeTxt: '#FFE36E', txt: '#FFFDF2', border: '#FFF0A0' },
-      purple: { bg: '#6C2A49', badgeBg: '#FAF6EC', badgeTxt: '#5A1F3B', txt: '#FFFBF2', border: '#F2D0E0' },
-      ink:    { bg: '#26221E', badgeBg: '#F4C23E', badgeTxt: '#26221E', txt: '#FAF6EC', border: '#FAF6EC' }
+      green:  { bg: '#185E47', badgeBg: '#FAF6EC', badgeTxt: '#124634', txt: '#FFFDF7', border: '#FAF6EC', shadow: '#113A2C' },
+      teal:   { bg: '#195B68', badgeBg: '#FAF6EC', badgeTxt: '#12434D', txt: '#FFFDF7', border: '#FAF6EC', shadow: '#103B44' },
+      red:    { bg: '#9C2618', badgeBg: '#FFF1ED', badgeTxt: '#992012', txt: '#FFFDF7', border: '#F8CFC4', shadow: '#63170E' },
+      orange: { bg: '#BE580C', badgeBg: '#FFF5E0', badgeTxt: '#9A4306', txt: '#FFFDF7', border: '#FFE2A8', shadow: '#7D3807' },
+      gold:   { bg: '#C97B06', badgeBg: '#26221E', badgeTxt: '#FFE678', txt: '#FFFDF5', border: '#FFF2A8', shadow: '#7D4B04' },
+      purple: { bg: '#682645', badgeBg: '#FAF6EC', badgeTxt: '#541B36', txt: '#FFFDF7', border: '#F4D4E4', shadow: '#42162B' },
+      ink:    { bg: '#26221E', badgeBg: '#F4C23E', badgeTxt: '#26221E', txt: '#FFFDF7', border: '#FAF6EC', shadow: '#14110E' }
     };
 
     function drawUnifiedCoachBanner(coach, clock) {
@@ -1537,55 +1613,87 @@
       var style = COACH_TONES[coach.tone] || COACH_TONES.green;
       var badge = coach.badge || '';
       var text = coach.text;
-      var tw = getCachedTextWidth(PILL_FONT, text);
-      var bw = badge ? (getCachedTextWidth(BADGE_FONT, badge) + 12) : 0;
-      var gap = badge ? 8 : 0;
-      var padX = 12;
-      var maxAllowedW = Math.max(200, view.cssW - 18);
-      var pw = Math.min(maxAllowedW, padX * 2 + bw + gap + tw);
-      var ph = 27;
+      var isCompact = view.isMobileLand || (view.isDesktop && view.cssH <= 560);
+      var isLarge = (view.isDesktop && view.cssH > 560) || view.isTabletPortrait;
+      var textFont = isCompact ? PILL_FONT_SM : (isLarge ? PILL_FONT_LG : PILL_FONT_MOB);
+      var badgeFont = isCompact ? BADGE_FONT_SM : (isLarge ? BADGE_FONT_LG : BADGE_FONT_MOB);
+
+      var padX = isCompact ? 10 : 12;
+      var bw = badge ? (getCachedTextWidth(badgeFont, badge) + (isCompact ? 12 : 16)) : 0;
+      var gap = badge ? (isCompact ? 7 : 9) : 0;
+      var maxAllowedW = isLarge
+        ? Math.min(view.cssW - 36, Math.max(view.boardSize + 140, 560))
+        : Math.max(220, view.cssW - 14);
+      var maxTextW = Math.max(90, maxAllowedW - padX * 2 - bw - gap);
+      var availBandH = Math.max(30, (view.pillBotY || (view.cssH - 94)) - (view.pillTopY || (view.boardY + view.boardSize + 6)));
+      var allowTwoLines = !isCompact && availBandH >= 48;
+      var lines = getWrappedLines(textFont, text, maxTextW, allowTwoLines ? 2 : 1);
+      var maxLineW = 0;
+      for (var li = 0; li < lines.length; li++) {
+        var lw = getCachedTextWidth(textFont, lines[li]);
+        if (lw > maxLineW) maxLineW = lw;
+      }
+
+      var pw = Math.min(maxAllowedW, Math.max(padX * 2 + bw + gap + maxLineW + 2, isCompact ? 200 : 260));
+      var lineH = isLarge ? 21 : 19;
+      var ph = lines.length >= 2
+        ? Math.min(availBandH, (isLarge ? 56 : 52))
+        : Math.min(availBandH, isCompact ? 34 : (isLarge ? 44 : 42));
       var boardCX = view.boardX + view.boardSize * 0.5;
-      var px = Math.max(9, Math.min(view.cssW - pw - 9, boardCX - pw * 0.5));
-      var py = Math.min(view.cssH - 88 - ph - 5, view.pillY - ph * 0.5);
+      var px = Math.max(7, Math.min(view.cssW - pw - 7, boardCX - pw * 0.5));
+      var minPy = (view.pillTopY || (view.boardY + view.boardSize + 5));
+      var maxPy = (view.cssH - 88 - ph - 5);
+      var py = Math.max(minPy, Math.min(maxPy, (view.pillY || (minPy + ph * 0.5)) - ph * 0.5));
 
       ctx.save();
       if (coach.tone === 'gold') {
         var gp = 0.5 + 0.5 * Math.sin(clock * 14);
         ctx.fillStyle = '#FFE36E';
-        ctx.globalAlpha = 0.34 + gp * 0.24;
-        roundRectPath(ctx, px - 3, py - 3, pw + 6, ph + 6, 15);
+        ctx.globalAlpha = 0.38 + gp * 0.26;
+        roundRectPath(ctx, px - 3.5, py - 3.5, pw + 7, ph + 7, 15);
         ctx.fill();
         ctx.globalAlpha = 1.0;
       }
+
+      // Tactile enamel drop base shadow
+      ctx.fillStyle = style.shadow || '#1c1814';
+      roundRectPath(ctx, px, py + 2.5, pw, ph, 13);
+      ctx.fill();
 
       ctx.fillStyle = style.bg;
       roundRectPath(ctx, px, py, pw, ph, 13);
       ctx.fill();
       ctx.strokeStyle = style.border;
-      ctx.lineWidth = coach.tone === 'gold' ? 2.0 : 1.4;
+      ctx.lineWidth = coach.tone === 'gold' ? 2.2 : 1.7;
       ctx.stroke();
 
       var curX = px + padX;
       var midY = py + ph * 0.5 + 0.5;
       if (badge) {
-        var bh = 18;
+        var bh = isCompact ? 21 : (lines.length >= 2 ? 25 : 24);
         ctx.fillStyle = style.badgeBg;
         roundRectPath(ctx, curX - 2, py + (ph - bh) * 0.5, bw, bh, 9);
         ctx.fill();
-        ctx.font = BADGE_FONT;
+        ctx.font = badgeFont;
         ctx.fillStyle = style.badgeTxt;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(badge, curX - 2 + bw * 0.5, midY);
+        ctx.fillText(badge, curX - 2 + bw * 0.5, py + ph * 0.5 + 0.5);
         curX += bw + gap - 2;
       }
 
-      ctx.font = PILL_FONT;
+      ctx.font = textFont;
       ctx.fillStyle = style.txt;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       var availTextW = Math.max(60, px + pw - padX - curX);
-      ctx.fillText(text, curX, midY, availTextW);
+      if (lines.length >= 2) {
+        var topLineY = midY - lineH * 0.5;
+        ctx.fillText(lines[0], curX, topLineY, availTextW);
+        ctx.fillText(lines[1], curX, topLineY + lineH, availTextW);
+      } else {
+        ctx.fillText(lines[0], curX, midY, availTextW);
+      }
       ctx.restore();
     }
 
@@ -1690,7 +1798,62 @@
         ctx.restore();
       }
 
-      // 3. Wave 3 Bait Tile Footprint when Happy is outside the charger's line
+      // 2b. Drill Step 5a: Bouncing jade pointer over Happy inviting tea sip!
+      if (coach.highlightHappy && simState.flying.length === 0) {
+        var hhx = bx0 + (simState.happy.c + 0.5) * pitch;
+        var hhy = by0 + (simState.happy.r + 0.5) * pitch;
+        var hbob = Math.sin(t * 7.5) * 4;
+        ctx.save();
+        ctx.fillStyle = '#1E6E54';
+        ctx.strokeStyle = '#FAF6EC';
+        ctx.lineWidth = 1.8;
+        var hay = hhy - pitch * 0.62 + hbob;
+        ctx.beginPath();
+        ctx.moveTo(hhx, hay + 11);
+        ctx.lineTo(hhx - 9, hay);
+        ctx.lineTo(hhx + 9, hay);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2c. Final Remaining Target Locator Brackets (especially helpful on Wave 5 6x6 board when <= 3 targets remain!)
+      var showFinalMarkers = !simState.drill.active && simState.flying.length === 0 &&
+        simState.remainingTargets > 0 && (simState.remainingTargets <= 3 || (simState.wave === 5 && simState.remainingTargets <= 4));
+      if (showFinalMarkers) {
+        var mPulse = 0.5 + 0.5 * Math.sin(t * 7.5);
+        var mHalf = pitch * 0.48;
+        var mLen = pitch * 0.16;
+        ctx.save();
+        ctx.strokeStyle = '#E6A825';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.58 + 0.38 * mPulse;
+        for (var fi2 = 0; fi2 < simState.entities.length; fi2++) {
+          var fe2 = simState.entities[fi2];
+          if (!fe2.alive || fe2.type === 'REFLECTOR') continue;
+          var ftx = bx0 + (fe2.c + 0.5) * pitch;
+          var fty = by0 + (fe2.r + 0.5) * pitch;
+          ctx.beginPath();
+          ctx.moveTo(ftx - mHalf, fty - mHalf + mLen);
+          ctx.lineTo(ftx - mHalf, fty - mHalf);
+          ctx.lineTo(ftx - mHalf + mLen, fty - mHalf);
+          ctx.moveTo(ftx + mHalf - mLen, fty - mHalf);
+          ctx.lineTo(ftx + mHalf, fty - mHalf);
+          ctx.lineTo(ftx + mHalf, fty - mHalf + mLen);
+          ctx.moveTo(ftx - mHalf, fty + mHalf - mLen);
+          ctx.lineTo(ftx - mHalf, fty + mHalf);
+          ctx.lineTo(ftx - mHalf + mLen, fty + mHalf);
+          ctx.moveTo(ftx + mHalf - mLen, fty + mHalf);
+          ctx.lineTo(ftx + mHalf, fty + mHalf);
+          ctx.lineTo(ftx + mHalf, fty + mHalf - mLen);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 3. Wave 3 / Drill Step 2 Bait Tile Footprint when Happy is outside the charger's line
       if (coach.baitCell && simState.flying.length === 0) {
         var bcx = bx0 + (coach.baitCell.c + 0.5) * pitch;
         var bcy = by0 + (coach.baitCell.r + 0.5) * pitch;
@@ -1747,8 +1910,8 @@
     // =========================================================================
     // MAIN FRAME RENDER (60FPS LOCKED, ZERO SHADOWBLUR, ZERO HOT ALLOCATIONS)
     // =========================================================================
-    var CALLOUT_FONT = '900 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    var HERO_FONT = '900 19px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var CALLOUT_FONT = '900 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var HERO_FONT = '900 22px "PingFang SC", "Microsoft YaHei", sans-serif';
 
     function render(simState) {
       if (view.gridSize !== simState.size || view.lastMode !== simState.mode) {
@@ -2174,9 +2337,9 @@
 
         var fontUse = isGrand ? HERO_FONT : CALLOUT_FONT;
         var tw = getCachedTextWidth(fontUse, cal.text);
-        var padX = isGrand ? 15 : 11;
+        var padX = isGrand ? 16 : 13;
         var boxW = tw + padX * 2;
-        var boxH = isGrand ? 36 : 26;
+        var boxH = isGrand ? 42 : 32;
 
         // Clamp horizontally inside viewport so wide stamps never clip off-screen!
         var minCX = boxW * 0.5 + 8;
