@@ -248,6 +248,7 @@
   // 支持「真手指/鼠标直接拖拽摆放」+「点选/旋转/一键塞包」双操控模式
   function createBackpackUI(opts) {
     var overlay = document.getElementById('overlay-bag');
+    var panelBag = overlay ? overlay.querySelector('.panel-bag') : null;
     var elCrateWrap = document.getElementById('bag-crate-wrap');
     var elCrateTitle = document.getElementById('bag-crate-title');
     var elCrateList = document.getElementById('bag-crate-list');
@@ -268,6 +269,7 @@
 
     var bagRef = null;
     var activeCrate = null;
+    var lastCratePickMs = 0;
     var sel = null; // { source: 'bag'|'crate'|'safe', uid, itemId, rot, pendingRot }
     var hoverCell = null;
     var drag = {
@@ -419,6 +421,8 @@
     function close() {
       overlay.classList.add('is-hidden');
       overlay.setAttribute('aria-hidden', 'true');
+      if (panelBag) panelBag.classList.remove('is-danger');
+      var closedCrate = activeCrate;
       sel = null;
       hoverCell = null;
       drag.active = false;
@@ -426,39 +430,50 @@
       drag.overSafe = false;
       clearSafeDropHighlight();
       activeCrate = null;
-      if (opts.onClose) opts.onClose();
+      if (opts.onClose) opts.onClose(closedCrate);
     }
 
     function updateDangerMeter(dangerPct, statusText) {
       if (!isOpen()) return;
       elDangerBar.style.width = Math.max(0, Math.min(100, dangerPct)) + '%';
       elDangerBar.className = 'danger-fill' + (dangerPct > 65 ? ' is-hot' : (dangerPct > 30 ? ' is-warn' : ''));
+      if (panelBag) {
+        if (dangerPct > 65) panelBag.classList.add('is-danger');
+        else panelBag.classList.remove('is-danger');
+      }
       elDangerText.textContent = statusText;
+    }
+
+    function syncCrateRevealedCount(cr) {
+      if (!cr || !cr.loot) return;
+      var n = 0;
+      for (var i = 0; i < cr.loot.length; i++) {
+        if (cr.loot[i].revealed) n++;
+      }
+      cr.revealedCount = n;
     }
 
     function removeFromCrate(uid) {
       if (!activeCrate) return;
       for (var i = 0; i < activeCrate.loot.length; i++) {
         if (activeCrate.loot[i].uid === uid) {
-          var wasRevealed = !!activeCrate.loot[i].revealed;
           activeCrate.loot.splice(i, 1);
-          if (wasRevealed && typeof activeCrate.revealedCount === 'number') {
-            activeCrate.revealedCount = Math.max(0, activeCrate.revealedCount - 1);
-          }
+          syncCrateRevealedCount(activeCrate);
           return;
         }
       }
     }
 
-    function tryAutoPackCrateItem(crateEntry) {
+    function tryAutoPackCrateItem(crateEntry, autoSelectPacked) {
       if (!bagRef || !crateEntry || !crateEntry.revealed) return false;
       var def = Data.LOOT_BY_ID[crateEntry.itemId];
       // 大红若放得进裤兜安全箱，直接锁死进安全箱！
       if (def && def.rarity === 'red' && canFitInSafe(bagRef, crateEntry.itemId)) {
         bagRef.safeItems.push({ uid: crateEntry.uid, itemId: crateEntry.itemId });
         removeFromCrate(crateEntry.uid);
+        sel = { source: 'safe', uid: crateEntry.uid, itemId: crateEntry.itemId, rot: 0, pendingRot: false };
         if (opts.audio) opts.audio.playSafeLock();
-        if (opts.onToast) opts.onToast(def.shortName + ' 已锁进裤兜安全箱，暴毙不掉！');
+        if (opts.onToast) opts.onToast(def.shortName + ' 已锁进安全箱（阵亡保60%，撤离全额）！');
         if (opts.onChanged) opts.onChanged();
         return true;
       }
@@ -473,6 +488,9 @@
         rot: fit.rot
       });
       removeFromCrate(crateEntry.uid);
+      if (autoSelectPacked) {
+        sel = { source: 'bag', uid: crateEntry.uid, itemId: crateEntry.itemId, rot: fit.rot, pendingRot: false };
+      }
       var after = evaluateBag(bagRef).synergyValueDelta;
       if (opts.audio) opts.audio.playPackPlace(after - before);
       if (opts.onChanged) opts.onChanged();
@@ -698,7 +716,7 @@
       clearSafeDropHighlight();
       if (opts.audio) opts.audio.playSafeLock();
       if (opts.onToast) {
-        opts.onToast(plan.mode === 'swap' ? '已与安全箱物品互换锁入，暴毙不掉！' : '已锁死进裤兜安全箱，暴毙不掉！');
+        opts.onToast(plan.mode === 'swap' ? '已与安全箱互换锁入（阵亡保60%，撤离全额）！' : '已锁进裤兜安全箱（阵亡保60%，撤离全额）！');
       }
       if (opts.onChanged) opts.onChanged();
       renderAll();
@@ -715,13 +733,8 @@
           }
         }
         if (activeCrate) {
-          var insBag = typeof activeCrate.revealedCount === 'number'
-            ? Math.max(0, Math.min(activeCrate.revealedCount, activeCrate.loot.length))
-            : activeCrate.loot.length;
-          activeCrate.loot.splice(insBag, 0, { uid: sel.uid, itemId: sel.itemId, revealed: true });
-          if (typeof activeCrate.revealedCount === 'number') {
-            activeCrate.revealedCount = Math.min(activeCrate.loot.length, activeCrate.revealedCount + 1);
-          }
+          activeCrate.loot.unshift({ uid: sel.uid, itemId: sel.itemId, revealed: true });
+          syncCrateRevealedCount(activeCrate);
         }
       } else if (sel.source === 'safe') {
         for (var s = 0; s < bagRef.safeItems.length; s++) {
@@ -731,13 +744,8 @@
           }
         }
         if (activeCrate) {
-          var insSafe = typeof activeCrate.revealedCount === 'number'
-            ? Math.max(0, Math.min(activeCrate.revealedCount, activeCrate.loot.length))
-            : activeCrate.loot.length;
-          activeCrate.loot.splice(insSafe, 0, { uid: sel.uid, itemId: sel.itemId, revealed: true });
-          if (typeof activeCrate.revealedCount === 'number') {
-            activeCrate.revealedCount = Math.min(activeCrate.loot.length, activeCrate.revealedCount + 1);
-          }
+          activeCrate.loot.unshift({ uid: sel.uid, itemId: sel.itemId, revealed: true });
+          syncCrateRevealedCount(activeCrate);
         }
       } else {
         sel = null;
@@ -986,12 +994,16 @@
           meta.innerHTML = '<strong>' + def.shortName + '</strong><em>¥' + def.value + ' · ' + def.shape[0].length + '×' + def.shape.length + '</em>';
           btn.appendChild(meta);
 
-          btn.addEventListener('click', function () {
+          btn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            var nowMs = performance.now();
+            if (nowMs - lastCratePickMs < 180) return;
+            lastCratePickMs = nowMs;
             if (sel && sel.source === 'crate' && sel.uid === entry.uid) {
               rotateSelected();
               return;
             }
-            if (tryAutoPackCrateItem(entry)) {
+            if (tryAutoPackCrateItem(entry, true)) {
               renderAll();
             } else {
               sel = { source: 'crate', uid: entry.uid, itemId: entry.itemId, rot: 0, pendingRot: false };
@@ -1011,7 +1023,17 @@
       elSafeSlot.innerHTML = '';
       if (bagRef.safeItems.length === 0) {
         elSafeSlot.className = 'safe-slot';
-        elSafeSlot.textContent = '空 (暴毙不掉)';
+        if (sel && sel.source !== 'safe') {
+          var previewPlan = planSafeMoveOrSwap(bagRef, sel);
+          if (previewPlan.ok) {
+            elSafeSlot.className = 'safe-slot is-drop-ok';
+            elSafeSlot.textContent = '点此锁入(保60%)';
+          } else {
+            elSafeSlot.textContent = '需≤' + bagRef.safeCap + '格物品';
+          }
+        } else {
+          elSafeSlot.textContent = '空 (阵亡保60%)';
+        }
         return;
       }
       elSafeSlot.className = 'safe-slot is-filled';
@@ -1262,12 +1284,49 @@
       }
     });
 
-    elBtnDrop.addEventListener('click', dropSelected);
-    elBtnAuto.addEventListener('click', autoPackAll);
-    elBtnClose.addEventListener('click', function () {
+    elBtnDrop.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      dropSelected();
+    });
+    elBtnAuto.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      autoPackAll();
+    });
+    elBtnClose.addEventListener('click', function (ev) {
+      ev.stopPropagation();
       if (opts.audio) opts.audio.playUiClick();
       close();
     });
+    if (overlay) {
+      overlay.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      overlay.addEventListener('pointerup', function (ev) { ev.stopPropagation(); });
+    }
+
+    function lockSelectedToSafe() {
+      if (!isOpen() || !bagRef) return false;
+      if (!sel && bagRef.items.length > 0) {
+        // 自动挑选中最贵且能放进安全箱的背包物品
+        var best = null;
+        var bestVal = -1;
+        for (var i = 0; i < bagRef.items.length; i++) {
+          var it = bagRef.items[i];
+          var def = Data.LOOT_BY_ID[it.itemId];
+          if (!def) continue;
+          if (itemCellSize(it.itemId) <= bagRef.safeCap && def.value > bestVal) {
+            best = it;
+            bestVal = def.value;
+          }
+        }
+        if (best) {
+          sel = { source: 'bag', uid: best.uid, itemId: best.itemId, rot: best.rot, pendingRot: false };
+        }
+      }
+      if (!sel || sel.source === 'safe') {
+        if (opts.onToast) opts.onToast('暂无可锁入安全箱的物品（安全箱上限 ' + bagRef.safeCap + ' 格）');
+        return false;
+      }
+      return moveSelectedToSafe();
+    }
 
     return {
       open: open,
@@ -1275,6 +1334,8 @@
       isOpen: isOpen,
       renderAll: renderAll,
       rotateSelected: rotateSelected,
+      autoPackAll: autoPackAll,
+      lockSelectedToSafe: lockSelectedToSafe,
       updateDangerMeter: updateDangerMeter
     };
   }

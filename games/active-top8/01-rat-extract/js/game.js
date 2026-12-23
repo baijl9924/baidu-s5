@@ -93,9 +93,14 @@
   var canvas = document.getElementById('game-canvas');
   var ctx = canvas.getContext('2d', { alpha: true });
   var hudTop = document.getElementById('hud-top');
+  var hudGuide = document.getElementById('hud-guide');
+  var elGuideStep1 = document.getElementById('guide-step-1');
+  var elGuideStep2 = document.getElementById('guide-step-2');
+  var elGuideStep3 = document.getElementById('guide-step-3');
   var hudBottom = document.getElementById('hud-bottom');
   var elTime = document.getElementById('hud-time');
   var elHp = document.getElementById('hud-hp');
+  var elHpNum = document.getElementById('hud-hp-num');
   var elPosture = document.getElementById('hud-posture');
   var elStamina = document.getElementById('hud-stamina');
   var elToast = document.getElementById('toast-banner');
@@ -286,7 +291,15 @@
 
     diff: Data.DIFFICULTIES[0],
     elapsed: 0,
-    timeLeft: 105,
+    timeLeft: 90,
+    spawnGrace: 15,
+    uiCloseLock: 0,
+    anyChasing: false,
+    maxGuardAlert: 0,
+    hasLootedAny: false,
+    lootedPosX: 0,
+    lootedPosY: 0,
+    guideStep: 1,
     hitstop: 0,
     shake: 0,
     redFlash: 0,
@@ -297,10 +310,10 @@
     intro: {
       active: false,
       timer: 0,
-      duration: 2.0,
-      startX: 640,
-      startY: 460,
-      startZoomMult: 0.48,
+      duration: 0.4,
+      startX: MAP.spawn.x,
+      startY: MAP.spawn.y,
+      startZoomMult: 1.0,
       curZoomMult: 1.0
     },
 
@@ -313,6 +326,9 @@
       vy: 0,
       hp: 3,
       invuln: 0,
+      knockbackTimer: 0,
+      knockbackVx: 0,
+      knockbackVy: 0,
       stamina: 100,
       staminaMax: 100,
       frantic: false,
@@ -343,11 +359,17 @@
     baits: [],
     activeExit: null,
     extractProgress: 0,
+    exitProgress: Object.create(null),
+    exitPeak: Object.create(null),
+    exitFloor: Object.create(null),
+    exitRetainTimer: Object.create(null),
     nearCrate: null,
-    crateReopenCooldown: 0
+    lastClosedCrate: null,
+    crateReopenCooldown: 0,
+    isTouchDevice: ('ontouchstart' in window) || (navigator.maxTouchPoints > 0)
   };
 
-  var JOY_MAX_R = 52;
+  var JOY_MAX_R = 64;
   var JOY_SPRINT_ON = 0.78;
   var JOY_SPRINT_OFF = 0.70;
   var TAP_MAX_MS = 260;
@@ -398,10 +420,16 @@
       refreshBagEval();
       updatePlayingHud();
     },
-    onClose: function () {
+    onClose: function (closedCrate) {
+      state.uiCloseLock = 0.35;
+      if (closedCrate) {
+        closedCrate.reopenCooldown = 2.2;
+        closedCrate.awaitLeave = true;
+        state.lastClosedCrate = closedCrate;
+      }
       if (state.mode === 'looting') {
         state.mode = 'playing';
-        state.crateReopenCooldown = 1.6;
+        state.crateReopenCooldown = 2.2;
       }
     }
   });
@@ -683,33 +711,90 @@
     bakedWallCanvas = wl;
   }
 
-  // 几何与射线工具
+  // 容器首次开箱锁定战利品表（绝不重开重roll）
+  function ensureCrateLoot(cr) {
+    if (!cr) return;
+    if (!cr.lootLocked) {
+      cr.loot = Data.rollLootForCrate(cr.tier, state.diff.redBoost);
+      cr.lootLocked = true;
+      cr.revealedCount = 0;
+    }
+  }
+
+  function isCrateEmpty(cr) {
+    return !!(cr && cr.lootLocked && cr.loot && cr.loot.length === 0);
+  }
+
+  function countRevealed(cr) {
+    if (!cr || !cr.loot) return 0;
+    var n = 0;
+    for (var i = 0; i < cr.loot.length; i++) {
+      if (cr.loot[i].revealed) n++;
+    }
+    return n;
+  }
+
+  function getFirstUnrevealed(cr) {
+    if (!cr || !cr.loot) return null;
+    for (var i = 0; i < cr.loot.length; i++) {
+      if (!cr.loot[i].revealed) return cr.loot[i];
+    }
+    return null;
+  }
+
+  function clampEntityOuterBounds(ent) {
+    var wallThick = 36;
+    var minX = wallThick + ent.r;
+    var maxX = MAP.width - wallThick - ent.r;
+    var minY = wallThick + ent.r;
+    var maxY = MAP.height - wallThick - ent.r;
+    if (ent.x < minX) {
+      ent.x = minX;
+      if (typeof ent.vx === 'number' && ent.vx < 0) ent.vx = 0;
+    } else if (ent.x > maxX) {
+      ent.x = maxX;
+      if (typeof ent.vx === 'number' && ent.vx > 0) ent.vx = 0;
+    }
+    if (ent.y < minY) {
+      ent.y = minY;
+      if (typeof ent.vy === 'number' && ent.vy < 0) ent.vy = 0;
+    } else if (ent.y > maxY) {
+      ent.y = maxY;
+      if (typeof ent.vy === 'number' && ent.vy > 0) ent.vy = 0;
+    }
+  }
+
+  // 几何与射线工具（双迭代 + 外墙硬边界钳制，彻底杜绝穿西墙/任何外墙出界！）
   function resolveCircleWalls(ent, walls) {
-    for (var i = 0; i < walls.length; i++) {
-      var w = walls[i];
-      var nearX = Math.max(w.x, Math.min(ent.x, w.x + w.w));
-      var nearY = Math.max(w.y, Math.min(ent.y, w.y + w.h));
-      var dx = ent.x - nearX;
-      var dy = ent.y - nearY;
-      var d2 = dx * dx + dy * dy;
-      if (d2 < ent.r * ent.r) {
-        var d = Math.sqrt(d2);
-        if (d > 0.0001) {
-          var push = ent.r - d;
-          ent.x += (dx / d) * push;
-          ent.y += (dy / d) * push;
-        } else {
-          var dl = ent.x - w.x;
-          var dr = w.x + w.w - ent.x;
-          var dt = ent.y - w.y;
-          var db = w.y + w.h - ent.y;
-          var m = Math.min(dl, dr, dt, db);
-          if (m === dl) ent.x = w.x - ent.r;
-          else if (m === dr) ent.x = w.x + w.w + ent.r;
-          else if (m === dt) ent.y = w.y - ent.r;
-          else ent.y = w.y + w.h + ent.r;
+    clampEntityOuterBounds(ent);
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 4; i < walls.length; i++) {
+        var w = walls[i];
+        var nearX = Math.max(w.x, Math.min(ent.x, w.x + w.w));
+        var nearY = Math.max(w.y, Math.min(ent.y, w.y + w.h));
+        var dx = ent.x - nearX;
+        var dy = ent.y - nearY;
+        var d2 = dx * dx + dy * dy;
+        if (d2 < ent.r * ent.r) {
+          var d = Math.sqrt(d2);
+          if (d > 0.0001) {
+            var push = ent.r - d;
+            ent.x += (dx / d) * push;
+            ent.y += (dy / d) * push;
+          } else {
+            var dl = ent.x - w.x;
+            var dr = w.x + w.w - ent.x;
+            var dt = ent.y - w.y;
+            var db = w.y + w.h - ent.y;
+            var m = Math.min(dl, dr, dt, db);
+            if (m === dl) ent.x = w.x - ent.r;
+            else if (m === dr) ent.x = w.x + w.w + ent.r;
+            else if (m === dt) ent.y = w.y - ent.r;
+            else ent.y = w.y + w.h + ent.r;
+          }
         }
       }
+      clampEntityOuterBounds(ent);
     }
   }
 
@@ -827,11 +912,14 @@
   function clampCameraToMap(tx, ty) {
     var halfW = (view.cssW * 0.5) / view.camScale;
     var halfH = (view.cssH * 0.5) / view.camScale;
-    var wallInset = 36;
-    var minX = halfW + wallInset;
-    var maxX = MAP.width - halfW - wallInset;
-    var minY = halfH + wallInset;
-    var maxY = MAP.height - halfH - wallInset;
+    // 允许柔和蓝图边距，使出生点在窄屏与宽屏下都能稳居中景、绝不压底或出屏！
+    var padX = view.cssW > 900 ? 150 : 70;
+    var padTop = 58;
+    var padBottom = view.cssW <= 640 ? 180 : 120;
+    var minX = halfW - padX;
+    var maxX = MAP.width - halfW + padX;
+    var minY = halfH - padTop;
+    var maxY = MAP.height - halfH + padBottom;
     return {
       x: minX >= maxX ? MAP.width * 0.5 : Math.max(minX, Math.min(maxX, tx)),
       y: minY >= maxY ? MAP.height * 0.5 : Math.max(minY, Math.min(maxY, ty))
@@ -843,13 +931,26 @@
     state.diff = d;
     state.elapsed = 0;
     state.timeLeft = d.timeLimit;
+    state.spawnGrace = typeof d.spawnGrace === 'number' ? d.spawnGrace : 15;
+    state.uiCloseLock = 0;
+    state.anyChasing = false;
+    state.maxGuardAlert = 0;
+    state.hasLootedAny = false;
+    state.lootedPosX = MAP.spawn.x;
+    state.lootedPosY = MAP.spawn.y;
+    state.guideStep = 1;
     state.hitstop = 0;
     state.shake = 0;
     state.redFlash = 0;
     state.hurtFlash = 0;
     state.activeExit = null;
     state.extractProgress = 0;
+    state.exitProgress = Object.create(null);
+    state.exitPeak = Object.create(null);
+    state.exitFloor = Object.create(null);
+    state.exitRetainTimer = Object.create(null);
     state.nearCrate = null;
+    state.lastClosedCrate = null;
     state.crateReopenCooldown = 0;
     state.baits = [];
 
@@ -867,8 +968,11 @@
     p.angle = -Math.PI * 0.5;
     p.vx = 0;
     p.vy = 0;
-    p.hp = d.hp || 2;
+    p.hp = d.hp || 3;
     p.invuln = 0;
+    p.knockbackTimer = 0;
+    p.knockbackVx = 0;
+    p.knockbackVy = 0;
     p.staminaMax = shoeLv.staminaMax;
     p.stamina = shoeLv.staminaMax;
     p.frantic = false;
@@ -891,7 +995,7 @@
     state.camX = initCam.x;
     state.camY = initCam.y;
 
-    // 随难度升级更多箱子为大红金库
+    // 随难度升级更多箱子为大红金库；每个容器首次搜刮/打开时生成并永久锁定 loot，绝不重roll
     state.crates = [];
     for (var i = 0; i < MAP.crates.length; i++) {
       var mc = MAP.crates[i];
@@ -907,12 +1011,15 @@
         y: mc.y,
         tier: tier,
         label: label,
-        loot: Data.rollLootForCrate(tier, d.redBoost),
+        loot: [],
+        lootLocked: false,
         scanTimer: 0,
         revealedCount: 0,
         suspenseBeeped: false,
         rattle: 0,
-        autoOpened: false
+        autoOpened: false,
+        reopenCooldown: 0,
+        awaitLeave: false
       });
     }
 
@@ -939,6 +1046,7 @@
         wpIdx: 1 % mg.waypoints.length,
         aiState: 'patrol',
         alert: 0,
+        hitStun: 0,
         sawPlayerNearEdge: false,
         targetX: wp1.x,
         targetY: wp1.y,
@@ -995,8 +1103,23 @@
     bagTxt: '',
     baitLeft: -1,
     postureKey: '',
-    staminaPct: -1
+    staminaPct: -1,
+    guideStep: -1
   };
+
+  function updateGuideUi(step) {
+    if (!hudGuide || step === hudCache.guideStep) return;
+    hudCache.guideStep = step;
+    if (elGuideStep1) {
+      elGuideStep1.className = 'guide-step' + (step === 1 ? ' is-active' : ' is-done');
+    }
+    if (elGuideStep2) {
+      elGuideStep2.className = 'guide-step' + (step === 2 ? ' is-active' : (step > 2 ? ' is-done' : ''));
+    }
+    if (elGuideStep3) {
+      elGuideStep3.className = 'guide-step is-extract' + (step >= 3 ? ' is-active' : '');
+    }
+  }
 
   function updatePlayingHud() {
     var sec = Math.max(0, Math.ceil(state.timeLeft));
@@ -1011,7 +1134,7 @@
     }
     if (state.player.hp !== hudCache.hp) {
       hudCache.hp = state.player.hp;
-      elHp.textContent = '♥' + state.player.hp;
+      if (elHpNum) elHpNum.textContent = String(state.player.hp);
     }
     var val = state.bagEval ? state.bagEval.totalValue : 0;
     var used = state.bagEval ? state.bagEval.usedCells : 0;
@@ -1029,15 +1152,25 @@
 
     var postureKey = (state.player.dashTimer > 0 || state.player.dodgeBoost > 0)
       ? 'dash'
-      : (state.player.frantic ? 'frantic' : 'calm');
+      : (state.anyChasing
+        ? 'chased'
+        : (state.player.frantic
+          ? 'frantic'
+          : (state.maxGuardAlert >= 0.35 ? 'warn' : 'calm')));
     if (postureKey !== hudCache.postureKey) {
       hudCache.postureKey = postureKey;
       if (postureKey === 'dash') {
         elPosture.textContent = '身材很曼妙!';
         elPosture.className = 'posture-badge is-dash';
+      } else if (postureKey === 'chased') {
+        elPosture.textContent = '被盯上了!';
+        elPosture.className = 'posture-badge is-frantic';
       } else if (postureKey === 'frantic') {
         elPosture.textContent = '连滚带爬!';
         elPosture.className = 'posture-badge is-frantic';
+      } else if (postureKey === 'warn') {
+        elPosture.textContent = '巡逻警戒中';
+        elPosture.className = 'posture-badge is-warn';
       } else {
         elPosture.textContent = '从从容容';
         elPosture.className = 'posture-badge';
@@ -1048,6 +1181,7 @@
       hudCache.staminaPct = staminaPct;
       elStamina.style.width = staminaPct + '%';
     }
+    updateGuideUi(state.guideStep);
   }
 
   // 全楼声波警报（监控扫中 / 大红金库撬响 / 加码撤离闸启动 / 同伴吹哨）
@@ -1288,6 +1422,7 @@
   function openBagOverlay(crate) {
     if (state.mode !== 'playing') return;
     if (state.intro.active) finishIntroCamera();
+    if (crate) ensureCrateLoot(crate);
     clearInputs();
     state.mode = 'looting';
     bagUI.open(state.bag, crate || null);
@@ -1305,10 +1440,18 @@
     var diffMult = state.diff.valueMult;
     var totalMult = exitMult * diffMult;
     var bagEarned = success ? Math.round(ev.bagValue * totalMult) : 0;
-    var safeEarned = Math.round(ev.safeValue * (success ? diffMult : 1.0));
+    // 安全箱：成功撤离拿 100% × 难度倍率，阵亡按 60% 折旧回收（杜绝“捡1×1送死白嫖100%”漏洞）
+    var safeEarned = success
+      ? Math.round(ev.safeValue * diffMult)
+      : Math.round(ev.safeValue * 0.60);
+    // 成功带货撤离额外奖励（空包不发）
+    var extractBonus = (success && ev.totalValue > 0)
+      ? Math.max(200, Math.round((bagEarned + safeEarned) * 0.15))
+      : 0;
     var dodgeCash = success ? state.player.dodgeBonusCash : 0;
-    var insurance = (!success && bagEarned === 0 && safeEarned === 0) ? Math.max(350, Math.round(ev.bagValue * 0.20)) : 0;
-    var grandTotal = bagEarned + safeEarned + dodgeCash + insurance;
+    // 保险严格按遗失的未上锁背包货值 20% 赔付；空包阵亡严格 ¥0（彻底堵死裸奔送死刷 ¥350 漏洞！）
+    var insurance = (!success && ev.bagValue > 0) ? Math.round(ev.bagValue * 0.20) : 0;
+    var grandTotal = bagEarned + safeEarned + extractBonus + dodgeCash + insurance;
 
     profile.cash += grandTotal;
     if (grandTotal > profile.bestRun) profile.bestRun = grandTotal;
@@ -1317,9 +1460,9 @@
       for (var i = 0; i < state.bag.items.length; i++) {
         profile.codex[state.bag.items[i].itemId] = true;
       }
-    }
-    for (var s = 0; s < state.bag.safeItems.length; s++) {
-      profile.codex[state.bag.safeItems[s].itemId] = true;
+      for (var s = 0; s < state.bag.safeItems.length; s++) {
+        profile.codex[state.bag.safeItems[s].itemId] = true;
+      }
     }
     saveProfile();
 
@@ -1342,22 +1485,29 @@
     var lines = [];
     if (success) {
       lines.push('<div class="receipt-line"><span>背包货值（含羁绊 ' + (ev.synergyValueDelta >= 0 ? '+¥' + ev.synergyValueDelta : '-¥' + Math.abs(ev.synergyValueDelta)) + '）</span><strong>¥' + ev.bagValue + '</strong></div>');
-      lines.push('<div class="receipt-line"><span>难度×闸口倍率（×' + diffMult + ' × ' + exitMult + '）</span><strong>→ ¥' + bagEarned + '</strong></div>');
+      lines.push('<div class="receipt-line"><span>难度×闸口倍率（×' + diffMult + ' × ' + exitMult + '）</span><strong>¥' + bagEarned + '</strong></div>');
+      lines.push('<div class="receipt-line"><span>裤兜安全箱全额带出</span><strong>¥' + safeEarned + '</strong></div>');
+      if (extractBonus > 0) {
+        lines.push('<div class="receipt-line"><span>从容撤离奖金</span><strong>+¥' + extractBonus + '</strong></div>');
+      }
     } else {
       lines.push('<div class="receipt-line"><span>遗失背包物资</span><strong>¥' + ev.bagValue + '（已掉落）</strong></div>');
+      lines.push('<div class="receipt-line"><span>裤兜安全箱回收（60%）</span><strong>¥' + safeEarned + '</strong></div>');
+      if (insurance > 0) {
+        lines.push('<div class="receipt-line"><span>遗失背包安慰险（20%）</span><strong>+¥' + insurance + '</strong></div>');
+      } else {
+        lines.push('<div class="receipt-line"><span>摸金安慰险（空包无理赔）</span><strong>¥0</strong></div>');
+      }
     }
-    lines.push('<div class="receipt-line"><span>裤兜安全箱保底</span><strong>¥' + safeEarned + '</strong></div>');
     if (dodgeCash > 0) {
       lines.push('<div class="receipt-line"><span>曼妙闪避补贴（' + state.player.dodgeCount + '次）</span><strong>+¥' + dodgeCash + '</strong></div>');
-    }
-    if (insurance > 0) {
-      lines.push('<div class="receipt-line"><span>' + (ev.bagValue > 0 ? '鼠鼠摸金安慰险（20%）' : '鼠鼠摸金保底险') + '</span><strong>+¥' + insurance + '</strong></div>');
     }
     lines.push('<div class="receipt-line is-total"><span>本局净入账</span><strong>+¥' + grandTotal + '</strong></div>');
     lines.push('<div class="receipt-line"><span>当前总资产</span><strong>¥' + profile.cash + '</strong></div>');
     elResultReceipt.innerHTML = lines.join('');
 
     hudTop.classList.add('is-hidden');
+    if (hudGuide) hudGuide.classList.add('is-hidden');
     hudBottom.classList.add('is-hidden');
     overlayResult.classList.remove('is-hidden');
     overlayResult.setAttribute('aria-hidden', 'false');
@@ -1418,6 +1568,10 @@
 
     state.elapsed += dt;
     state.timeLeft -= dt;
+    if (state.spawnGrace > 0 && state.mode === 'playing') {
+      state.spawnGrace = Math.max(0, state.spawnGrace - dt);
+    }
+    if (state.uiCloseLock > 0) state.uiCloseLock = Math.max(0, state.uiCloseLock - rawDt);
     if (state.crateReopenCooldown > 0) state.crateReopenCooldown = Math.max(0, state.crateReopenCooldown - rawDt);
     if (state.shake > 0) state.shake = Math.max(0, state.shake - rawDt * 26);
     if (state.redFlash > 0) state.redFlash = Math.max(0, state.redFlash - rawDt * 1.6);
@@ -1439,7 +1593,7 @@
     if (p.dodgeCooldown > 0) p.dodgeCooldown = Math.max(0, p.dodgeCooldown - dt);
     if (p.squash > 0) p.squash = Math.max(0, p.squash - rawDt * 5.2);
 
-    // 1. 高张力双态移动 + 曼妙主动滑步（负重惩罚真实影响逃生！）
+    // 1. 双环模拟摇杆 + 桌面键鼠移动 + 受击击退分离 + 曼妙主动滑步
     var ix = 0;
     var iy = 0;
     if (state.mode === 'playing') {
@@ -1454,7 +1608,15 @@
 
     var weightPenalty = state.bagEval ? Math.min(48, state.bagEval.totalWeight * 6.5) : 0;
 
-    if (p.dashTimer > 0) {
+    if (p.knockbackTimer > 0) {
+      p.knockbackTimer = Math.max(0, p.knockbackTimer - dt);
+      p.frantic = false;
+      p.vx = p.knockbackVx;
+      p.vy = p.knockbackVy;
+      var kbDecay = Math.pow(0.06, dt);
+      p.knockbackVx *= kbDecay;
+      p.knockbackVy *= kbDecay;
+    } else if (p.dashTimer > 0) {
       p.dashTimer = Math.max(0, p.dashTimer - dt);
       p.frantic = false;
       var dashSpd = 395 + shoeLv.sprintBonus;
@@ -1465,43 +1627,49 @@
       var wantSprint = state.mode === 'playing' && (joy.sprint || keys.ShiftLeft || keys.ShiftRight) && mag > 0.1;
       if (wantSprint && p.stamina > 2) {
         p.frantic = true;
-        p.stamina = Math.max(0, p.stamina - dt * 34);
+        p.stamina = Math.max(0, p.stamina - dt * 32);
       } else {
         p.frantic = false;
-        p.stamina = Math.min(p.staminaMax, p.stamina + dt * (mag > 0.1 ? 15 : 26));
+        p.stamina = Math.min(p.staminaMax, p.stamina + dt * (mag > 0.1 ? 16 : 28));
       }
 
       var baseSpd = p.frantic
-        ? (238 + shoeLv.sprintBonus - weightPenalty * 0.65)
-        : (148 + shoeLv.walkBonus - weightPenalty * 0.36);
+        ? (236 + shoeLv.sprintBonus - weightPenalty * 0.65)
+        : (152 + shoeLv.walkBonus - weightPenalty * 0.34);
       if (p.dodgeBoost > 0) baseSpd += 52;
 
-      // 摇杆静步区间提升手感响应度（轻推即顺畅移动，推满 >=78% 无缝进入狂奔）
+      // 内圈模拟调速（25%~100% 丝滑静步微操，推过 78% 外圈进入狂奔）
       var effIx = ix;
       var effIy = iy;
-      if (joy.active && !p.frantic && mag > 0.12 && mag < 0.99) {
-        var walkNorm = Math.min(1, 0.58 + (mag / JOY_SPRINT_ON) * 0.42);
+      if (joy.active && !p.frantic && mag > 0.08 && mag < 0.99) {
+        var walkNorm = Math.min(1, 0.25 + (mag / JOY_SPRINT_ON) * 0.75);
         effIx = (ix / mag) * walkNorm;
         effIy = (iy / mag) * walkNorm;
       }
 
       var targetVx = effIx * Math.max(88, baseSpd);
       var targetVy = effIy * Math.max(88, baseSpd);
-      // 干脆利落起停手感（零黏滞）
-      var accel = mag > 0.08 ? (p.frantic ? 14 : 24) : 18;
+      var accel = mag > 0.05 ? (p.frantic ? 16 : 26) : 20;
       p.vx += (targetVx - p.vx) * Math.min(1, dt * accel);
       p.vy += (targetVy - p.vy) * Math.min(1, dt * accel);
     }
 
     var prevX = p.x;
     var prevY = p.y;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    resolveCircleWalls(p, MAP.walls);
+    var stepX = p.vx * dt;
+    var stepY = p.vy * dt;
+    var subSteps = Math.max(1, Math.ceil(Math.hypot(stepX, stepY) / (p.r * 0.55)));
+    for (var ss = 0; ss < subSteps; ss++) {
+      p.x += stepX / subSteps;
+      p.y += stepY / subSteps;
+      resolveCircleWalls(p, MAP.walls);
+    }
 
     var moved = Math.hypot(p.x - prevX, p.y - prevY);
     if (moved > 0.4) {
-      p.angle = Math.atan2(p.vy, p.vx);
+      if (p.knockbackTimer <= 0) {
+        p.angle = Math.atan2(p.vy, p.vx);
+      }
       p.wobble += dt * (p.frantic ? 26 : 11);
       p.stepDist += moved;
       if (p.stepDist >= (p.frantic ? 28 : 36)) {
@@ -1534,71 +1702,94 @@
       if (bt.life <= 0) state.baits.splice(bi, 1);
     }
 
-    // 3. 靠近箱子自动高速扫货（大红自带 0.52s 悬念心跳慢转 + 实体图标弹出！）
+    // 3. 靠近箱子自动高速扫货（单箱冷却 + 离开重置，关包后绝不原地反复弹窗！）
     var closestCrate = null;
-    var reach = 64 + gloveLv.reachBonus;
+    var baseReach = 74 + gloveLv.reachBonus;
+    var bestCrateDist = baseReach;
     for (var ci2 = 0; ci2 < state.crates.length; ci2++) {
       var cr = state.crates[ci2];
       if (cr.rattle > 0) cr.rattle = Math.max(0, cr.rattle - rawDt * 6);
+      if (cr.reopenCooldown > 0 && state.mode === 'playing') {
+        cr.reopenCooldown = Math.max(0, cr.reopenCooldown - rawDt);
+      }
       var cd = Math.hypot(p.x - cr.x, p.y - cr.y);
-      if (cd < reach) {
-        reach = cd;
+      if (cr.awaitLeave && cd > baseReach + 24) {
+        cr.awaitLeave = false;
+      }
+      if (cd < bestCrateDist) {
+        bestCrateDist = cd;
         closestCrate = cr;
       }
     }
     state.nearCrate = closestCrate;
 
-    if (closestCrate && closestCrate.revealedCount < closestCrate.loot.length && state.mode === 'playing') {
-      var nextEntry = closestCrate.loot[closestCrate.revealedCount];
-      var nextDef = Data.LOOT_BY_ID[nextEntry.itemId];
-      var isNextRed = nextDef && nextDef.rarity === 'red';
-      var perItem = (isNextRed ? 0.66 : 0.36) / gloveLv.speedMult;
+    if (closestCrate && state.mode === 'playing') {
+      ensureCrateLoot(closestCrate);
+      var nextEntry = getFirstUnrevealed(closestCrate);
+      if (nextEntry) {
+        var nextDef = Data.LOOT_BY_ID[nextEntry.itemId];
+        var isNextRed = nextDef && nextDef.rarity === 'red';
+        var perItem = (isNextRed ? 0.62 : 0.34) / gloveLv.speedMult;
 
-      closestCrate.rattle = 1;
-      if (isNextRed && !closestCrate.suspenseBeeped && closestCrate.scanTimer > perItem * 0.18) {
-        closestCrate.suspenseBeeped = true;
-        Audio.playSearchTick(closestCrate.revealedCount + 2, true);
-        spawnRipple(closestCrate.x, closestCrate.y, 72, '#d92626', 0.45);
-      }
-
-      closestCrate.scanTimer += dt;
-      if (closestCrate.scanTimer >= perItem) {
-        closestCrate.scanTimer = 0;
-        closestCrate.suspenseBeeped = false;
-        nextEntry.revealed = true;
-        closestCrate.revealedCount++;
-        Audio.playSearchTick(closestCrate.revealedCount, false);
-        Audio.playLootReveal(nextDef.rarity);
-        spawnLootPop(closestCrate.x, closestCrate.y - 14, nextDef.id, nextDef.rarity);
-
-        if (isNextRed) {
-          state.hitstop = 0.068;
-          state.redFlash = 1.0;
-          state.shake = 12;
-          spawnRipple(closestCrate.x, closestCrate.y, 130, '#ffd43b', 0.6);
-          spawnCallout(closestCrate.x, closestCrate.y - 36, '出大红啦!! ' + nextDef.shortName, '#ffffff', '#d92626', 2.0);
-          showToast('出大红了！' + nextDef.name + ' (¥' + nextDef.value + ')', 2.2);
-          if (closestCrate.tier === 'safe') {
-            Audio.playAlarmSiren();
-            triggerGlobalAlert(closestCrate.x, closestCrate.y, 380, '大红金库警报响起！快锁安全箱跑路！', 2);
-          }
-          for (var rp = 0; rp < 22; rp++) {
-            var ra = (Math.PI * 2 * rp) / 22;
-            spawnParticle(closestCrate.x, closestCrate.y, Math.cos(ra) * (95 + Math.random() * 90), Math.sin(ra) * (95 + Math.random() * 90), 5.5, rp % 2 === 0 ? '#ffd43b' : '#d92626', 0.65);
-          }
-        } else {
-          spawnCallout(closestCrate.x, closestCrate.y - 26, nextDef.shortName + ' ¥' + nextDef.value, '#1b2432', Data.RARITY_META[nextDef.rarity].bg, 1.15);
+        closestCrate.rattle = 1;
+        if (isNextRed && !closestCrate.suspenseBeeped && closestCrate.scanTimer > perItem * 0.18) {
+          closestCrate.suspenseBeeped = true;
+          Audio.playSearchTick(countRevealed(closestCrate) + 2, true);
+          spawnRipple(closestCrate.x, closestCrate.y, 72, '#d92626', 0.45);
         }
 
-        if (closestCrate.revealedCount >= closestCrate.loot.length && !closestCrate.autoOpened) {
-          closestCrate.autoOpened = true;
-          openBagOverlay(closestCrate);
+        closestCrate.scanTimer += dt;
+        if (closestCrate.scanTimer >= perItem) {
+          closestCrate.scanTimer = 0;
+          closestCrate.suspenseBeeped = false;
+          nextEntry.revealed = true;
+          closestCrate.revealedCount = countRevealed(closestCrate);
+          Audio.playSearchTick(closestCrate.revealedCount, false);
+          Audio.playLootReveal(nextDef.rarity);
+          spawnLootPop(closestCrate.x, closestCrate.y - 14, nextDef.id, nextDef.rarity);
+
+          if (isNextRed) {
+            state.hitstop = 0.068;
+            state.redFlash = 1.0;
+            state.shake = 12;
+            spawnRipple(closestCrate.x, closestCrate.y, 130, '#ffd43b', 0.6);
+            spawnCallout(closestCrate.x, closestCrate.y - 36, '出大红啦!! ' + nextDef.shortName, '#ffffff', '#d92626', 2.0);
+            showToast('出大红了！' + nextDef.name + ' (¥' + nextDef.value + ')', 2.2);
+            if (closestCrate.tier === 'safe') {
+              Audio.playAlarmSiren();
+              triggerGlobalAlert(closestCrate.x, closestCrate.y, 380, '大红金库警报响起！快锁安全箱跑路！', 2);
+            }
+            for (var rp = 0; rp < 22; rp++) {
+              var ra = (Math.PI * 2 * rp) / 22;
+              spawnParticle(closestCrate.x, closestCrate.y, Math.cos(ra) * (95 + Math.random() * 90), Math.sin(ra) * (95 + Math.random() * 90), 5.5, rp % 2 === 0 ? '#ffd43b' : '#d92626', 0.65);
+            }
+          } else {
+            spawnCallout(closestCrate.x, closestCrate.y - 26, nextDef.shortName + ' ¥' + nextDef.value, '#1b2432', Data.RARITY_META[nextDef.rarity].bg, 1.15);
+          }
+
+          if (!getFirstUnrevealed(closestCrate) && !closestCrate.autoOpened) {
+            closestCrate.autoOpened = true;
+            openBagOverlay(closestCrate);
+          }
         }
+      } else if (
+        closestCrate.loot.length > 0 &&
+        countRevealed(closestCrate) > 0 &&
+        closestCrate.reopenCooldown <= 0 &&
+        !closestCrate.awaitLeave &&
+        !joy.active &&
+        mag < 0.05 &&
+        !state.anyChasing &&
+        state.uiCloseLock <= 0
+      ) {
+        // 仅在离开后重新走回、冷却结束且未拖动/未被追击时自动打开
+        openBagOverlay(closestCrate);
       }
-    } else if (closestCrate && closestCrate.loot.length > 0 && closestCrate.revealedCount > 0 && state.mode === 'playing' && state.crateReopenCooldown <= 0 && mag < 0.25) {
-      // 走回来停在未拿空的箱子旁自动重新打开，省掉多余的“拿走”按钮
-      openBagOverlay(closestCrate);
     }
+
+    // 初始起步安全区保护（前 15s 在南侧一楼大厅，以及开局前 3s 全图免惊动）
+    var inSafeLobby = p.x <= 435 && p.y >= 895;
+    var spawnProtected = state.spawnGrace > 0 && (inSafeLobby || state.elapsed < 3.0);
 
     // 3.5 动态红外监控探头（扫中瞬间报警并召来最近巡逻包抄！）
     var camTriggered = false;
@@ -1608,11 +1799,11 @@
       cam.angle = cam.baseAngle + Math.sin(state.elapsed * cam.speed + cam.phase) * cam.sweep;
       var cDist = Math.hypot(p.x - cam.x, p.y - cam.y);
       var cAng = Math.atan2(p.y - cam.y, p.x - cam.x);
-      var cInCone = cDist <= cam.range && Math.abs(angleDiff(cam.angle, cAng)) <= cam.halfAngle && hasLineOfSight(cam.x, cam.y, p.x, p.y, MAP.walls);
+      var cInCone = !spawnProtected && cDist <= cam.range && Math.abs(angleDiff(cam.angle, cAng)) <= cam.halfAngle && hasLineOfSight(cam.x, cam.y, p.x, p.y, MAP.walls);
       if (cInCone && p.dashTimer <= 0) {
-        cam.lock = Math.min(1, cam.lock + dt * 3.6);
+        cam.lock = Math.min(1, cam.lock + dt * 1.65);
         if (cam.lock >= 1 && cam.cooldown <= 0) {
-          cam.cooldown = 4.6;
+          cam.cooldown = 4.8;
           cam.lock = 0;
           camTriggered = true;
           state.shake = Math.max(state.shake, 7);
@@ -1621,30 +1812,32 @@
           triggerGlobalAlert(p.x, p.y, 460, '被红外监控拍到！巡逻正在包抄！', 2);
         }
       } else {
-        cam.lock = Math.max(0, cam.lock - dt * 1.8);
+        cam.lock = Math.max(0, cam.lock - dt * 1.6);
       }
     }
 
-    // 4. 高压巡逻 AI：快速警觉 + 吹哨协防 + 3射线智能绕障 + 追击打窝硬控
+    // 4. 巡逻 AI：可读黄→红 0.6s+ 侦测蓄力条 + 吹哨协防 + 受击硬直 + 智能绕障
     var anyChasing = camTriggered;
+    var maxGuardAlert = 0;
     var maxDanger = 0;
     for (var gi2 = 0; gi2 < state.guards.length; gi2++) {
       var g = state.guards[gi2];
       if (g.baitImmunity > 0) g.baitImmunity = Math.max(0, g.baitImmunity - dt);
       if (g.dodgeRewardCd > 0) g.dodgeRewardCd = Math.max(0, g.dodgeRewardCd - dt);
       if (g.avoidTimer > 0) g.avoidTimer = Math.max(0, g.avoidTimer - dt);
+      if (g.hitStun > 0) g.hitStun = Math.max(0, g.hitStun - dt);
       g.bob += dt * (g.aiState === 'chase' ? 16 : 7.0);
 
       var distToP = Math.hypot(p.x - g.x, p.y - g.y);
       var angToP = Math.atan2(p.y - g.y, p.x - g.x);
       var aDiff = Math.abs(angleDiff(g.angle, angToP));
 
-      var hasLos = distToP <= g.visionRange + 55 && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
-      var inVision = distToP <= g.visionRange && aDiff <= g.visionHalfAngle && hasLos;
-      var nearEdge = distToP <= g.visionRange + 24 && aDiff <= g.visionHalfAngle + 0.16 && hasLos;
-      var heardNoise = p.frantic && distToP <= g.hearRadius && p.noiseR > 80;
+      var hasLos = !spawnProtected && distToP <= g.visionRange + 55 && hasLineOfSight(g.x, g.y, p.x, p.y, MAP.walls);
+      var inVision = !spawnProtected && distToP <= g.visionRange && aDiff <= g.visionHalfAngle && hasLos;
+      var nearEdge = !spawnProtected && distToP <= g.visionRange + 24 && aDiff <= g.visionHalfAngle + 0.16 && hasLos;
+      var heardNoise = !spawnProtected && p.frantic && distToP <= g.hearRadius && p.noiseR > 80;
 
-      // 主动滑铲仅在真正躲避巡逻视线/追击威胁时触发「我的身材很曼妙」（每怪独立12s冷却 + 单局封顶¥750，杜绝刷钱！）
+      // 主动滑铲仅在真正躲避巡逻视线/追击威胁时触发「我的身材很曼妙」
       var activeThreat = g.aiState !== 'bait' && (
         inVision ||
         (g.aiState === 'chase' && distToP < 112 && hasLos) ||
@@ -1654,8 +1847,9 @@
         triggerGracefulDodge(g);
       }
 
-      if (inVision && p.dashTimer <= 0) {
-        var fillRate = (distToP < 110 ? 3.2 : 1.78) * (state.diff.alertRateMult || 1.2);
+      if (inVision && p.dashTimer <= 0 && g.hitStun <= 0) {
+        // 可读侦测蓄力：~0.60s~0.95s 由黄转橙转红填满后再锁定追击！
+        var fillRate = (distToP < 95 ? 1.55 : 1.15) * (state.diff.alertRateMult || 1.0);
         g.alert = Math.min(1, g.alert + dt * fillRate);
         g.targetX = p.x;
         g.targetY = p.y;
@@ -1663,15 +1857,14 @@
         if (g.alert >= 1) {
           if (g.aiState !== 'chase') {
             Audio.playGuardAlert();
-            spawnCallout(g.x, g.y - 30, '别跑！站住!', '#ffffff', '#d92626', 1.2);
-            // 发现鼠鼠立即吹哨呼叫 290px 内同伴包抄！
-            triggerGlobalAlert(p.x, p.y, 290, '', 1);
+            spawnCallout(g.x, g.y - 36, '别跑！站住!', '#ffffff', '#d92626', 1.2);
+            triggerGlobalAlert(p.x, p.y, 280, '', 1);
           }
           g.aiState = 'chase';
-          g.stateTimer = 4.2;
+          g.stateTimer = 4.0;
         } else if (g.aiState === 'patrol' || g.aiState === 'bait') {
           g.aiState = 'investigate';
-          g.stateTimer = 2.8;
+          g.stateTimer = 2.6;
         }
       } else {
         if (g.sawPlayerNearEdge && !nearEdge && g.aiState !== 'bait' && g.alert >= 0.35 && g.alert < 0.96 && distToP < g.visionRange + 48) {
@@ -1680,50 +1873,61 @@
             triggerGracefulDodge(g);
           }
         }
-        g.alert = Math.max(0, g.alert - dt * 0.36);
+        g.alert = Math.max(0, g.alert - dt * 0.42);
         if (heardNoise && g.aiState !== 'chase') {
           g.aiState = 'investigate';
           g.targetX = p.x;
           g.targetY = p.y;
-          g.stateTimer = 3.2;
-          g.alert = Math.min(0.92, g.alert + dt * 1.15);
+          g.stateTimer = 3.0;
+          g.alert = Math.min(0.88, g.alert + dt * 0.92);
         }
+      }
+
+      // 起步保护期间不进入南侧安全大厅
+      if (state.spawnGrace > 0 && g.targetX < 435 && g.targetY > 895) {
+        g.aiState = 'patrol';
+        g.alert = Math.min(g.alert, 0.2);
       }
 
       if (g.aiState !== 'bait' && g.baitImmunity <= 0) {
         for (var b2 = 0; b2 < state.baits.length; b2++) {
           var bt2 = state.baits[b2];
           var bd = Math.hypot(g.x - bt2.x, g.y - bt2.y);
-          var lureRange = g.aiState === 'chase' ? 92 : bt2.radius;
+          var lureRange = g.aiState === 'chase' ? 118 : bt2.radius;
           if (bd <= lureRange) {
             var brokeChase = g.aiState === 'chase';
             g.aiState = 'bait';
             g.targetX = bt2.x;
             g.targetY = bt2.y;
-            g.stateTimer = brokeChase ? Math.max(2.0, p.baitStunSec * 0.40) : Math.min(p.baitStunSec, bt2.life);
-            g.baitImmunity = brokeChase ? 6.0 : 0;
-            spawnCallout(g.x, g.y - 26, brokeChase ? '先炫口外卖!' : '真香团建!', '#ffffff', '#d97706', 1.15);
+            g.stateTimer = brokeChase ? Math.max(2.2, p.baitStunSec * 0.44) : Math.min(p.baitStunSec, bt2.life);
+            g.baitImmunity = brokeChase ? 5.5 : 0;
+            g.alert = Math.max(0, g.alert - 0.55);
+            spawnCallout(g.x, g.y - 32, brokeChase ? '先炫口外卖!' : '真香团建!', '#ffffff', '#d97706', 1.15);
             break;
           }
         }
       }
 
+      if (g.alert > maxGuardAlert) maxGuardAlert = g.alert;
+
       var moveSpeed = g.speed;
-      if (g.aiState === 'chase') {
+      if (g.hitStun > 0) {
+        moveSpeed = 0;
+      } else if (g.aiState === 'chase') {
         anyChasing = true;
         moveSpeed = g.chaseSpeed;
         g.stateTimer -= dt;
-        if (inVision) g.stateTimer = 4.2;
+        if (inVision) g.stateTimer = 4.0;
         if (g.stateTimer <= 0) {
           g.aiState = 'investigate';
-          g.stateTimer = 2.4;
+          g.stateTimer = 2.2;
         }
       } else if (g.aiState === 'bait') {
         moveSpeed = g.speed * 1.18;
         g.stateTimer -= dt;
         if (g.stateTimer <= 0) g.aiState = 'patrol';
       } else if (g.aiState === 'investigate') {
-        moveSpeed = g.speed * 1.22;
+        moveSpeed = g.speed * 1.18;
         g.stateTimer -= dt;
         if (g.stateTimer <= 0) g.aiState = 'patrol';
       } else {
@@ -1744,12 +1948,11 @@
       if (td > 10 && moveSpeed > 0) {
         var rawWant = Math.atan2(g.targetY - g.y, g.targetX - g.x);
         var steered = steerAroundWalls(g, rawWant);
-        g.angle += angleDiff(g.angle, steered) * Math.min(1, dt * (g.aiState === 'chase' ? 11.0 : 6.8));
+        g.angle += angleDiff(g.angle, steered) * Math.min(1, dt * (g.aiState === 'chase' ? 10.0 : 6.8));
         g.x += Math.cos(g.angle) * moveSpeed * dt;
         g.y += Math.sin(g.angle) * moveSpeed * dt;
         resolveCircleWalls(g, MAP.walls);
 
-        // 防卡桌自检：若 0.45s 内位移 < 10px，触发侧切绕行；巡逻若仍受阻则切下一个路点
         if (Math.hypot(g.x - g.lastCheckX, g.y - g.lastCheckY) > 10) {
           g.stuckTimer = 0;
           g.lastCheckX = g.x;
@@ -1767,8 +1970,8 @@
             }
           }
         }
-      } else if (g.aiState === 'bait' || g.aiState === 'investigate') {
-        g.angle += dt * (g.aiState === 'investigate' ? 2.6 : 1.6);
+      } else if (g.hitStun <= 0 && (g.aiState === 'bait' || g.aiState === 'investigate')) {
+        g.angle += dt * (g.aiState === 'investigate' ? 2.4 : 1.6);
         g.stuckTimer = 0;
       } else {
         g.stuckTimer = 0;
@@ -1779,27 +1982,69 @@
       else if (g.alert > 0.2) dScore = Math.max(dScore, g.alert * 88);
       if (dScore > maxDanger) maxDanger = dScore;
 
-      if (distToP < p.r + g.r + 3 && p.invuln <= 0 && p.dashTimer <= 0) {
+      // 理包时巡逻贴近自动合包并给 0.55s 逃生窗口
+      if (state.mode === 'looting' && !spawnProtected && g.aiState === 'chase' && distToP < 72 && bagUI.isOpen()) {
+        bagUI.close();
+        p.invuln = Math.max(p.invuln, 0.55);
+        showToast('巡逻贴脸！已自动合包，快闪避！', 1.6);
+      }
+
+      if (distToP < p.r + g.r + 2 && p.invuln <= 0 && p.dashTimer <= 0 && !spawnProtected && g.hitStun <= 0) {
         p.hp--;
-        p.invuln = 1.15;
-        p.dodgeBoost = 0.65;
-        state.hitstop = 0.065;
-        state.shake = 14;
+        p.invuln = state.diff.hitInvuln || 1.25;
+        p.dodgeBoost = 0.85;
+        state.hitstop = 0.055;
+        state.shake = 13;
         state.hurtFlash = 1.0;
         Audio.playHit();
         var pushAng = Math.atan2(p.y - g.y, p.x - g.x);
-        p.vx = Math.cos(pushAng) * 270;
-        p.vy = Math.sin(pushAng) * 270;
+        if (distToP < 0.1) pushAng = p.angle + Math.PI;
+        p.knockbackTimer = 0.24;
+        p.knockbackVx = Math.cos(pushAng) * 320;
+        p.knockbackVy = Math.sin(pushAng) * 320;
+        p.vx = p.knockbackVx;
+        p.vy = p.knockbackVy;
+        // 守卫短暂硬直并略退，彻底避免 1~2 帧内连撞秒杀！
+        g.hitStun = 0.90;
+        g.x -= Math.cos(pushAng) * 14;
+        g.y -= Math.sin(pushAng) * 14;
+        resolveCircleWalls(g, MAP.walls);
         if (bagUI.isOpen()) bagUI.close();
 
         if (p.hp <= 0) {
           finishRaid(false, null);
           return;
         } else {
-          spawnCallout(p.x, p.y - 28, '体面 -1! 剩1血!', '#ffffff', '#d92626', 1.5);
-          showToast('被抓伤了！只剩最后 1 点体面，快撤！', 2.0);
+          spawnCallout(p.x, p.y - 28, '体面 -1! 剩' + p.hp + '血', '#ffffff', '#d92626', 1.5);
+          showToast(
+            p.hp === 1
+              ? '被抓伤了！只剩最后 1 点体面，快沿绿色箭头撤离！'
+              : ('被抓伤了！剩余 ' + p.hp + ' 点体面，趁无敌快拉开距离！'),
+            2.0
+          );
         }
       }
+    }
+
+    state.anyChasing = anyChasing;
+    state.maxGuardAlert = maxGuardAlert;
+
+    // 3 步实时目标进度更新
+    var heldItems = state.bag ? (state.bag.items.length + state.bag.safeItems.length) : 0;
+    if (heldItems > 0 && !state.hasLootedAny) {
+      state.hasLootedAny = true;
+      state.lootedPosX = p.x;
+      state.lootedPosY = p.y;
+      showToast('摸到战利品啦！避开巡逻视线，沿绿色箭头撤离！', 2.4);
+    }
+    if (!state.hasLootedAny) {
+      state.guideStep = 1;
+    } else {
+      var safeGate = MAP.exits[0];
+      var movedSinceLoot = Math.hypot(p.x - state.lootedPosX, p.y - state.lootedPosY);
+      var distSafeGate = Math.hypot(p.x - safeGate.x, p.y - safeGate.y);
+      var nextGuide = (state.elapsed >= safeGate.unlockAt && (movedSinceLoot > 110 || distSafeGate < 620 || p.y < 880)) ? 3 : 2;
+      state.guideStep = Math.max(state.guideStep, nextGuide);
     }
 
     if (state.mode === 'looting') {
@@ -1809,7 +2054,7 @@
 
     Audio.setFrantic(anyChasing || p.frantic || state.timeLeft <= 15);
 
-    // 5. 撤离点拉闸
+    // 5. 撤离点拉闸（短暂离开/被打断保留 50% 峰值进度，12s 内重进无缝续拉！）
     var inExit = null;
     for (var ei = 0; ei < MAP.exits.length; ei++) {
       var ex = MAP.exits[ei];
@@ -1819,30 +2064,67 @@
         break;
       }
     }
-    if (inExit && state.mode === 'playing') {
-      if (state.activeExit !== inExit) {
-        state.activeExit = inExit;
-        state.extractProgress = 0;
-        spawnCallout(inExit.x, inExit.y - 38, inExit.highRisk ? '加码闸拉响警报!' : '正在拉闸撤离...', '#ffffff', inExit.highRisk ? '#d92626' : '#12836f', 1.3);
-        if (inExit.highRisk) {
-          Audio.playAlarmSiren();
-          triggerGlobalAlert(inExit.x, inExit.y, 440, '加码闸响铃！顶住 2.6 秒别被抓！', 2);
-        } else {
-          triggerGlobalAlert(inExit.x, inExit.y, 260, '', 1);
+    for (var eiAll = 0; eiAll < MAP.exits.length; eiAll++) {
+      var exItem = MAP.exits[eiAll];
+      var exId = exItem.id;
+      var curP = state.exitProgress[exId] || 0;
+      if (inExit === exItem && state.mode === 'playing') {
+        if (state.activeExit !== exItem) {
+          state.activeExit = exItem;
+          var resumePct = Math.round(curP * 100);
+          var enterTxt = resumePct >= 5
+            ? ('续拉撤离 ' + resumePct + '%!')
+            : (exItem.highRisk ? '加码闸拉响警报!' : '正在拉闸撤离...');
+          spawnCallout(exItem.x, exItem.y - 44, enterTxt, '#ffffff', exItem.highRisk ? '#d92626' : '#12836f', 1.3);
+          if (exItem.highRisk) {
+            Audio.playAlarmSiren();
+            triggerGlobalAlert(exItem.x, exItem.y, 420, '加码闸响铃！顶住 ' + exItem.holdSec + ' 秒别被抓！', 2);
+          } else if (resumePct < 5) {
+            triggerGlobalAlert(exItem.x, exItem.y, 240, '', 1);
+          }
+        }
+        curP = Math.min(1, curP + dt / exItem.holdSec);
+        state.exitProgress[exId] = curP;
+        state.exitPeak[exId] = Math.max(state.exitPeak[exId] || 0, curP);
+        state.exitFloor[exId] = Math.max(state.exitFloor[exId] || 0, state.exitPeak[exId] * 0.5);
+        state.exitRetainTimer[exId] = 12.0;
+        state.extractProgress = curP;
+        Audio.playExtractTick(curP);
+        if (Math.random() < dt * 18) {
+          spawnParticle(exItem.x + (Math.random() - 0.5) * 44, exItem.y + (Math.random() - 0.5) * 44, (Math.random() - 0.5) * 32, -65 - Math.random() * 55, 4.5, exItem.highRisk ? '#f59e0b' : '#14b8a6', 0.55);
+        }
+        if (curP >= 1) {
+          finishRaid(true, exItem);
+          return;
+        }
+      } else {
+        if (state.activeExit === exItem) {
+          state.activeExit = null;
+          var retained = Math.max(state.exitFloor[exId] || 0, curP * 0.5);
+          state.exitFloor[exId] = retained;
+          state.exitRetainTimer[exId] = 12.0;
+          if (curP > 0.12) {
+            showToast('拉闸中断，已保留 ' + Math.round(retained * 100) + '% 进度！', 1.6);
+          }
+        }
+        if (curP > 0) {
+          var retainLeft = state.exitRetainTimer[exId] || 0;
+          var floorVal = state.exitFloor[exId] || 0;
+          if (retainLeft > 0) {
+            state.exitRetainTimer[exId] = Math.max(0, retainLeft - dt);
+            curP = Math.max(floorVal, curP - dt * 0.35);
+          } else {
+            state.exitFloor[exId] = 0;
+            state.exitPeak[exId] = 0;
+            curP = Math.max(0, curP - dt * 0.45);
+          }
+          state.exitProgress[exId] = curP;
         }
       }
-      state.extractProgress += dt / inExit.holdSec;
-      Audio.playExtractTick(state.extractProgress);
-      if (Math.random() < dt * 18) {
-        spawnParticle(inExit.x + (Math.random() - 0.5) * 44, inExit.y + (Math.random() - 0.5) * 44, (Math.random() - 0.5) * 32, -65 - Math.random() * 55, 4.5, inExit.highRisk ? '#f59e0b' : '#14b8a6', 0.55);
-      }
-      if (state.extractProgress >= 1) {
-        finishRaid(true, inExit);
-        return;
-      }
-    } else {
+    }
+    if (!inExit) {
       state.activeExit = null;
-      state.extractProgress = Math.max(0, state.extractProgress - dt * 1.4);
+      state.extractProgress = 0;
     }
 
     // 6. 顺滑相机跟随
@@ -1902,8 +2184,21 @@
 
   // ==================== 角色、巡逻、箱子与蓝图小地图渲染 ====================
   function drawRatCharacter(p, weightRatio) {
-    if (p.invuln > 0 && Math.floor(p.invuln * 14) % 2 === 0) return;
     ctx.save();
+    if (p.invuln > 0) {
+      // 受击无敌闪烁保留轮廓（不完全隐身）+ 清晰青色无敌护盾环
+      var pulseAlpha = (Math.floor(p.invuln * 14) % 2 === 0) ? 0.52 : 0.96;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r + 7 + Math.sin(state.elapsed * 22) * 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.globalAlpha = pulseAlpha;
+    }
     ctx.translate(p.x, p.y);
     var tilt = Math.sin(p.wobble) * (p.frantic ? 0.34 : 0.08);
     ctx.rotate(p.angle + Math.PI * 0.5 + tilt);
@@ -1986,9 +2281,68 @@
     ctx.arc(0, -13, 2.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+
+    // 拉闸撤离时在玩家脚下也绘制高亮环形读条 + 百分比
+    if (state.activeExit && state.extractProgress > 0 && state.mode === 'playing') {
+      var ringCol = state.activeExit.highRisk ? '#d92626' : '#12836f';
+      var remSec = Math.max(0, (1 - state.extractProgress) * state.activeExit.holdSec);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(27, 36, 50, 0.35)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 29, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = ringCol;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 29, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, state.extractProgress));
+      ctx.stroke();
+      var pTxt = '撤离 ' + Math.round(state.extractProgress * 100) + '% · ' + remSec.toFixed(1) + 's';
+      ctx.font = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var pw = ctx.measureText(pTxt).width + 12;
+      Icons.roundRectPath(ctx, p.x - pw * 0.5, p.y - 49, pw, 19, 4);
+      ctx.fillStyle = ringCol;
+      ctx.fill();
+      ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(pTxt, p.x, p.y - 39.5);
+      ctx.restore();
+    }
+
+    // 玩家环绕实时绿色撤离方向箭头（摸到货后常驻，指向保底撤离门！）
+    if (state.mode === 'playing' && !state.activeExit) {
+      var targetEx = MAP.exits[0];
+      var distEx = Math.hypot(targetEx.x - p.x, targetEx.y - p.y);
+      if (state.hasLootedAny && distEx > targetEx.r + 34) {
+        var angEx = Math.atan2(targetEx.y - p.y, targetEx.x - p.x);
+        var orbitR = 34 + Math.sin(state.elapsed * 6.5) * 3;
+        var ax = p.x + Math.cos(angEx) * orbitR;
+        var ay = p.y + Math.sin(angEx) * orbitR;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(angEx);
+        ctx.fillStyle = '#10b981';
+        ctx.strokeStyle = '#1b2432';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(-6, -6.5);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-6, 6.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
   }
 
-  // 地板层：精确遮挡手电光锥（物理止步于墙体/家具边缘，且严禁压过上层家具画布！）
+  // 地板层：精确遮挡手电光锥（随警戒值黄→橙→红平滑变色，严格处于上层家具之下！）
   function drawGuardCone(targetCtx, g) {
     var ptCount = buildConePolygon(g.x, g.y, g.angle, g.visionHalfAngle, g.visionRange, 18);
     if (ptCount < 2) return;
@@ -2000,18 +2354,21 @@
     }
     targetCtx.closePath();
 
-    if (g.aiState === 'chase') {
-      targetCtx.fillStyle = 'rgba(220, 38, 38, 0.28)';
-      targetCtx.strokeStyle = 'rgba(220, 38, 38, 0.65)';
-    } else if (g.alert > 0.15) {
-      targetCtx.fillStyle = 'rgba(245, 158, 11, 0.28)';
-      targetCtx.strokeStyle = 'rgba(217, 119, 6, 0.65)';
+    if (g.aiState === 'chase' || g.alert >= 0.85) {
+      targetCtx.fillStyle = 'rgba(220, 38, 38, 0.30)';
+      targetCtx.strokeStyle = 'rgba(220, 38, 38, 0.72)';
+    } else if (g.alert > 0.35) {
+      targetCtx.fillStyle = 'rgba(249, 115, 22, 0.28)';
+      targetCtx.strokeStyle = 'rgba(234, 88, 12, 0.68)';
+    } else if (g.alert > 0.05) {
+      targetCtx.fillStyle = 'rgba(250, 204, 21, 0.30)';
+      targetCtx.strokeStyle = 'rgba(217, 119, 6, 0.62)';
     } else if (g.aiState === 'bait') {
       targetCtx.fillStyle = 'rgba(250, 204, 21, 0.16)';
       targetCtx.strokeStyle = 'rgba(217, 119, 6, 0.44)';
     } else {
-      targetCtx.fillStyle = 'rgba(253, 224, 71, 0.23)';
-      targetCtx.strokeStyle = 'rgba(202, 138, 4, 0.48)';
+      targetCtx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+      targetCtx.strokeStyle = 'rgba(202, 138, 4, 0.46)';
     }
     targetCtx.fill();
     targetCtx.lineWidth = 1.5;
@@ -2019,7 +2376,7 @@
     targetCtx.restore();
   }
 
-  // 上层画布：巡逻员实体与名牌警觉徽章
+  // 上层画布：巡逻员实体、可读黄→红侦测蓄力条与名牌徽章
   function drawGuardBody(g) {
     ctx.save();
     ctx.translate(g.x, g.y);
@@ -2054,18 +2411,41 @@
     ctx.fillStyle = '#1b2432';
     ctx.fillText(g.name, g.x, g.y - g.r - 7);
 
-    if (g.alert > 0.05 || g.aiState === 'chase' || g.aiState === 'bait') {
-      var badgeY = g.y - g.r - 24;
-      var txt = g.aiState === 'chase' ? '!' : (g.aiState === 'bait' ? '吃' : '?');
-      ctx.fillStyle = g.aiState === 'chase' ? '#d92626' : (g.aiState === 'bait' ? '#d97706' : '#f59e0b');
+    // 可读侦测蓄力条（0→1 由黄→橙→红填充，清晰预警！）
+    var showBar = g.alert > 0.02 || g.aiState === 'chase';
+    if (showBar) {
+      var frac = g.aiState === 'chase' ? 1 : Math.max(0, Math.min(1, g.alert));
+      var barW = 46;
+      var barH = 7;
+      var bx = g.x - barW * 0.5;
+      var by = g.y - g.r - 28;
+      ctx.fillStyle = 'rgba(27, 36, 50, 0.82)';
+      Icons.roundRectPath(ctx, bx, by, barW, barH, 3);
+      ctx.fill();
+      var fillCol = frac >= 0.78 ? '#dc2626' : (frac >= 0.42 ? '#f97316' : '#facc15');
+      if (frac > 0.01) {
+        ctx.fillStyle = fillCol;
+        Icons.roundRectPath(ctx, bx + 1, by + 1, Math.max(3, (barW - 2) * frac), barH - 2, 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 1.4;
+      Icons.roundRectPath(ctx, bx, by, barW, barH, 3);
+      ctx.stroke();
+    }
+
+    if (g.hitStun > 0 || g.alert > 0.08 || g.aiState === 'chase' || g.aiState === 'bait') {
+      var badgeY = g.y - g.r - (showBar ? 41 : 25);
+      var txt = g.hitStun > 0 ? '晕' : (g.aiState === 'chase' ? '!' : (g.aiState === 'bait' ? '吃' : '?'));
+      ctx.fillStyle = g.hitStun > 0 ? '#64748b' : (g.aiState === 'chase' ? '#d92626' : (g.aiState === 'bait' ? '#d97706' : (g.alert >= 0.5 ? '#f97316' : '#facc15')));
       ctx.beginPath();
-      ctx.arc(g.x, badgeY, 10, 0, Math.PI * 2);
+      ctx.arc(g.x, badgeY, 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#1b2432';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 12px sans-serif';
+      ctx.fillStyle = (txt === '?' && g.alert < 0.5) ? '#1b2432' : '#ffffff';
+      ctx.font = '900 11px sans-serif';
       ctx.textBaseline = 'middle';
       ctx.fillText(txt, g.x, badgeY + 0.5);
     }
@@ -2112,16 +2492,76 @@
     ctx.arc(6, 0, 3.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+
+    if (cam.lock > 0.02) {
+      ctx.save();
+      var bw = 34;
+      var bx = cam.x - bw * 0.5;
+      var by = cam.y - 22;
+      ctx.fillStyle = 'rgba(27, 36, 50, 0.8)';
+      ctx.fillRect(bx, by, bw, 5);
+      ctx.fillStyle = cam.lock > 0.65 ? '#dc2626' : '#f59e0b';
+      ctx.fillRect(bx + 1, by + 1, Math.max(2, (bw - 2) * cam.lock), 3);
+      ctx.restore();
+    }
   }
 
-  function drawCrate(cr, isNear) {
-    var empty = cr.loot.length === 0;
+  function drawCrate(cr, isNear, isStarterGuide) {
+    var empty = isCrateEmpty(cr);
     var isSafe = cr.tier === 'safe';
     var sz = isSafe ? 26 : 21;
     var rx = cr.rattle > 0 ? Math.sin(state.elapsed * 58) * 3.2 * cr.rattle : 0;
 
     ctx.save();
     ctx.translate(cr.x + rx, cr.y);
+
+    // 靠近未掏空箱子时绘制搜索半径虚线圈
+    if (isNear && !empty) {
+      var gLv = Data.UPGRADES[3].levels[profile.upgrades.glove];
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = 'rgba(18, 131, 111, 0.42)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 74 + gLv.reachBonus, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 新手开局第一步：在最近未搜刮箱子上绘制脉冲指引环与悬浮箭头！
+    if (isStarterGuide && !empty) {
+      var gp = 0.5 + 0.5 * Math.sin(state.elapsed * 5.2);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(18, 131, 111, ' + (0.45 + gp * 0.45).toFixed(3) + ')';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, sz + 10 + gp * 9, 0, Math.PI * 2);
+      ctx.stroke();
+
+      var bobY = -sz - 22 - gp * 5;
+      var tipTxt = '搜刮这里';
+      ctx.font = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var tw = ctx.measureText(tipTxt).width + 12;
+      Icons.roundRectPath(ctx, -tw * 0.5, bobY - 11, tw, 18, 4);
+      ctx.fillStyle = '#12836f';
+      ctx.fill();
+      ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tipTxt, 0, bobY - 2);
+      // 向下小三角
+      ctx.fillStyle = '#12836f';
+      ctx.beginPath();
+      ctx.moveTo(0, bobY + 12);
+      ctx.lineTo(-5, bobY + 6);
+      ctx.lineTo(5, bobY + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 大红金库脉冲光环（肉眼一眼锁定高价值目标！）
     if (isSafe && !empty) {
@@ -2163,11 +2603,11 @@
     }
 
     // 扫货转圈读条（大红悬念态发金红光！）
-    if (!empty && cr.revealedCount < cr.loot.length && (isNear || cr.scanTimer > 0)) {
+    var nextUnrev = cr.lootLocked ? getFirstUnrevealed(cr) : null;
+    if (!empty && nextUnrev && (isNear || cr.scanTimer > 0)) {
       var gloveLv = Data.UPGRADES[3].levels[profile.upgrades.glove];
-      var nextEntry = cr.loot[cr.revealedCount];
-      var isRed = nextEntry && Data.LOOT_BY_ID[nextEntry.itemId].rarity === 'red';
-      var frac = Math.min(1, cr.scanTimer / ((isRed ? 0.66 : 0.36) / gloveLv.speedMult));
+      var isRed = Data.LOOT_BY_ID[nextUnrev.itemId] && Data.LOOT_BY_ID[nextUnrev.itemId].rarity === 'red';
+      var frac = Math.min(1, cr.scanTimer / ((isRed ? 0.62 : 0.34) / gloveLv.speedMult));
       ctx.strokeStyle = '#1b2432';
       ctx.lineWidth = 5.5;
       ctx.beginPath();
@@ -2178,6 +2618,17 @@
       ctx.beginPath();
       ctx.arc(0, 0, sz + 11, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
       ctx.stroke();
+    } else if (isNear && !empty && cr.lootLocked && !nextUnrev && cr.loot.length > 0) {
+      var openHint = state.isTouchDevice ? '点箱打开' : '按 E 打开';
+      ctx.font = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var hw = ctx.measureText(openHint).width + 10;
+      Icons.roundRectPath(ctx, -hw * 0.5, -sz - 22, hw, 16, 4);
+      ctx.fillStyle = 'rgba(27, 36, 50, 0.88)';
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(openHint, 0, -sz - 14);
     }
 
     ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -2188,11 +2639,11 @@
     ctx.restore();
   }
 
-  function drawExitZone(targetCtx, ex, unlocked, progress) {
+  function drawExitZone(targetCtx, ex, unlocked) {
     targetCtx.save();
     targetCtx.translate(ex.x, ex.y);
     var col = ex.highRisk ? '#d92626' : '#12836f';
-    targetCtx.fillStyle = unlocked ? (ex.highRisk ? 'rgba(217, 38, 38, 0.18)' : 'rgba(18, 131, 111, 0.18)') : 'rgba(100, 116, 139, 0.12)';
+    targetCtx.fillStyle = unlocked ? (ex.highRisk ? 'rgba(217, 38, 38, 0.18)' : 'rgba(18, 131, 111, 0.20)') : 'rgba(100, 116, 139, 0.12)';
     targetCtx.beginPath();
     targetCtx.arc(0, 0, ex.r, 0, Math.PI * 2);
     targetCtx.fill();
@@ -2202,34 +2653,87 @@
     targetCtx.lineWidth = 3;
     targetCtx.stroke();
     targetCtx.setLineDash([]);
-
-    if (progress > 0) {
-      targetCtx.strokeStyle = col;
-      targetCtx.lineWidth = 6;
-      targetCtx.beginPath();
-      targetCtx.arc(0, 0, ex.r - 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, progress));
-      targetCtx.stroke();
-    }
-
-    targetCtx.fillStyle = unlocked ? col : '#475569';
-    targetCtx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-    targetCtx.textAlign = 'center';
-    targetCtx.textBaseline = 'middle';
-    targetCtx.fillText(ex.name, 0, -8);
-
-    targetCtx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-    targetCtx.fillText(unlocked ? (progress > 0 ? ('拉闸 ' + Math.round(progress * 100) + '%') : ex.tag) : (Math.ceil(ex.unlockAt - state.elapsed) + 's 后解锁'), 0, 10);
     targetCtx.restore();
   }
 
-  function drawEdgeIndicator(targetX, targetY, label, color) {
+  // 上层画布撤离圈读条与浮标（绝不被手电光锥遮盖！）
+  function drawExitOverlay(ex, unlocked, progress, retainedFloor) {
+    ctx.save();
+    ctx.translate(ex.x, ex.y);
+    var col = ex.highRisk ? '#d92626' : '#12836f';
+
+    // 保留的 50% 保底进度虚弧提示
+    if (retainedFloor > 0.02 && progress > 0) {
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, ex.r - 12, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, retainedFloor));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 主环形撤离进度条
+    if (progress > 0.005) {
+      ctx.strokeStyle = 'rgba(27, 36, 50, 0.28)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(0, 0, ex.r - 6, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, ex.r - 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, progress));
+      ctx.stroke();
+    }
+
+    // 摸到货且已解锁时，在安全撤离门上方显示绿色脉冲定位浮标（宽屏也能一眼锁定！）
+    if (state.mode === 'playing' && state.hasLootedAny && unlocked && !ex.highRisk) {
+      var bp = 0.5 + 0.5 * Math.sin(state.elapsed * 5.5);
+      var by = -ex.r - 18 - bp * 6;
+      ctx.fillStyle = '#10b981';
+      ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, by + 11);
+      ctx.lineTo(-9, by - 4);
+      ctx.lineTo(9, by - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = unlocked ? col : '#475569';
+    ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ex.name, 0, -8);
+
+    ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var subTxt;
+    if (state.mode === 'title') {
+      subTxt = ex.tag;
+    } else if (!unlocked) {
+      subTxt = Math.max(1, Math.ceil(ex.unlockAt - state.elapsed)) + 's 后解锁';
+    } else if (progress > 0.01) {
+      subTxt = (state.activeExit === ex ? '拉闸 ' : '已保 ') + Math.round(progress * 100) + '%';
+    } else {
+      subTxt = ex.tag + ' · 站入撤离';
+    }
+    ctx.fillText(subTxt, 0, 10);
+    ctx.restore();
+  }
+
+  function drawEdgeIndicator(targetX, targetY, label, color, pulse) {
     var s = view.camScale;
     var sx = (targetX - state.camX) * s + view.cssW * 0.5;
     var sy = (targetY - state.camY) * s + view.cssH * 0.5;
-    var leftBound = 32;
-    var rightBound = view.cssW - 32;
-    var topBound = 64;
-    var bottomBound = view.cssH - 142;
+    var leftBound = 34;
+    var rightBound = view.cssW - 34;
+    var topBound = 104;
+    var bottomBound = view.cssH - 148;
     if (sx >= leftBound && sx <= rightBound && sy >= topBound && sy <= bottomBound) return;
 
     var midX = (leftBound + rightBound) * 0.5;
@@ -2242,10 +2746,11 @@
     var ix = midX + vx * t;
     var iy = midY + vy * t;
     // 严格避让右上 116x56 胶囊 + 小地图雷达区
-    if (iy < 176 && ix > view.cssW - 122) {
-      iy = 176;
+    if (iy < 182 && ix > view.cssW - 122) {
+      iy = 182;
     }
     var ang = Math.atan2(vy, vx);
+    var radius = pulse ? (12.5 + Math.sin(state.elapsed * 6.5) * 2) : 11.5;
 
     ctx.save();
     ctx.translate(ix, iy);
@@ -2253,7 +2758,7 @@
     ctx.strokeStyle = '#1b2432';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
@@ -2261,17 +2766,17 @@
     ctx.rotate(ang);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(6, 0);
-    ctx.lineTo(-4, -4.2);
-    ctx.lineTo(-4, 4.2);
+    ctx.moveTo(6.5, 0);
+    ctx.lineTo(-4.2, -4.5);
+    ctx.lineTo(-4.2, 4.5);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 
     ctx.font = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
     var tw = ctx.measureText(label).width + 8;
-    ctx.fillStyle = 'rgba(245, 239, 224, 0.94)';
-    Icons.roundRectPath(ctx, -tw * 0.5, 13, tw, 15, 3);
+    ctx.fillStyle = 'rgba(245, 239, 224, 0.96)';
+    Icons.roundRectPath(ctx, -tw * 0.5, 14, tw, 15, 3);
     ctx.fill();
     ctx.strokeStyle = '#1b2432';
     ctx.lineWidth = 1.4;
@@ -2279,7 +2784,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#1b2432';
-    ctx.fillText(label, 0, 20.5);
+    ctx.fillText(label, 0, 21.5);
     ctx.restore();
   }
 
@@ -2321,7 +2826,7 @@
     // 未搜空大红保险柜（闪耀金红点）
     for (var c = 0; c < state.crates.length; c++) {
       var cr = state.crates[c];
-      if (cr.loot.length === 0) continue;
+      if (isCrateEmpty(cr)) continue;
       ctx.fillStyle = cr.tier === 'safe' ? '#f59e0b' : '#3b82f6';
       ctx.fillRect(cr.x * sx - 1.8, cr.y * sy - 1.8, cr.tier === 'safe' ? 4.2 : 3, cr.tier === 'safe' ? 4.2 : 3);
     }
@@ -2453,7 +2958,23 @@
     // 撤离区（地面涂装）
     for (var ei = 0; ei < MAP.exits.length; ei++) {
       var ex = MAP.exits[ei];
-      drawExitZone(floorCtx, ex, state.elapsed >= ex.unlockAt, state.activeExit === ex ? state.extractProgress : 0);
+      drawExitZone(floorCtx, ex, state.mode === 'title' ? true : (state.elapsed >= ex.unlockAt));
+    }
+
+    // 开局安全起步区柔和提示边界（前 15s 保护新手熟悉操作与搜刮第一只箱子）
+    if (state.mode === 'playing' && state.spawnGrace > 0) {
+      floorCtx.save();
+      floorCtx.strokeStyle = 'rgba(18, 131, 111, 0.42)';
+      floorCtx.lineWidth = 2.5;
+      floorCtx.setLineDash([10, 6]);
+      floorCtx.strokeRect(42, 898, 386, 420);
+      floorCtx.setLineDash([]);
+      floorCtx.fillStyle = 'rgba(18, 131, 111, 0.78)';
+      floorCtx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      floorCtx.textAlign = 'center';
+      floorCtx.textBaseline = 'middle';
+      floorCtx.fillText('安全起步区 · 巡逻免惊动 ' + Math.ceil(state.spawnGrace) + 's', 235, 1288);
+      floorCtx.restore();
     }
 
     // 足迹小脚印
@@ -2541,9 +3062,31 @@
       }
     }
 
+    // 撤离圈上层进度环与标签（清晰可见，不被光锥覆盖）
+    for (var eiTop = 0; eiTop < MAP.exits.length; eiTop++) {
+      var exTop = MAP.exits[eiTop];
+      var exUnlocked = state.mode === 'title' ? true : (state.elapsed >= exTop.unlockAt);
+      drawExitOverlay(exTop, exUnlocked, state.exitProgress[exTop.id] || 0, state.exitFloor[exTop.id] || 0);
+    }
+
+    // 新手第一步目标箱：寻找离玩家最近的未掏空箱子（优先早八课桌 c1）
+    var starterGuideCrate = null;
+    if (state.mode === 'playing' && !state.hasLootedAny) {
+      var bestGuideDist = 1e9;
+      for (var gc = 0; gc < state.crates.length; gc++) {
+        var gcr = state.crates[gc];
+        if (isCrateEmpty(gcr)) continue;
+        var gd = Math.hypot(gcr.x - state.player.x, gcr.y - state.player.y);
+        if (gd < bestGuideDist) {
+          bestGuideDist = gd;
+          starterGuideCrate = gcr;
+        }
+      }
+    }
+
     // 战利品箱子
     for (var ci3 = 0; ci3 < state.crates.length; ci3++) {
-      drawCrate(state.crates[ci3], state.crates[ci3] === state.nearCrate);
+      drawCrate(state.crates[ci3], state.crates[ci3] === state.nearCrate, state.crates[ci3] === starterGuideCrate);
     }
 
     // 地上打窝诱饵
@@ -2653,14 +3196,20 @@
       drawMinimap();
       for (var ei2 = 0; ei2 < MAP.exits.length; ei2++) {
         var ex2 = MAP.exits[ei2];
-        if (state.elapsed >= ex2.unlockAt) {
-          drawEdgeIndicator(ex2.x, ex2.y, ex2.highRisk ? '加码×' + ex2.mult : '保底门', ex2.highRisk ? '#d92626' : '#12836f');
+        var unlocked2 = state.elapsed >= ex2.unlockAt;
+        if (!ex2.highRisk) {
+          var safeLbl = unlocked2
+            ? (state.hasLootedAny ? '保底撤离' : '保底门')
+            : ('保底门 ' + Math.max(1, Math.ceil(ex2.unlockAt - state.elapsed)) + 's');
+          drawEdgeIndicator(ex2.x, ex2.y, safeLbl, unlocked2 ? '#12836f' : '#64748b', unlocked2 && state.hasLootedAny);
+        } else if (unlocked2) {
+          drawEdgeIndicator(ex2.x, ex2.y, '加码×' + ex2.mult, '#d92626', false);
         }
       }
       for (var s1 = 0; s1 < state.crates.length; s1++) {
         var sc2 = state.crates[s1];
-        if (sc2.tier === 'safe' && sc2.loot.length > 0) {
-          drawEdgeIndicator(sc2.x, sc2.y, '大红柜', '#d97706');
+        if (sc2.tier === 'safe' && !isCrateEmpty(sc2)) {
+          drawEdgeIndicator(sc2.x, sc2.y, '大红柜', '#d97706', false);
         }
       }
     }
@@ -2669,64 +3218,116 @@
       drawIntroOverlay();
     }
 
-    if (joy.active && state.mode === 'playing' && !state.intro.active && (joy.maxTravel > 8 || (performance.now() - joy.downMs) > 130)) {
-      var isSprinting = joy.sprint && state.player.stamina > 2;
-      var outerR = isSprinting ? (JOY_MAX_R + 6) : JOY_MAX_R;
-      ctx.save();
-      // 外圈底盘
-      ctx.fillStyle = isSprinting ? 'rgba(254, 226, 226, 0.56)' : 'rgba(245, 239, 224, 0.48)';
-      ctx.strokeStyle = isSprinting ? '#d92626' : 'rgba(27, 36, 50, 0.40)';
-      ctx.lineWidth = isSprinting ? 3.5 : 2.2;
-      ctx.beginPath();
-      ctx.arc(joy.ox, joy.oy, outerR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // 狂奔阈值虚线内环（推过此圈即狂奔）
-      ctx.save();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = isSprinting ? 'rgba(217, 119, 6, 0.72)' : 'rgba(33, 75, 128, 0.34)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(joy.ox, joy.oy, JOY_MAX_R * JOY_SPRINT_ON, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      // 推满狂奔高亮外弧
-      if (isSprinting) {
-        var stickAng = Math.atan2(joy.cy - joy.oy, joy.cx - joy.ox);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 5;
+    // 清晰可见双环虚拟摇杆（触摸/窄屏常驻静置双环底座 + 拖动实时高亮内圈静步/外圈狂奔）
+    if (state.mode === 'playing' && !state.intro.active) {
+      var showActiveJoy = joy.active && (joy.maxTravel > 4 || (performance.now() - joy.downMs) > 90);
+      if (showActiveJoy) {
+        var isSprinting = joy.sprint && state.player.stamina > 2;
+        var outerR = isSprinting ? (JOY_MAX_R + 5) : JOY_MAX_R;
+        var innerR = JOY_MAX_R * JOY_SPRINT_ON;
+        ctx.save();
+        // 外环：狂奔区
+        ctx.fillStyle = isSprinting ? 'rgba(254, 226, 226, 0.56)' : 'rgba(245, 239, 224, 0.50)';
+        ctx.strokeStyle = isSprinting ? '#d92626' : 'rgba(217, 119, 6, 0.72)';
+        ctx.lineWidth = isSprinting ? 3.5 : 2.2;
         ctx.beginPath();
-        ctx.arc(joy.ox, joy.oy, outerR + 3, stickAng - 0.85, stickAng + 0.85);
+        ctx.arc(joy.ox, joy.oy, outerR, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
+
+        // 内环：静步微操区（双环视觉清晰区分）
+        ctx.fillStyle = isSprinting ? 'rgba(254, 243, 199, 0.30)' : 'rgba(204, 251, 241, 0.42)';
+        ctx.strokeStyle = isSprinting ? 'rgba(217, 119, 6, 0.72)' : '#12836f';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(joy.ox, joy.oy, innerR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 推满狂奔高亮外弧
+        if (isSprinting) {
+          var stickAng = Math.atan2(joy.cy - joy.oy, joy.cx - joy.ox);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(joy.ox, joy.oy, outerR + 3, stickAng - 0.85, stickAng + 0.85);
+          ctx.stroke();
+        }
+
+        // 方向连接杆
+        ctx.strokeStyle = isSprinting ? 'rgba(217, 38, 38, 0.55)' : 'rgba(18, 131, 111, 0.55)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(joy.ox, joy.oy);
+        ctx.lineTo(joy.cx, joy.cy);
+        ctx.stroke();
+
+        // 摇杆圆钮
+        ctx.fillStyle = isSprinting ? '#d92626' : '#12836f';
+        ctx.beginPath();
+        ctx.arc(joy.cx, joy.cy, 21, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#1b2432';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // 姿态指示标签
+        var tagLabel = isSprinting ? '外圈狂奔!' : (joy.sprint ? '耐力不足' : '内圈静步');
+        var tagBg = isSprinting ? '#d92626' : (joy.sprint ? '#d97706' : '#12836f');
+        ctx.font = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+        var tagW = ctx.measureText(tagLabel).width + 12;
+        Icons.roundRectPath(ctx, joy.ox - tagW * 0.5, joy.oy - outerR - 24, tagW, 18, 4);
+        ctx.fillStyle = tagBg;
+        ctx.fill();
+        ctx.strokeStyle = '#1b2432';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tagLabel, joy.ox, joy.oy - outerR - 15);
+        ctx.restore();
+      } else if (state.isTouchDevice || view.cssW <= 640) {
+        // 移动端常驻半透明双环摇杆提示位（拖动屏幕任意处即刻吸附响应）
+        var rx0 = 76;
+        var ry0 = view.cssH - 216;
+        var rOut = 44;
+        var rIn = Math.round(rOut * JOY_SPRINT_ON);
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = 'rgba(245, 239, 224, 0.45)';
+        ctx.strokeStyle = 'rgba(217, 119, 6, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rx0, ry0, rOut, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#12836f';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(rx0, ry0, rIn, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(18, 131, 111, 0.78)';
+        ctx.strokeStyle = '#1b2432';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rx0, ry0, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#1b2432';
+        ctx.font = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('静步/狂奔', rx0, ry0 + rOut + 12);
+        ctx.restore();
       }
-
-      // 摇杆圆钮
-      ctx.fillStyle = isSprinting ? '#d92626' : '#214b80';
-      ctx.beginPath();
-      ctx.arc(joy.cx, joy.cy, 20, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#1b2432';
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-
-      // 姿态指示标签
-      var tagLabel = isSprinting ? '狂奔!' : (joy.sprint ? '耐力不足' : '静步');
-      var tagBg = isSprinting ? '#d92626' : (joy.sprint ? '#d97706' : 'rgba(27, 36, 50, 0.78)');
-      ctx.font = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-      var tagW = ctx.measureText(tagLabel).width + 12;
-      Icons.roundRectPath(ctx, joy.ox - tagW * 0.5, joy.oy - outerR - 24, tagW, 18, 4);
-      ctx.fillStyle = tagBg;
-      ctx.fill();
-      ctx.strokeStyle = '#1b2432';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(tagLabel, joy.ox, joy.oy - outerR - 15);
-      ctx.restore();
     }
 
     if (state.redFlash > 0) {
@@ -2806,6 +3407,22 @@
     }
   }
 
+  function getUpgradeSvg(id) {
+    if (id === 'bag') {
+      return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="3" y="5" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 5V3.5A1.5 1.5 0 0 1 8.5 2h3A1.5 1.5 0 0 1 13 3.5V5M3 10h14M10 5v12" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    }
+    if (id === 'safe') {
+      return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 7V5.5M10 14.5V13M7 10H5.5M14.5 10H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+    }
+    if (id === 'shoes') {
+      return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 14h14v2H3zM4 14l2-7 3 2 2-1 4 3 1 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+    }
+    if (id === 'glove') {
+      return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M6 16v-5L4.5 9a1.2 1.2 0 0 1 2-1.2L7 9V5.5a1 1 0 0 1 2 0V8h.5V4.5a1 1 0 0 1 2 0V8h.5V5.5a1 1 0 0 1 2 0V11c0 2.8-1.8 5-4.5 5H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    }
+    return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 11h12a5 5 0 0 1-10 0h-2zM7 8c0-1.5 1-2 1-3.5M11 8c0-1.5 1-2 1-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
   function renderHideoutBody() {
     elHideoutWallet.textContent = '资产 ¥' + profile.cash;
     elHideoutBody.innerHTML = '';
@@ -2817,20 +3434,30 @@
       for (var i = 0; i < Data.UPGRADES.length; i++) {
         (function (up) {
           var lv = profile.upgrades[up.id] || 0;
+          var maxLv = up.levels.length - 1;
           var cur = up.levels[lv];
           var next = up.levels[lv + 1];
           var row = document.createElement('div');
           row.className = 'upgrade-row';
 
-          var pips = '<span class="lv-pips">';
-          for (var p = 0; p < up.levels.length - 1; p++) {
-            pips += '<i class="lv-pip' + (p < lv ? ' is-on' : '') + '"></i>';
+          var lvTag = '<span class="lv-tag' + (!next ? ' is-max' : '') + '">Lv.' + lv + '/' + maxLv + '</span>';
+          var bar = '<div class="lv-bar" aria-hidden="true">';
+          for (var p = 0; p < maxLv; p++) {
+            bar += '<i class="lv-seg' + (p < lv ? ' is-on' : '') + '"></i>';
           }
-          pips += '</span>';
+          bar += '</div>';
+
+          var left = document.createElement('div');
+          left.className = 'upgrade-left';
+          var ico = document.createElement('div');
+          ico.className = 'upgrade-ico';
+          ico.innerHTML = getUpgradeSvg(up.id);
+          left.appendChild(ico);
 
           var meta = document.createElement('div');
           meta.className = 'upgrade-meta';
-          meta.innerHTML = '<strong>' + up.name + pips + '</strong><span>当前：' + cur.label + (next ? (' → ' + next.label) : '（已满级）') + '</span>';
+          meta.innerHTML = '<strong>' + up.name + lvTag + '</strong><span>当前：' + cur.label + (next ? (' → ' + next.label) : '（已满级）') + '</span>' + bar;
+          left.appendChild(meta);
 
           var btn = document.createElement('button');
           btn.type = 'button';
@@ -2853,7 +3480,7 @@
               showToast(up.name + ' 升级为 ' + next.label + '！', 1.8);
             });
           }
-          row.appendChild(meta);
+          row.appendChild(left);
           row.appendChild(btn);
           elHideoutBody.appendChild(row);
         })(Data.UPGRADES[i]);
@@ -2874,7 +3501,7 @@
         card.appendChild(Backpack.makeIconCanvas(it.id, 34));
         var cm = document.createElement('div');
         cm.className = 'codex-meta';
-        cm.innerHTML = '<strong>' + it.shortName + (owned ? ' ✓' : '') + '</strong><span>' + rm.label + ' · ¥' + it.value + '</span>';
+        cm.innerHTML = '<strong>' + it.shortName + (owned ? '<span class="codex-owned-tag">已藏</span>' : '') + '</strong><span>' + rm.label + ' · ¥' + it.value + '</span>';
         card.appendChild(cm);
         grid.appendChild(card);
       }
@@ -2908,6 +3535,7 @@
     state.intro.curZoomMult = 1.0;
     initRaid(profile.diffIdx);
     hudTop.classList.add('is-hidden');
+    if (hudGuide) hudGuide.classList.add('is-hidden');
     hudBottom.classList.add('is-hidden');
     overlayPause.classList.add('is-hidden');
     overlayPause.setAttribute('aria-hidden', 'true');
@@ -2926,15 +3554,13 @@
     Audio.playUiClick();
     initRaid(profile.diffIdx);
     state.mode = 'playing';
-    state.intro.active = true;
+    // 开局镜头立刻居中锁定玩家出生点（零 2 秒北端失联等待，玩家帧1即可看清自己与前方箱子！）
+    state.intro.active = false;
     state.intro.timer = 0;
-    state.intro.duration = 2.0;
-    state.intro.startX = 640;
-    state.intro.startY = 460;
-    state.intro.startZoomMult = computeIntroStartZoom();
-    state.intro.curZoomMult = state.intro.startZoomMult;
-    state.camX = state.intro.startX;
-    state.camY = state.intro.startY;
+    state.intro.curZoomMult = 1.0;
+    var spawnCam = clampCameraToMap(state.player.x, state.player.y);
+    state.camX = spawnCam.x;
+    state.camY = spawnCam.y;
     overlayTitle.classList.add('is-hidden');
     overlayTitle.setAttribute('aria-hidden', 'true');
     overlayPause.classList.add('is-hidden');
@@ -2944,10 +3570,13 @@
     overlayHideout.classList.add('is-hidden');
     overlayHideout.setAttribute('aria-hidden', 'true');
     hudTop.classList.remove('is-hidden');
+    if (hudGuide) hudGuide.classList.remove('is-hidden');
     hudBottom.classList.remove('is-hidden');
+    hudCache.guideStep = -1;
+    updatePlayingHud();
     Audio.startMusic(false);
-    elToast.classList.add('is-hidden');
-    toastTimer = 0;
+    showToast('先搜刮前方早八课桌，再沿绿色箭头撤离！', 2.4);
+    renderWorld();
     startLoop();
   }
 
@@ -2966,6 +3595,7 @@
     if (state.mode !== 'paused') return;
     Audio.unlock();
     state.mode = 'playing';
+    state.uiCloseLock = 0.28;
     overlayPause.classList.add('is-hidden');
     overlayPause.setAttribute('aria-hidden', 'true');
     Audio.startMusic(false);
@@ -2992,7 +3622,7 @@
     view.cssW = cssW;
     view.cssH = cssH;
     view.dpr = dpr;
-    view.camScale = Math.max(0.74, Math.min(1.10, Math.min(cssW / 440, cssH / 640)));
+    view.camScale = Math.max(0.78, Math.min(1.18, Math.min(cssW / 440, cssH / 620)));
     if (state.intro.active) {
       state.intro.startZoomMult = computeIntroStartZoom();
     } else if (state.mode !== 'title') {
@@ -3045,9 +3675,29 @@
     startLoop();
   }
 
-  // 输入：拖动移动（推满狂奔）+ 轻点屏幕直接滑铲 + 双指副手轻点滑铲 + 完整键鼠
+  // 交互开箱通用入口（按 E / 点箱子 / 点 HUD 包均可即时开箱，不重roll）
+  function interactNearCrate() {
+    if (state.mode !== 'playing' || !state.nearCrate) return false;
+    var cr = state.nearCrate;
+    ensureCrateLoot(cr);
+    if (cr.loot.length === 0) {
+      showToast('这个箱子已经掏空啦！', 1.3);
+      return false;
+    }
+    if (countRevealed(cr) === 0 && cr.loot.length > 0) {
+      cr.loot[0].revealed = true;
+      cr.revealedCount = countRevealed(cr);
+      var firstDef = Data.LOOT_BY_ID[cr.loot[0].itemId];
+      if (firstDef) Audio.playLootReveal(firstDef.rarity);
+    }
+    openBagOverlay(cr);
+    return true;
+  }
+
+  // 输入：双环摇杆拖动移动（内圈静步/外圈狂奔）+ 轻点滑铲/点箱交互 + 完整桌面键鼠 + 350ms 关窗防穿透锁
   canvas.addEventListener('pointerdown', function (e) {
-    if (state.mode !== 'playing') return;
+    if (state.mode !== 'playing' || state.uiCloseLock > 0) return;
+    if (e.pointerType === 'touch') state.isTouchDevice = true;
     Audio.unlock();
     var lx = e.clientX - view.left;
     var ly = e.clientY - view.top;
@@ -3076,6 +3726,7 @@
   });
 
   canvas.addEventListener('pointermove', function (e) {
+    if (state.uiCloseLock > 0) return;
     if (joy.active && e.pointerId === joy.pointerId) {
       var rawDx = (e.clientX - view.left) - joy.ox;
       var rawDy = (e.clientY - view.top) - joy.oy;
@@ -3094,7 +3745,7 @@
         joy.sprint = false;
       }
 
-      if (d > 6) {
+      if (d > 5) {
         joy.dx = (rawDx / d) * joy.ratio;
         joy.dy = (rawDy / d) * joy.ratio;
       } else {
@@ -3122,10 +3773,15 @@
       joy.sprint = false;
       joy.maxTravel = 0;
 
-      if (wasQuickTap && state.mode === 'playing') {
+      if (wasQuickTap && state.mode === 'playing' && state.uiCloseLock <= 0) {
         var activeScale = view.camScale * (state.intro.active ? state.intro.curZoomMult : 1.0);
         var tapWx = state.camX + (tapLx - view.cssW * 0.5) / activeScale;
         var tapWy = state.camY + (tapLy - view.cssH * 0.5) / activeScale;
+        // 直接点到身旁的箱子 = 打开箱子，而非滑铲撞墙
+        if (state.nearCrate && !isCrateEmpty(state.nearCrate) && Math.hypot(tapWx - state.nearCrate.x, tapWy - state.nearCrate.y) <= 44) {
+          interactNearCrate();
+          return;
+        }
         triggerActiveDash(tapWx, tapWy);
       }
       return;
@@ -3136,7 +3792,7 @@
       auxTap.active = false;
       auxTap.pointerId = -1;
       auxTap.maxTravel = 0;
-      if (wasAuxTap && state.mode === 'playing') {
+      if (wasAuxTap && state.mode === 'playing' && state.uiCloseLock <= 0) {
         triggerActiveDash();
       }
     }
@@ -3144,11 +3800,19 @@
   canvas.addEventListener('pointerup', function (e) { endJoy(e, false); });
   canvas.addEventListener('pointercancel', function (e) { endJoy(e, true); });
 
-  btnBait.addEventListener('click', throwBait);
-  btnBag.addEventListener('click', function () {
+  btnBait.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    throwBait();
+  });
+  btnBag.addEventListener('click', function (ev) {
+    ev.stopPropagation();
     Audio.unlock();
     Audio.playUiClick();
-    openBagOverlay(state.nearCrate && state.nearCrate.revealedCount > 0 ? state.nearCrate : null);
+    if (state.nearCrate && !isCrateEmpty(state.nearCrate)) {
+      interactNearCrate();
+    } else {
+      openBagOverlay(null);
+    }
   });
 
   function toggleMute() {
@@ -3197,36 +3861,62 @@
   });
   elHideoutBody.addEventListener('scroll', updateHideoutScrollCue, { passive: true });
 
+  function normalizeKeyCode(e) {
+    if (e.code) return e.code;
+    var k = e.key || '';
+    if (k === 'w' || k === 'W') return 'KeyW';
+    if (k === 's' || k === 'S') return 'KeyS';
+    if (k === 'a' || k === 'A') return 'KeyA';
+    if (k === 'd' || k === 'D') return 'KeyD';
+    if (k === 'e' || k === 'E') return 'KeyE';
+    if (k === 'q' || k === 'Q') return 'KeyQ';
+    if (k === 'f' || k === 'F') return 'KeyF';
+    if (k === 'r' || k === 'R') return 'KeyR';
+    if (k === 'b' || k === 'B') return 'KeyB';
+    if (k === ' ') return 'Space';
+    if (k === 'Shift') return 'ShiftLeft';
+    return k;
+  }
+
   window.addEventListener('keydown', function (e) {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) {
+    var code = normalizeKeyCode(e);
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(code) >= 0) {
       e.preventDefault();
     }
-    var wasDown = !!keys[e.code];
-    keys[e.code] = true;
+    var wasDown = !!keys[code];
+    keys[code] = true;
 
-    if (e.code === 'Space' && !wasDown) {
-      if (state.mode === 'title') startRaid();
-      else if (state.mode === 'playing') triggerActiveDash();
-      else if (state.mode === 'looting') bagUI.close();
-    } else if ((e.code === 'KeyQ' || e.code === 'KeyF') && !wasDown) {
+    if (code === 'Space' && !wasDown) {
+      if (state.mode === 'title') {
+        startRaid();
+      } else if (state.mode === 'playing' && state.uiCloseLock <= 0) {
+        var nearReady = state.nearCrate && !isCrateEmpty(state.nearCrate) && !state.anyChasing && Math.hypot(state.player.vx, state.player.vy) < 48;
+        if (nearReady) interactNearCrate();
+        else triggerActiveDash();
+      } else if (state.mode === 'looting') {
+        bagUI.close();
+      }
+    } else if ((code === 'KeyQ' || code === 'KeyF') && !wasDown) {
       if (state.mode === 'playing') throwBait();
-    } else if ((e.code === 'KeyB' || e.code === 'Tab') && !wasDown) {
+      else if (state.mode === 'looting') bagUI.lockSelectedToSafe();
+    } else if ((code === 'KeyB' || code === 'Tab') && !wasDown) {
       if (state.mode === 'playing') {
         e.preventDefault();
-        openBagOverlay(state.nearCrate && state.nearCrate.revealedCount > 0 ? state.nearCrate : null);
+        if (state.nearCrate && !isCrateEmpty(state.nearCrate)) interactNearCrate();
+        else openBagOverlay(null);
       } else if (state.mode === 'looting') {
         e.preventDefault();
         bagUI.close();
       }
-    } else if (e.code === 'KeyE' && !wasDown) {
-      if (state.mode === 'playing' && state.nearCrate && state.nearCrate.revealedCount > 0) {
-        openBagOverlay(state.nearCrate);
+    } else if (code === 'KeyE' && !wasDown) {
+      if (state.mode === 'playing' && state.uiCloseLock <= 0) {
+        if (!interactNearCrate()) openBagOverlay(null);
       } else if (state.mode === 'looting') {
         bagUI.close();
       }
-    } else if (e.code === 'KeyR' && !wasDown) {
+    } else if (code === 'KeyR' && !wasDown) {
       if (state.mode === 'looting') bagUI.rotateSelected();
-    } else if (e.code === 'Escape' && !wasDown) {
+    } else if (code === 'Escape' && !wasDown) {
       if (state.mode === 'looting') bagUI.close();
       else if (state.mode === 'playing') pauseGame();
       else if (state.mode === 'paused') resumeGame();
@@ -3234,7 +3924,12 @@
   });
 
   window.addEventListener('keyup', function (e) {
-    keys[e.code] = false;
+    var code = normalizeKeyCode(e);
+    keys[code] = false;
+    if (e.key === 'Shift') {
+      keys.ShiftLeft = false;
+      keys.ShiftRight = false;
+    }
   });
 
   document.addEventListener('visibilitychange', function () {

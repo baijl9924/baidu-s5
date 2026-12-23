@@ -17,23 +17,37 @@
       <div class="hud-strip">
         <span class="hud-seg pill-time" id="hud-time">85s</span>
         <span class="hud-sep"></span>
-        <span class="hud-seg pill-hp" id="hud-hp">♥2</span>
+        <span class="hud-seg pill-hp" id="hud-hp" aria-label="剩余体面"><svg class="hud-heart-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 14.2S2 10.3 2 5.7C2 3.6 3.6 2 5.6 2c1.1 0 2 .5 2.4 1.3C8.4 2.5 9.3 2 10.4 2 12.4 2 14 3.6 14 5.7c0 4.6-6 8.5-6 8.5z" fill="currentColor"/></svg><span id="hud-hp-num">3</span></span>
         <span class="hud-sep"></span>
         <button type="button" class="hud-seg hud-bag-chip" id="btn-bag" aria-label="打开背包">包 0/12 · ¥0</button>
       </div>
       <button type="button" class="icon-btn" id="btn-pause" aria-label="暂停游戏">停</button>
     </header>
 
+    <!-- 3步实时目标指引条（非阻挡、严格避让右上胶囊与小地图） -->
+    <div class="hud-guide is-hidden" id="hud-guide" aria-live="polite">
+      <span class="guide-step is-active" id="guide-step-1"><span class="guide-num">1</span>搜刮附近箱子</span>
+      <span class="guide-arrow" aria-hidden="true"><svg viewBox="0 0 10 10" width="9" height="9"><path d="M2 5h6M5.5 2.5L8 5 5.5 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="guide-step" id="guide-step-2"><span class="guide-num">2</span>避开巡逻视线</span>
+      <span class="guide-arrow" aria-hidden="true"><svg viewBox="0 0 10 10" width="9" height="9"><path d="M2 5h6M5.5 2.5L8 5 5.5 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="guide-step" id="guide-step-3"><span class="guide-num">3</span>沿绿色箭头撤离</span>
+    </div>
+
     <!-- 局内动态提示条 -->
     <div class="toast-banner is-hidden" id="toast-banner" aria-live="polite"></div>
 
-    <!-- 极简底部区：左侧姿态/耐力，右侧仅保留 1 个「打窝」大键（拖动移动推满狂奔，轻点滑铲；位于底部 >=88px 安全区之上） -->
+    <!-- 极简底部区：左侧姿态/耐力，中部轻量操作提示，右侧「打窝」大键（位于底部 >=88px 安全区之上） -->
     <footer class="hud-bottom is-hidden" id="hud-bottom">
       <div class="hud-left-status">
         <div class="posture-badge" id="hud-posture">从从容容</div>
         <div class="stamina-wrap" aria-label="耐力条">
           <div class="stamina-fill" id="hud-stamina"></div>
         </div>
+      </div>
+
+      <div class="hud-ctrl-hint" id="hud-ctrl-hint" aria-hidden="true">
+        <span class="hint-desktop">WASD/方向键移动 · Shift狂奔 · E开箱 · Space滑铲 · Q打窝</span>
+        <span class="hint-touch">拖双环摇杆(内静步/外狂奔) · 轻点滑铲</span>
       </div>
 
       <div class="hud-right-actions">
@@ -66,7 +80,10 @@
             装备升级 <span class="dot-badge is-hidden" id="badge-can-upgrade">可升</span>
           </button>
         </div>
-        <div class="ctrl-hint">拖动移动（推满狂奔）· 轻点滑铲 · 点打窝引怪</div>
+        <div class="ctrl-hint">
+          <span class="hint-desktop">WASD/方向键移动 · Shift 狂奔 · E 开箱 · Space 滑铲 · Q 打窝</span>
+          <span class="hint-touch">拖动双环摇杆（内圈静步/外圈狂奔）· 轻点滑铲 · 点打窝引怪</span>
+        </div>
       </div>
     </section>
 
@@ -90,8 +107,8 @@
           </div>
           <div class="bag-side-col">
             <div class="section-mini-title" id="bag-safe-title">安全箱 0/1</div>
-            <button type="button" class="safe-slot" id="bag-safe-slot">空 (暴毙不掉)</button>
-            <div class="safe-note">拖入或点此锁入</div>
+            <button type="button" class="safe-slot" id="bag-safe-slot">空 (阵亡保60%)</button>
+            <div class="safe-note">拖入/点此或按Q锁入</div>
             <button type="button" class="bag-rotate-btn" id="btn-bag-rotate" aria-label="旋转选中物品"><svg class="rot-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.8 1.8v2.8H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="btn-bag-rotate-label">旋转 90°</span></button>
           </div>
         </div>
@@ -126,7 +143,7 @@
         </div>
         <div class="hideout-body-wrap">
           <div class="hideout-body" id="hideout-body"></div>
-          <div class="hideout-scroll-cue is-hidden" id="hideout-scroll-cue" aria-hidden="true">↓ 向下滑动查看更多</div>
+          <div class="hideout-scroll-cue is-hidden" id="hideout-scroll-cue" aria-hidden="true"><svg class="cue-ico" viewBox="0 0 12 12" width="11" height="11"><path d="M6 2v8M3 7l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>向下滑动查看更多</div>
         </div>
         <div class="btn-row">
           <button type="button" class="primary-btn" id="btn-close-hideout">返回大厅</button>
