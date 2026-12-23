@@ -11,15 +11,27 @@
   var MAX_SPEED_PADS = 4;
   var MULT_TIERS = [1, 2, 4, 6, 8];
 
-  var GOLDEN_WINDOW = 0.60;
-  var EARLY_GRAZE_GRACE = 0.06; // 60ms early forgiveness -> <= 0.66s
-  var LATE_COYOTE_WINDOW = 0.08; // 80ms late coyote dodge window
+  var GOLDEN_WINDOW = 1.25; // Guaranteed >= 1.2s high-contrast golden dodge window
+  var ORANGE_WINDOW = 0.55; // Orange pre-warning phase before gold
+  var EARLY_GRAZE_GRACE = 0.08; // 80ms early forgiveness
+  var LATE_COYOTE_WINDOW = 0.10; // 100ms late coyote dodge window
+  var GRACE_DURATION = 1.20; // 1.2s wave-start & resume grace period
+  var HIT_INVULN_DURATION = 1.35; // Brief hit invulnerability frames
+  var TEA_BAIT_VISUAL_DUR = 2.20; // Visible tea-bait effect radius ring duration
+  var REFLECTOR_FLIP_COOLDOWN = 0.14; // Prevents rapid-click accidental double-flip
   var INPUT_BUFFER_SEC = 0.12; // 120ms input buffer
   var DOMINO_STAGGER = 0.038; // 38ms domino handoff
   var IRON_CRACK_TELEGRAPH = 0.045; // 45ms terrified crack before shatter
   var SERENE_DURATION = 5.0;
   var SPEED_PAD_LIFE = 4.5;
   var FIRST_RUN_BENCHMARK = 1200;
+
+  function computeChargePhase(ent) {
+    if (!ent || !ent.alive || ent.chargeState !== 'CHARGING') return 'NONE';
+    if (ent.chargeTime <= GOLDEN_WINDOW) return 'GOLD';
+    if (ent.chargeTime <= GOLDEN_WINDOW + ORANGE_WINDOW) return 'ORANGE';
+    return 'RED';
+  }
 
   function getInkStampForChain(chain) {
     if (chain >= 12) return '功德圆满';
@@ -120,17 +132,54 @@
       crossfireCount: 0,
       waveHadIronOrAngry: false,
       wavePlayerActed: false,
+      waveClearedCount: 0,
+      waveGrazeRewards: 0,
+      waveCrossfireRewards: 0,
+      waveRestoreCount: 0,
+      stalemateTimer: 0,
+      graceTimer: 0,
+      resumeFreezeTimer: 0,
       waveClearDelay: 0,
       sweepDelay: 0,
       sweepQueue: [],
       sweepTick: 0,
+
+      // Unified charge-window constants exposed for single-source-of-truth renderer
+      GOLDEN_WINDOW: GOLDEN_WINDOW,
+      ORANGE_WINDOW: ORANGE_WINDOW,
 
       // Onboarding affordance flags (per wave, zero popups)
       hintWave1Done: false,
       wave1HeroStamped: false,
       hintWave2Tapped: false,
       hintWave4Taunted: false,
+      w3TutorialGrazeDone: false,
+      w3FirstTeachConsumed: false,
       reflectorFlashTimer: 0,
+
+      // Single-source-of-truth coach banner & visual highlight state
+      coach: {
+        badge: '',
+        text: '',
+        tone: 'green',
+        phase: 'NONE',
+        highlightCell: null,
+        baitCell: null,
+        showSwipeArc: false,
+        showTeaReady: false
+      },
+
+      // Visible tea-bait effect radius & lured-target tracking
+      teaBait: {
+        active: false,
+        r: 2,
+        c: 2,
+        timer: 0,
+        maxTimer: TEA_BAIT_VISUAL_DUR,
+        targetCount: 0,
+        targetIds: []
+      },
+      teaReadyCount: 0,
 
       // Grid & entities
       grid: [],
@@ -182,6 +231,7 @@
       previews: [],
       crossfires: [],
       safeNeighbors: [],
+      dangerNeighbors: [],
 
       // Pools (zero per-frame GC!)
       particles: particles,
@@ -330,6 +380,22 @@
       return state.wave === 3 || state.archetype === 'intro_golden' || state.archetype === 'pierce_iron';
     }
 
+    function clearWarnCallouts() {
+      for (var i = 0; i < MAX_CALLOUTS; i++) {
+        if (callouts[i].active && callouts[i].style === 'warn') {
+          callouts[i].active = false;
+        }
+      }
+    }
+
+    function hasLivingType(pieceType) {
+      for (var i = 0; i < state.entities.length; i++) {
+        var e = state.entities[i];
+        if (e.alive && e.type === pieceType) return true;
+      }
+      return false;
+    }
+
     function beginPlay() {
       if (state.mode !== 'TITLE_LIVE') return;
       runCount++;
@@ -337,9 +403,12 @@
       state.runNumber = runCount;
       state.ticketSerialNum = 1000 + ((runCount * 17 + 95) % 8999);
       state.mode = 'PLAYING';
+      state.graceTimer = GRACE_DURATION;
+      state.happy.invulnTimer = Math.max(state.happy.invulnTimer, GRACE_DURATION);
       audio.unlock();
       audio.setMood(false, false);
       audio.startBgm();
+      computePreviews();
       state.uiDirty = true;
     }
 
@@ -434,61 +503,98 @@
       return false;
     }
 
-    function hasRemainingIronBreakPath(excludeEntityId) {
+    function hasRemainingIronBreakPath(excludeEntityId, extraShooter) {
+      var N = state.size;
       var irons = [];
       var shooters = [];
+      var reflectors = [];
       for (var i = 0; i < state.entities.length; i++) {
         var e = state.entities[i];
         if (!e.alive || e.id === excludeEntityId) continue;
         if (e.type === 'IRON' && e.ironState !== 'CRACKING') irons.push(e);
         else if (e.type === 'ARROW' || e.type === 'PAIR') shooters.push(e);
+        else if (e.type === 'REFLECTOR') reflectors.push(e);
+      }
+      if (extraShooter) {
+        shooters.push(extraShooter);
       }
       if (irons.length === 0) return true;
       if (shooters.length === 0) return false;
 
-      // Precompute all cells reached by each shooter (current & flipped reflectors)
-      var cellReachCount = {};
+      var configs = Math.min(8, 1 << Math.min(3, reflectors.length));
       var directHitIron = {};
-      for (var s = 0; s < shooters.length; s++) {
-        var sh = shooters[s];
-        var seenForShooter = {};
-        for (var flipMode = 0; flipMode < 2; flipMode++) {
-          var r = sh.r;
-          var c = sh.c;
-          var dir = sh.dir;
-          var b = 0;
-          var vis = {};
-          for (var step = 0; step < 22; step++) {
-            r += DR[dir];
-            c += DC[dir];
-            if (r < 0 || r >= state.size || c < 0 || c >= state.size) break;
-            var key = r + ',' + c;
-            if (!seenForShooter[key]) {
-              seenForShooter[key] = true;
-              cellReachCount[key] = (cellReachCount[key] || 0) + 1;
-            }
-            var cell = state.grid[r][c];
-            if (!cell || !cell.alive || cell.id === excludeEntityId) continue;
-            if (cell.type === 'REFLECTOR' && b < 4) {
-              var sl = flipMode === 1 ? (cell.slash === '/' ? '\\' : '/') : cell.slash;
-              dir = NS.reflectDir(dir, sl);
-              b++;
-              var vk = r * 64 + c * 8 + dir;
-              if (vis[vk]) break;
-              vis[vk] = true;
-              continue;
-            }
-            if (cell.type === 'IRON') {
-              directHitIron[cell.id] = true;
+      var cellReachCount = {};
+
+      for (var mask = 0; mask < configs; mask++) {
+        var slashMap = {};
+        for (var ri = 0; ri < reflectors.length; ri++) {
+          var rf = reflectors[ri];
+          var flipThis = ((mask >> ri) & 1) === 1;
+          slashMap[rf.id] = flipThis ? (rf.slash === '/' ? '\\' : '/') : rf.slash;
+        }
+
+        var cfgCellReach = {};
+        for (var s = 0; s < shooters.length; s++) {
+          var sh = shooters[s];
+          // Trace primary ray + up to 4-hop domino chain from shooter under this reflector config
+          var seenSh = {};
+          var queue = [{ r: sh.r, c: sh.c, dir: sh.dir, id: sh.id || -999, depth: 0 }];
+          var visitedEnts = {};
+          if (sh.id) visitedEnts[sh.id] = true;
+          var head = 0;
+          while (head < queue.length && head < 12) {
+            var cur = queue[head++];
+            var r = cur.r;
+            var c = cur.c;
+            var dir = cur.dir;
+            var b = 0;
+            var vis = {};
+            for (var step = 0; step < 22; step++) {
+              r += DR[dir];
+              c += DC[dir];
+              if (r < 0 || r >= N || c < 0 || c >= N) break;
+              if (cur.depth === 0) {
+                var key = r + ',' + c;
+                if (!seenSh[key]) {
+                  seenSh[key] = true;
+                  cfgCellReach[key] = (cfgCellReach[key] || 0) + 1;
+                  if ((cfgCellReach[key] || 0) > (cellReachCount[key] || 0)) {
+                    cellReachCount[key] = cfgCellReach[key];
+                  }
+                }
+              }
+              var cell = state.grid[r][c];
+              if (!cell || !cell.alive || cell.id === excludeEntityId) continue;
+              if (cell.type === 'REFLECTOR' && b < 4) {
+                dir = NS.reflectDir(dir, slashMap[cell.id] || cell.slash);
+                b++;
+                var vk = r * 64 + c * 8 + dir;
+                if (vis[vk]) break;
+                vis[vk] = true;
+                continue;
+              }
+              if (cell.type === 'IRON') {
+                directHitIron[cell.id] = true;
+                break;
+              }
+              if ((cell.type === 'ARROW' || cell.type === 'PAIR') && !visitedEnts[cell.id] && cur.depth < 4) {
+                visitedEnts[cell.id] = true;
+                queue.push({ r: cell.r, c: cell.c, dir: cell.dir, id: cell.id, depth: cur.depth + 1 });
+                if (cell.type === 'PAIR' && cell.partnerId && !visitedEnts[cell.partnerId]) {
+                  var pt = findEntityById(cell.partnerId);
+                  if (pt && pt.alive && pt.id !== excludeEntityId) {
+                    visitedEnts[pt.id] = true;
+                    queue.push({ r: pt.r, c: pt.c, dir: pt.dir, id: pt.id, depth: cur.depth + 1 });
+                  }
+                }
+              }
               break;
             }
-            // Stationary arrow/pair can chain-domino; stop ray here
-            break;
           }
         }
       }
 
-      // Check every living Iron: either directly hit by a shooter ray OR within 3x3 / 2-cell-cross of a 2+ shooter intersection!
+      // Check every living Iron: either hit directly/via domino chain OR within 3x3 / 2-cell-cross of a 2+ shooter intersection!
       for (var k = 0; k < irons.length; k++) {
         var ir = irons[k];
         if (directHitIron[ir.id]) continue;
@@ -521,6 +627,22 @@
       return true;
     }
 
+    function canRestoredArrowHelpBreakIron(p) {
+      if (!p || !hasLivingIron()) return false;
+      // Only restore if the board currently lacks an iron break path AND restoring p at origin ACTUALLY creates one!
+      if (hasRemainingIronBreakPath(-1)) return false;
+      var retR = p.originR;
+      var retC = p.originC;
+      var retDir = p.originDir;
+      if (state.grid[retR] && state.grid[retR][retC]) {
+        retR = p.r;
+        retC = p.c;
+        retDir = p.dir;
+      }
+      if (retR < 0 || retR >= state.size || retC < 0 || retC >= state.size) return false;
+      return hasRemainingIronBreakPath(-1, { id: -777, type: 'ARROW', r: retR, c: retC, dir: retDir, alive: true });
+    }
+
     function restoreArrowToOrigin(p, calloutText, chargeDuration) {
       var retR = p.originR;
       var retC = p.originC;
@@ -534,6 +656,7 @@
           state.grid[retR][retC] || (retR === state.happy.r && retC === state.happy.c)) {
         return false;
       }
+      var dur = chargeDuration > 0 ? Math.max(chargeDuration, GOLDEN_WINDOW + ORANGE_WINDOW + 0.55) : 0;
       var restored = {
         id: nextEntityId++,
         type: 'ARROW',
@@ -541,17 +664,20 @@
         c: retC,
         alive: true,
         isRespawned: true,
+        respawnCount: (p.respawnCount || 0) + 1,
         // Strictly restore originDir when bouncing back to origin cell
         dir: returnedToOrigin ? p.originDir : p.dir,
         slash: '/',
         prevSlash: '/',
         flipAnim: 1,
+        flipLockTimer: 0,
         bouncePop: 0,
         pairKey: null,
         partnerId: 0,
-        chargeState: chargeDuration > 0 ? 'CHARGING' : 'CALM',
-        chargeTime: chargeDuration > 0 ? chargeDuration : 0,
-        chargeMax: chargeDuration > 0 ? chargeDuration : 1.55,
+        chargeState: dur > 0 ? 'CHARGING' : 'CALM',
+        chargePhase: dur > 0 ? 'RED' : 'NONE',
+        chargeTime: dur,
+        chargeMax: dur > 0 ? dur : (GOLDEN_WINDOW + ORANGE_WINDOW + 0.55),
         goldenCue1: false,
         goldenCue2: false,
         tauntGroup: 0,
@@ -563,6 +689,8 @@
         crackTimer: 0,
         steamPhase: 0
       };
+      restored.chargePhase = computeChargePhase(restored);
+      state.waveRestoreCount++;
       state.entities.push(restored);
       state.grid[retR][retC] = restored;
       if (p.rewardGranted) {
@@ -570,7 +698,7 @@
         state.stepCleared = Math.max(0, state.stepCleared - 1);
       }
       if (calloutText) {
-        spawnCallout(calloutText, retC, retR - 0.5, 'warn', 1.15);
+        spawnCallout(calloutText, retC, retR - 0.5, 'warn', 1.05);
       }
       computePreviews();
       return true;
@@ -595,6 +723,11 @@
       state.sweepQueue.length = 0;
       state.sweepTick = 0;
       state.wavePlayerActed = false;
+      state.waveClearedCount = 0;
+      state.waveGrazeRewards = 0;
+      state.waveCrossfireRewards = 0;
+      state.waveRestoreCount = 0;
+      state.stalemateTimer = 0;
       state.waveHadIronOrAngry = false;
       state.calmIdleTimer = 0;
       state.dominoQueue.length = 0;
@@ -603,6 +736,20 @@
       state.entities.length = 0;
       state.punchX = 0;
       state.punchY = 0;
+      state.teaBait.active = false;
+      state.teaBait.timer = 0;
+      state.teaBait.targetIds.length = 0;
+      state.teaBait.targetCount = 0;
+      state.teaReadyCount = 0;
+
+      // 1.2s wave-start grace period during active play so transitions NEVER instant-kill!
+      if (state.mode === 'PLAYING') {
+        state.graceTimer = GRACE_DURATION;
+        state.happy.invulnTimer = Math.max(state.happy.invulnTimer, GRACE_DURATION);
+      } else {
+        state.graceTimer = 0;
+      }
+      state.resumeFreezeTimer = 0;
 
       // Clear residual wave stamps cleanly so Wave 1 climax never bleeds into Wave 2+
       for (var cl = 0; cl < MAX_CALLOUTS; cl++) {
@@ -620,6 +767,10 @@
         state.wave1HeroStamped = false;
       }
       if (waveNum === 2) state.hintWave2Tapped = false;
+      if (waveNum === 3) {
+        state.w3TutorialGrazeDone = false;
+        state.w3FirstTeachConsumed = false;
+      }
       if (waveNum === 4) state.hintWave4Taunted = false;
 
       state.grid = [];
@@ -652,16 +803,19 @@
           c: p.c,
           alive: true,
           isRespawned: false,
+          respawnCount: 0,
           dir: p.dir !== undefined ? p.dir : 0,
           slash: p.slash || '/',
           prevSlash: p.slash || '/',
           flipAnim: 1,
+          flipLockTimer: 0,
           bouncePop: 0,
           pairKey: p.pairKey || null,
           partnerId: 0,
           chargeState: 'CALM',
+          chargePhase: 'NONE',
           chargeTime: 0,
-          chargeMax: 1.85,
+          chargeMax: 2.65,
           goldenCue1: false,
           goldenCue2: false,
           tauntGroup: 0,
@@ -676,8 +830,9 @@
 
         if (p.primed) {
           ent.chargeState = 'CHARGING';
-          ent.chargeMax = waveNum === 1 ? 1.85 : (waveNum === 3 ? 1.75 : 1.85);
+          ent.chargeMax = waveNum === 1 ? 2.75 : (waveNum === 2 ? 3.10 : (waveNum === 3 ? 2.65 : 2.85));
           ent.chargeTime = ent.chargeMax;
+          ent.chargePhase = computeChargePhase(ent);
           state.waveHadIronOrAngry = true;
         }
         if (p.type === 'IRON') {
@@ -811,13 +966,13 @@
         }
       }
 
-      // Up to 3-hop domino cascade continuation preview
+      // Up to 5-hop domino cascade continuation preview so W2 5-chain & W5 cascades read clearly
       var dominoSegments = [];
       var curHit = hitEntity;
       var seenIds = {};
       if (ent) seenIds[ent.id] = true;
 
-      for (var hop = 0; hop < 3 && curHit && (curHit.type === 'ARROW' || curHit.type === 'PAIR'); hop++) {
+      for (var hop = 0; hop < 5 && curHit && (curHit.type === 'ARROW' || curHit.type === 'PAIR'); hop++) {
         if (seenIds[curHit.id]) break;
         seenIds[curHit.id] = true;
         var hr = curHit.r;
@@ -854,10 +1009,13 @@
         curHit = nextHit;
       }
 
+      var cPhase = computeChargePhase(ent);
       return {
         ent: ent,
         hypothetical: !!allowHypothetical,
-        isGolden: ent.chargeState === 'CHARGING' && ent.chargeTime <= GOLDEN_WINDOW,
+        chargePhase: cPhase,
+        isGolden: cPhase === 'GOLD',
+        isOrange: cPhase === 'ORANGE',
         isCharging: ent.chargeState === 'CHARGING',
         cells: cells,
         hitsHappy: hitsHappy,
@@ -868,6 +1026,220 @@
       };
     }
 
+    function computeCoachState() {
+      var c = state.coach;
+      c.badge = '';
+      c.text = '';
+      c.tone = 'green';
+      c.phase = 'NONE';
+      c.highlightCell = null;
+      c.baitCell = null;
+      c.showSwipeArc = false;
+      c.showTeaReady = false;
+
+      if (state.mode === 'GAMEOVER') return;
+
+      var livingPairs = 0;
+      var livingIrons = 0;
+      var livingArrows = 0;
+      var chargers = [];
+      for (var i = 0; i < state.entities.length; i++) {
+        var e = state.entities[i];
+        if (!e.alive) continue;
+        if (e.type === 'PAIR') {
+          livingPairs++;
+          livingArrows++;
+          if (e.chargeState === 'CHARGING') chargers.push(e);
+        } else if (e.type === 'ARROW') {
+          livingArrows++;
+          if (e.chargeState === 'CHARGING') chargers.push(e);
+        } else if (e.type === 'IRON' && e.ironState !== 'CRACKING') {
+          livingIrons++;
+        }
+      }
+
+      // Compute primary charger aimed at Happy (or active on iron wave)
+      var primaryCharger = null;
+      var chargerHitsHappy = false;
+      for (var ci = 0; ci < chargers.length; ci++) {
+        var ch = chargers[ci];
+        var rayH = traceRayToCell(ch, state.happy.r, state.happy.c, false, -1);
+        if (rayH.hit) {
+          primaryCharger = ch;
+          chargerHitsHappy = true;
+          break;
+        }
+      }
+      if (!primaryCharger && chargers.length > 0) {
+        primaryCharger = chargers[0];
+      }
+
+      // Wave 1: 1-swipe intro
+      if (state.wave === 1) {
+        if (!state.hintWave1Done && state.flying.length === 0 && livingArrows > 0) {
+          c.badge = '第 1 步';
+          c.text = '向上或向下滑步退让，让暴躁箭连锁清场';
+          c.tone = 'green';
+          c.showSwipeArc = true;
+        } else if (livingArrows > 0) {
+          c.badge = '继续退让';
+          c.text = '躲开红箭路线，借势清空剩余目标';
+          c.tone = 'green';
+        }
+      } else if (state.wave === 2) {
+        // Wave 2: Honest state-driven reflector check (actual slash === '\'!)
+        var ref2 = gridAt(2, 4);
+        var needFlip2 = !!(ref2 && ref2.alive && ref2.type === 'REFLECTOR' && ref2.slash === '/' && livingArrows >= 3);
+        if (needFlip2 && state.flying.length === 0) {
+          c.badge = '1/2 翻蓝牌';
+          c.text = '先轻点湖蓝折返牌翻面（不会移动主角）';
+          c.tone = 'teal';
+          c.highlightCell = { r: 2, c: 4 };
+        } else if (livingArrows > 0 && state.flying.length === 0) {
+          c.badge = '2/2 滑步清场';
+          c.text = '五连路线已连通！向上或向下滑步引爆清场';
+          c.tone = 'green';
+        }
+      } else if (state.wave === 3) {
+        // Wave 3: Single-source-of-truth Red -> Orange -> Gold dodge state machine!
+        if (livingIrons > 0) {
+          var w3Arrow = primaryCharger;
+          if (!w3Arrow) {
+            // Find any arrow on row 2 aimed toward iron
+            var a20 = gridAt(2, 0);
+            if (a20 && a20.alive && a20.type === 'ARROW') w3Arrow = a20;
+          }
+          if (w3Arrow && !chargerHitsHappy) {
+            // Find the clearest empty bait cell along w3Arrow's ray before iron
+            var bRay = traceRayFromArrow(w3Arrow, true);
+            for (var bi = 0; bi < bRay.cells.length; bi++) {
+              var bc = bRay.cells[bi];
+              if (!state.grid[bc.r][bc.c]) {
+                c.baitCell = { r: bc.r, c: bc.c };
+                break;
+              }
+            }
+            c.badge = '先站诱饵格';
+            c.text = '站进虚线诱饵格引箭，等金环亮起再滑步！';
+            c.tone = 'ink';
+          } else if (w3Arrow && w3Arrow.chargeState === 'CHARGING') {
+            var ph3 = computeChargePhase(w3Arrow);
+            c.phase = ph3;
+            if (ph3 === 'GOLD') {
+              c.badge = '金色闪避窗';
+              c.text = '就是现在！立刻上下滑步，暴走撞碎铁块！';
+              c.tone = 'gold';
+            } else if (ph3 === 'ORANGE') {
+              c.badge = '橙预警';
+              c.text = '即将亮金！盯紧光环，准备向绿框滑步…';
+              c.tone = 'orange';
+            } else {
+              c.badge = '红蓄力';
+              c.text = '站稳别动… 红蓄力 → 橙预警 → 金光再滑';
+              c.tone = 'red';
+            }
+          } else {
+            c.badge = '准备引箭';
+            c.text = '站进红箭前方，等待金光窗口滑步碎铁块';
+            c.tone = 'ink';
+          }
+        } else if (livingArrows > 0) {
+          c.badge = '清扫站台';
+          c.text = '铁块已碎！滑步避开残余红箭完成清场';
+          c.tone = 'green';
+        }
+      } else if (state.wave === 4) {
+        if (livingIrons > 0) {
+          var aimingNow = 0;
+          for (var w4i = 0; w4i < chargers.length; w4i++) {
+            if (traceRayToCell(chargers[w4i], state.happy.r, state.happy.c, false, -1).hit) aimingNow++;
+          }
+          if (state.happy.teaTriggerTimer > 0 || aimingNow >= 2) {
+            c.badge = '双箭锁定';
+            c.text = '红线已交汇！立刻向右或向下滑步引爆互撞！';
+            c.tone = 'gold';
+            c.phase = 'GOLD';
+          } else {
+            c.badge = '喝茶引流';
+            c.text = '按空格或点主角喝茶，引双箭锁定后立刻滑步！';
+            c.tone = 'green';
+            c.showTeaReady = true;
+          }
+        } else if (livingArrows > 0) {
+          c.badge = '收尾清场';
+          c.text = '铁块已破！滑步或轻点收尾清空残余红箭';
+          c.tone = 'green';
+        }
+      } else if (state.wave === 5) {
+        // Wave 5: Dynamically clear purple-arrow prompt as soon as PAIRs are gone!
+        var ref5 = gridAt(2, 4);
+        if (livingPairs > 0) {
+          if (ref5 && ref5.alive && ref5.type === 'REFLECTOR' && ref5.slash === '/') {
+            c.badge = '连紫双箭';
+            c.text = '点右上湖蓝折返牌翻面，连爆紫绛双箭！';
+            c.tone = 'purple';
+            c.highlightCell = { r: 2, c: 4 };
+          } else {
+            c.badge = '双路清场';
+            c.text = '紫绛双箭已连通！上下滑步一退触发大清场';
+            c.tone = 'green';
+          }
+        } else if (livingIrons > 0) {
+          if (primaryCharger && chargerHitsHappy && computeChargePhase(primaryCharger) === 'GOLD') {
+            c.badge = '金色闪避窗';
+            c.text = '金光亮起！立刻滑步暴走撞碎剩余铁块！';
+            c.tone = 'gold';
+            c.phase = 'GOLD';
+          } else {
+            c.badge = '破除铁块';
+            c.text = '紫箭已清！用金光擦肩或双箭互撞震碎剩余铁块';
+            c.tone = 'orange';
+          }
+        } else if (livingArrows > 0) {
+          c.badge = '收尾清场';
+          c.text = '仅剩残余红箭，滑步退让或轻点清空站台！';
+          c.tone = 'green';
+        }
+      } else {
+        // Wave 6+: Live contextual status without stale text
+        if (primaryCharger && chargerHitsHappy) {
+          var phN = computeChargePhase(primaryCharger);
+          if (phN === 'GOLD') {
+            c.badge = '金色闪避窗';
+            c.text = '金光亮起！此刻滑步可触发暴走贯通！';
+            c.tone = 'gold';
+            c.phase = 'GOLD';
+          } else if (phN === 'ORANGE') {
+            c.badge = '橙预警';
+            c.text = '红箭即将出击，准备滑向绿色安全格';
+            c.tone = 'orange';
+            c.phase = 'ORANGE';
+          }
+        }
+        if (!c.text) {
+          if (livingIrons > 0 && state.teaReadyCount >= 2) {
+            c.badge = '喝茶时机';
+            c.text = '双箭交汇脚下！按空格或点主角喝茶引爆互撞';
+            c.tone = 'green';
+            c.showTeaReady = true;
+          } else if (livingPairs === 0 && state.tip && state.tip.indexOf('紫') !== -1) {
+            c.badge = '站台清场';
+            c.text = livingIrons > 0 ? '利用金光擦肩或双箭互撞震碎剩余铁块' : '顺势滑步清空残余红箭';
+            c.tone = 'green';
+          } else {
+            c.badge = '第 ' + state.wave + ' 波';
+            c.text = state.tip;
+            c.tone = 'green';
+          }
+        }
+      }
+
+      if (c.text && c.text !== state.tip) {
+        state.tip = c.text;
+        state.uiDirty = true;
+      }
+    }
+
     function computePreviews() {
       var previews = [];
       var crossfires = [];
@@ -875,19 +1247,28 @@
       for (var i = 0; i < state.entities.length; i++) {
         var e = state.entities[i];
         if (!e.alive) continue;
+        e.chargePhase = computeChargePhase(e);
         if ((e.type === 'ARROW' || e.type === 'PAIR') && e.chargeState === 'CHARGING') {
           previews.push(traceRayFromArrow(e, false));
         }
       }
 
-      if (previews.length === 0) {
-        var calmAimers = [];
-        for (var j = 0; j < state.entities.length; j++) {
-          var ce = state.entities[j];
-          if (!ce.alive || (ce.type !== 'ARROW' && ce.type !== 'PAIR')) continue;
-          var ray = traceRayFromArrow(ce, true);
-          if (ray.hitsHappy) calmAimers.push(ray);
+      // Count how many living arrows currently aim through Happy's tile (for tea-bait readiness indicator!)
+      var readyForTea = 0;
+      var calmAimers = [];
+      for (var j = 0; j < state.entities.length; j++) {
+        var ce = state.entities[j];
+        if (!ce.alive || (ce.type !== 'ARROW' && ce.type !== 'PAIR')) continue;
+        if (ce.chargeState === 'QUEUED_DOMINO') continue;
+        var ray = traceRayFromArrow(ce, true);
+        if (ray.hitsHappy) {
+          readyForTea++;
+          if (ce.chargeState === 'CALM') calmAimers.push(ray);
         }
+      }
+      state.teaReadyCount = readyForTea;
+
+      if (previews.length === 0) {
         if (calmAimers.length >= 2 || state.wave === 4) {
           for (var k = 0; k < calmAimers.length; k++) {
             previews.push(calmAimers[k]);
@@ -938,6 +1319,7 @@
         });
       }
 
+      // Honest dangerLookup: includes BOTH primary charging rays AND predicted domino continuation cells!
       var dangerLookup = {};
       var hInDanger = false;
       for (var dIdx = 0; dIdx < previews.length; dIdx++) {
@@ -949,9 +1331,18 @@
           dangerLookup[sc.r + ',' + sc.c] = true;
           if (sc.r === state.happy.r && sc.c === state.happy.c) hInDanger = true;
         }
+        if (dp.truncateAtIndex < 0 && dp.dominoSegments) {
+          for (var ds = 0; ds < dp.dominoSegments.length; ds++) {
+            var segPts = dp.dominoSegments[ds].pts;
+            for (var sp = 1; sp < segPts.length; sp++) {
+              dangerLookup[segPts[sp].r + ',' + segPts[sp].c] = true;
+            }
+          }
+        }
       }
 
       var safeNeighbors = [];
+      var dangerNeighbors = [];
       if (hInDanger) {
         for (var dir = 0; dir < 4; dir++) {
           var nr = state.happy.r + DR[dir];
@@ -960,6 +1351,8 @@
           if (state.grid[nr][nc]) continue;
           if (!dangerLookup[nr + ',' + nc]) {
             safeNeighbors.push({ r: nr, c: nc, dir: dir });
+          } else {
+            dangerNeighbors.push({ r: nr, c: nc, dir: dir });
           }
         }
       }
@@ -967,6 +1360,8 @@
       state.previews = previews;
       state.crossfires = crossfires;
       state.safeNeighbors = safeNeighbors;
+      state.dangerNeighbors = dangerNeighbors;
+      computeCoachState();
     }
 
     // =========================================================================
@@ -976,7 +1371,13 @@
       if (!p || p.rewardGranted) return;
       p.rewardGranted = true;
 
+      // Zero AFK score inflation: passive auto-fired chains without player action grant 0 points/serene/chain!
+      if (!state.wavePlayerActed || !p.playerInitiated) {
+        return;
+      }
+
       state.stepCleared++;
+      state.waveClearedCount++;
       state.totalCleared++;
       if (state.stepCleared > state.maxSingleChain) {
         state.maxSingleChain = state.stepCleared;
@@ -1021,6 +1422,9 @@
       }
 
       var chainDepth = opts.chainDepth || 0;
+      var isPlayerInit = opts.playerInitiated !== undefined
+        ? !!opts.playerInitiated
+        : !!(opts.playerDodged || opts.playerGrazed || opts.fromTap);
       var proj = {
         id: nextEntityId++,
         entityType: ent.type,
@@ -1038,9 +1442,12 @@
         chainDepth: chainDepth,
         chainIgnited: !!opts.chainIgnited,
         isRespawned: !!ent.isRespawned,
+        respawnCount: ent.respawnCount || 0,
         autoFired: !!opts.autoFired,
         playerDodged: !!opts.playerDodged,
         playerGrazed: !!opts.playerGrazed,
+        playerInitiated: isPlayerInit,
+        grazeCredited: !!opts.grazeCredited,
         fromDomino: !!opts.fromDomino,
         fromTap: !!opts.fromTap,
         rewardGranted: false,
@@ -1060,7 +1467,7 @@
 
       // Defer launch score & serene gauge whenever the arrow auto-fired, was respawned
       // by anti-deadlock, or iron shields remain (prevents harmless bounce/exit farming!)
-      var deferReward = !!(proj.autoFired || proj.isRespawned || hasLivingIron());
+      var deferReward = !!(proj.autoFired || proj.isRespawned || !proj.playerInitiated || hasLivingIron());
       if (!deferReward) {
         grantProjectileLaunchCredit(proj, ent.c, ent.r);
       }
@@ -1116,18 +1523,21 @@
         autoFired: !!o.autoFired,
         playerDodged: !!o.playerDodged,
         playerGrazed: !!o.playerGrazed,
+        playerInitiated: o.playerInitiated !== undefined ? !!o.playerInitiated : !o.autoFired,
         isBlazing: !!o.isBlazing,
         pierceLeft: o.isBlazing ? Math.max(1, o.pierceLeft || 1) : 0,
         speed: o.speed || (o.isBlazing ? 15.6 : 12.6)
       });
     }
 
-    function triggerIronCrack(ironEnt, momentum, chainDepth, impactDir) {
+    function triggerIronCrack(ironEnt, momentum, chainDepth, impactDir, playerInitiated, stalemateFinish) {
       if (!ironEnt || !ironEnt.alive || ironEnt.ironState === 'CRACKING') return;
       ironEnt.ironState = 'CRACKING';
       ironEnt.crackTimer = IRON_CRACK_TELEGRAPH;
       ironEnt.crackMomentum = (momentum || 1) + 1;
       ironEnt.crackDepth = (chainDepth || 0) + 1;
+      ironEnt.crackPlayerInitiated = playerInitiated !== undefined ? !!playerInitiated : state.wavePlayerActed;
+      ironEnt.stalemateFinish = !!stalemateFinish;
       ironEnt.crackPunchX = impactDir != null ? DC[impactDir] * 4.2 : 0;
       ironEnt.crackPunchY = impactDir != null ? DR[impactDir] * 4.2 : 3.8;
       spawnParticle('spark', ironEnt.c, ironEnt.r, 0, -1.2, 0.18, 0.2, '#fff5d4');
@@ -1140,13 +1550,28 @@
         state.grid[ironEnt.r][ironEnt.c] = null;
       }
 
-      state.stepCleared++;
-      state.totalCleared++;
-      if (state.stepCleared > state.maxSingleChain) {
-        state.maxSingleChain = state.stepCleared;
+      if (state.wave === 3) {
+        state.w3TutorialGrazeDone = true;
       }
-      addScore(90 + state.stepCleared * 15);
-      addSereneMeter(12);
+
+      var pInit = !!ironEnt.crackPlayerInitiated && state.wavePlayerActed;
+      if (ironEnt.stalemateFinish) {
+        if (state.wavePlayerActed) {
+          state.waveClearedCount++;
+          state.totalCleared++;
+          addScore(30);
+        }
+      } else if (pInit) {
+        state.stepCleared++;
+        state.waveClearedCount++;
+        state.totalCleared++;
+        if (state.stepCleared > state.maxSingleChain) {
+          state.maxSingleChain = state.stepCleared;
+        }
+        addScore(90 + state.stepCleared * 15);
+        addSereneMeter(12);
+      }
+
       audio.playIronShatter();
       burstShards(ironEnt.c, ironEnt.r, '#535a64', 10);
       spawnParticle('ring', ironEnt.c, ironEnt.r, 0, 0, 1.35, 0.3, '#f0b63a', '#fff6dc');
@@ -1168,6 +1593,7 @@
             chainDepth: ironEnt.crackDepth || 1,
             chainIgnited: true,
             fromDomino: true,
+            playerInitiated: pInit,
             isBlazing: false
           });
           if (nb.type === 'PAIR' && nb.partnerId) {
@@ -1178,12 +1604,13 @@
                 momentum: ironEnt.crackMomentum || 2,
                 chainDepth: ironEnt.crackDepth || 1,
                 chainIgnited: true,
-                fromDomino: true
+                fromDomino: true,
+                playerInitiated: pInit
               });
             }
           }
         } else if (nb.type === 'IRON') {
-          triggerIronCrack(nb, ironEnt.crackMomentum || 2, ironEnt.crackDepth || 1);
+          triggerIronCrack(nb, ironEnt.crackMomentum || 2, ironEnt.crackDepth || 1, null, pInit, ironEnt.stalemateFinish);
         }
       }
       computePreviews();
@@ -1195,8 +1622,10 @@
 
       var sumDC = 0;
       var sumDR = 0;
+      var anyPlayerInit = false;
       for (var i = 0; i < involvedProjs.length; i++) {
         var ip = involvedProjs[i];
+        if (ip.playerInitiated) anyPlayerInit = true;
         grantProjectileLaunchCredit(ip, cc, cr);
         sumDC += DC[ip.dir];
         sumDR += DR[ip.dir];
@@ -1207,10 +1636,21 @@
         }
       }
 
-      state.crossfireCount++;
-      bumpStreak();
-      addScore(180 + state.stepCleared * 25);
-      addSereneMeter(28);
+      var cfAllowed = anyPlayerInit && state.wavePlayerActed;
+      if (cfAllowed) {
+        var cfIdx = state.waveCrossfireRewards;
+        state.waveCrossfireRewards++;
+        if (cfIdx === 0) {
+          state.crossfireCount++;
+          bumpStreak();
+          addScore(180 + state.stepCleared * 25);
+          addSereneMeter(28);
+        } else if (cfIdx === 1) {
+          state.crossfireCount++;
+          addScore(Math.round((180 + state.stepCleared * 25) * 0.45));
+          addSereneMeter(12);
+        }
+      }
       state.hitstopTimer = Math.max(state.hitstopTimer, 0.07);
       state.camZoom = 1.044;
       addCamPunch(sumDC * 3.8, sumDR !== 0 ? sumDR * 3.8 : 4.8);
@@ -1243,13 +1683,14 @@
         var ent = gridAt(bc.r, bc.c);
         if (!ent || !ent.alive) continue;
         if (ent.type === 'IRON') {
-          triggerIronCrack(ent, 3, 2);
+          triggerIronCrack(ent, 3, 2, null, cfAllowed, false);
         } else if (ent.type === 'ARROW' || ent.type === 'PAIR') {
           queueDomino(ent, 0.03 + bc.dist * DOMINO_STAGGER, {
             momentum: 2,
             chainDepth: 2,
             chainIgnited: true,
             fromDomino: true,
+            playerInitiated: cfAllowed,
             isBlazing: true,
             pierceLeft: 1,
             speed: 14.8
@@ -1263,6 +1704,7 @@
                 chainDepth: 2,
                 chainIgnited: true,
                 fromDomino: true,
+                playerInitiated: cfAllowed,
                 isBlazing: true,
                 pierceLeft: 1,
                 speed: 14.8
@@ -1277,16 +1719,43 @@
     // =========================================================================
     // PLAYER ACTIONS: 0ms BLIND SWIPE, TEA-TAUNT, TAP REFLECTOR/ARROW/PAIR
     // =========================================================================
-    function applyGoldenGrazeFeedback(gx, gy) {
-      state.grazeCount++;
-      bumpStreak();
-      addScore(80);
-      addSereneMeter(24);
+    function applyGoldenGrazeFeedback(gx, gy, isRespawned) {
+      if (state.wave === 3) {
+        state.w3TutorialGrazeDone = true;
+      }
+      clearWarnCallouts();
+
+      // Strong per-wave diminishing returns & respawned-arrow anti-farming cap
+      var rewardIdx = state.waveGrazeRewards;
+      state.waveGrazeRewards++;
+
+      if (isRespawned) {
+        // Respawned anti-softlock arrows still blaze to break iron, but CANNOT farm infinite score/streak/serene!
+        if (rewardIdx === 0) {
+          state.grazeCount++;
+          addScore(25);
+          addSereneMeter(8);
+        }
+      } else if (rewardIdx === 0) {
+        state.grazeCount++;
+        bumpStreak();
+        addScore(80);
+        addSereneMeter(24);
+      } else if (rewardIdx === 1) {
+        state.grazeCount++;
+        addScore(40);
+        addSereneMeter(10);
+      } else if (rewardIdx === 2) {
+        addScore(20);
+        addSereneMeter(4);
+      }
+      // rewardIdx >= 3: 0 score, 0 streak, 0 serene, 0 grazeCount (prevents W3/W4 oscillation farming!)
+
       state.hitstopTimer = Math.max(state.hitstopTimer, 0.058);
       state.camZoom = 1.032;
       audio.playGraze();
       burstTeaLeaves(gx, gy, 10);
-      spawnCallout('擦肩退让！', gx, gy - 0.42, 'gold', 0.95);
+      spawnCallout(rewardIdx >= 3 ? '暴走触发！' : '擦肩退让！', gx, gy - 0.42, 'gold', 0.95);
     }
 
     function applyTeaTauntPulse(anchorR, anchorC) {
@@ -1294,20 +1763,24 @@
       var ac = anchorC != null ? anchorC : state.happy.c;
       var group = nextTauntGroup++;
       var provoked = 0;
+      var provokedIds = [];
+      var teaChargeDur = GOLDEN_WINDOW + 0.45; // 0.45s orange lock-on -> 1.25s gold window!
       for (var i = 0; i < state.entities.length; i++) {
         var e = state.entities[i];
         if (!e.alive || (e.type !== 'ARROW' && e.type !== 'PAIR')) continue;
         if (e.chargeState === 'QUEUED_DOMINO') continue;
         var res = traceRayToCell(e, ar, ac, false, -1);
         if (res.hit) {
-          if (e.chargeState === 'CHARGING' && e.chargeTime < 0.65) {
+          provokedIds.push(e.id);
+          if (e.chargeState === 'CHARGING' && e.chargeTime <= GOLDEN_WINDOW) {
             e.tauntGroup = group;
             provoked++;
             continue;
           }
           e.chargeState = 'CHARGING';
-          e.chargeMax = 0.85;
-          e.chargeTime = 0.85;
+          e.chargeMax = teaChargeDur;
+          e.chargeTime = teaChargeDur;
+          e.chargePhase = computeChargePhase(e);
           e.goldenCue1 = false;
           e.goldenCue2 = false;
           e.tauntGroup = group;
@@ -1316,6 +1789,13 @@
           spawnParticle('steam', e.c, e.r - 0.35, 0, -1.2, 0.14, 0.4, '#faf6ec');
         }
       }
+      state.teaBait.active = true;
+      state.teaBait.r = ar;
+      state.teaBait.c = ac;
+      state.teaBait.timer = TEA_BAIT_VISUAL_DUR;
+      state.teaBait.maxTimer = TEA_BAIT_VISUAL_DUR;
+      state.teaBait.targetCount = provoked;
+      state.teaBait.targetIds = provokedIds;
       if (provoked > 0) {
         computePreviews();
       }
@@ -1373,6 +1853,8 @@
 
       state.happy.teaTimer = 0;
       state.wavePlayerActed = true;
+      state.graceTimer = 0;
+      state.resumeFreezeTimer = 0;
       if (state.wave === 1) state.hintWave1Done = true;
 
       if (state.flying.length === 0 && state.dominoQueue.length === 0) {
@@ -1405,29 +1887,39 @@
         dropSpeedPad(oldR, oldC);
       }
 
-      // 1. Resolve 80ms Late Coyote Graze (and Coyote Crossfire!) on vacated (oldR, oldC)
+      // 1. Resolve Late Coyote Graze (and Coyote Crossfire!) on vacated (oldR, oldC)
       var coyoteProjs = [];
+      var coyoteAnyRespawned = false;
+      var coyoteNeedsGrazeCredit = false;
       for (var fi = 0; fi < state.flying.length; fi++) {
         var fp = state.flying[fi];
         if (!fp.done && fp.coyoteTimer > 0 && fp.coyoteR === oldR && fp.coyoteC === oldC) {
           fp.coyoteTimer = 0;
           fp.playerDodged = true;
           fp.playerGrazed = true;
+          fp.playerInitiated = true;
           fp.isBlazing = true;
           fp.pierceLeft = Math.max(fp.pierceLeft, 2);
           fp.speed = Math.max(fp.speed, 16.0);
           fp.r = oldR;
           fp.c = oldC;
           fp.progress = 0.08;
+          if (!fp.grazeCredited) {
+            fp.grazeCredited = true;
+            coyoteNeedsGrazeCredit = true;
+          }
+          if (fp.isRespawned) coyoteAnyRespawned = true;
           coyoteProjs.push(fp);
         }
       }
       var triggeredGraze = false;
       if (coyoteProjs.length > 0) {
         triggeredGraze = true;
-        applyGoldenGrazeFeedback(oldC, oldR);
+        if (coyoteNeedsGrazeCredit) {
+          applyGoldenGrazeFeedback(oldC, oldR, coyoteAnyRespawned);
+        }
         if (coyoteProjs.length >= 2) {
-          // Player actively dodged out of dual arrows during the 80ms coyote window -> Crossfire at vacated cell!
+          // Player actively dodged out of dual arrows during the coyote window -> Crossfire at vacated cell!
           detonateCrossfire(oldR, oldC, coyoteProjs);
         } else {
           // If single coyote arrow has a crossfireGroup sibling still flying to (oldR, oldC), pause briefly to collide!
@@ -1464,16 +1956,19 @@
       if (aimedAtOldH.length >= 2) {
         var maxDist = 0;
         var anyGolden = false;
+        var allRespawned = true;
         for (var a = 0; a < aimedAtOldH.length; a++) {
           if (aimedAtOldH[a].dist > maxDist) maxDist = aimedAtOldH[a].dist;
           if (aimedAtOldH[a].ent.chargeTime <= GOLDEN_WINDOW + EARLY_GRAZE_GRACE) anyGolden = true;
+          if (!aimedAtOldH[a].ent.isRespawned) allRespawned = false;
         }
         var meetTime = Math.max(0.14, maxDist / 13.5);
         var cfGroup = nextCrossfireGroup++;
 
         if (anyGolden && !triggeredGraze) {
-          applyGoldenGrazeFeedback(oldC, oldR);
-        } else if (!triggeredGraze) {
+          applyGoldenGrazeFeedback(oldC, oldR, allRespawned);
+        } else if (!triggeredGraze && state.waveGrazeRewards < 2 && !allRespawned) {
+          state.waveGrazeRewards++;
           state.grazeCount++;
           addSereneMeter(16);
         }
@@ -1492,6 +1987,8 @@
             chainIgnited: true,
             playerDodged: true,
             playerGrazed: anyGolden,
+            playerInitiated: true,
+            grazeCredited: anyGolden,
             crossfireGroup: cfGroup,
             crossfireTargetR: oldR,
             crossfireTargetC: oldC
@@ -1503,7 +2000,7 @@
         var single = aimedAtOldH[0].ent;
         var inGolden = single.chargeTime <= (GOLDEN_WINDOW + EARLY_GRAZE_GRACE);
         if (inGolden && !triggeredGraze) {
-          applyGoldenGrazeFeedback(oldC, oldR);
+          applyGoldenGrazeFeedback(oldC, oldR, !!single.isRespawned);
         }
         var singleOpts = {
           speed: inGolden ? 15.8 : 12.6,
@@ -1511,10 +2008,35 @@
           pierceLeft: inGolden ? 2 : 0,
           chainIgnited: true,
           playerDodged: true,
-          playerGrazed: inGolden
+          playerGrazed: inGolden,
+          playerInitiated: true,
+          grazeCredited: inGolden
         };
         launchEntity(single, singleOpts);
         triggerPairPartnerSplit(single, singleOpts, null);
+      }
+
+      // Wave 3 tutorial safety: if Happy steps INTO a charging arrow's ray when time is dangerously low,
+      // top up its timer so stepping into the bait tile never instant-kills!
+      if (state.wave === 3 && !state.w3TutorialGrazeDone) {
+        for (var w3i = 0; w3i < state.entities.length; w3i++) {
+          var w3e = state.entities[w3i];
+          if (!w3e.alive || w3e.type !== 'ARROW') continue;
+          if (traceRayToCell(w3e, state.happy.r, state.happy.c, false, -1).hit) {
+            if (w3e.chargeState !== 'CHARGING') {
+              w3e.chargeState = 'CHARGING';
+              w3e.chargeMax = 2.40;
+              w3e.chargeTime = 2.40;
+              w3e.goldenCue1 = false;
+              w3e.goldenCue2 = false;
+            } else if (w3e.chargeTime < GOLDEN_WINDOW + 0.45) {
+              w3e.chargeTime = Math.max(w3e.chargeTime, GOLDEN_WINDOW + 0.50);
+              w3e.chargeMax = Math.max(w3e.chargeMax, w3e.chargeTime);
+              w3e.goldenCue2 = false;
+            }
+            w3e.chargePhase = computeChargePhase(w3e);
+          }
+        }
       }
 
       computePreviews();
@@ -1530,6 +2052,8 @@
       if (state.happy.teaCooldown > 0) return false;
 
       state.wavePlayerActed = true;
+      state.graceTimer = 0;
+      state.resumeFreezeTimer = 0;
       if (state.wave === 4) state.hintWave4Taunted = true;
 
       // Lock Tea-Taunt anchor immediately on tap
@@ -1540,33 +2064,45 @@
       state.happy.teaCooldown = 0.35;
       state.happy.teaTriggerTimer = 0.09;
 
-      // Count how many arrows currently aim at the locked anchor for gated whistle & tiered comedy callout!
+      // Count how many arrows currently aim at the locked anchor for gated whistle & visible lure ring!
       var targetCount = 0;
+      var previewIds = [];
       for (var i = 0; i < state.entities.length; i++) {
         var e = state.entities[i];
         if (!e.alive || (e.type !== 'ARROW' && e.type !== 'PAIR')) continue;
         if (e.chargeState === 'QUEUED_DOMINO') continue;
         if (traceRayToCell(e, anchorR, anchorC, false, -1).hit) {
           targetCount++;
+          previewIds.push(e.id);
         }
       }
 
+      state.teaBait.active = true;
+      state.teaBait.r = anchorR;
+      state.teaBait.c = anchorC;
+      state.teaBait.timer = TEA_BAIT_VISUAL_DUR;
+      state.teaBait.maxTimer = TEA_BAIT_VISUAL_DUR;
+      state.teaBait.targetCount = targetCount;
+      state.teaBait.targetIds = previewIds;
+
       // Condition-gated kettle whistle (only hisses if targetCount > 0)
       audio.playTeaTaunt(targetCount > 0);
-      spawnParticle('ring', anchorC, anchorR, 0, 0, targetCount >= 2 ? 1.45 : 1.15, 0.36, targetCount >= 2 ? '#e6a825' : '#4f9468', '#faf6ec');
+      spawnParticle('ring', anchorC, anchorR, 0, 0, targetCount >= 2 ? 1.65 : 1.35, 0.42, targetCount >= 2 ? '#e6a825' : '#4f9468', '#faf6ec');
 
-      // Tiered Tea-Taunt comedy callouts
+      // Clear, honest Tea-Bait callouts
       if (targetCount === 0) {
-        spawnCallout('浅呷一口', anchorC, anchorR - 0.5, 'tea', 0.85);
+        spawnCallout('茶香已放 · 此格无箭瞄准', anchorC, anchorR - 0.5, 'tea', 0.95);
       } else if (targetCount === 1) {
-        spawnCallout('淡定喝茶', anchorC, anchorR - 0.5, 'tea', 0.9);
+        spawnCallout('茶香引流 1 箭！', anchorC, anchorR - 0.5, 'tea', 0.95);
       } else if (targetCount === 2) {
-        spawnCallout('双路红温·稳了！', anchorC, anchorR - 0.55, 'gold', 1.1);
+        spawnCallout('茶香双锁定 · 快滑步！', anchorC, anchorR - 0.55, 'gold', 1.15);
         burstTeaLeaves(anchorC, anchorR, 6);
       } else {
-        spawnCallout('三路齐聚·坐收渔利！', anchorC, anchorR - 0.55, 'hero', 1.2);
+        spawnCallout('三路齐聚 · 快滑步引爆！', anchorC, anchorR - 0.55, 'hero', 1.2);
         burstTeaLeaves(anchorC, anchorR, 10);
       }
+      computePreviews();
+      state.uiDirty = true;
       return true;
     }
 
@@ -1586,15 +2122,31 @@
       var ent = state.grid[r][c];
       if (!ent || !ent.alive) return false;
       state.wavePlayerActed = true;
+      state.resumeFreezeTimer = 0;
 
-      // 2. Tap Reflector -> 1-tap '/' <-> '\' flip with elastic bouncePop!
+      // 2. Tap Reflector -> 1-tap '/' <-> '\' flip with rapid-click debounce & NEVER moves player!
       if (ent.type === 'REFLECTOR') {
+        if (ent.flipLockTimer > 0) {
+          return true;
+        }
         ent.prevSlash = ent.slash;
         ent.slash = ent.slash === '/' ? '\\' : '/';
         ent.flipAnim = 0;
+        ent.flipLockTimer = REFLECTOR_FLIP_COOLDOWN;
         ent.bouncePop = 1.0;
         if (state.wave === 2) state.hintWave2Tapped = true;
         state.reflectorFlashTimer = 1.6;
+        // On teaching reflector waves (W2/W5), give comfortable breathing room after flipping so player isn't shot mid-tap!
+        if (state.wave === 2 || state.wave === 5) {
+          for (var rf = 0; rf < state.entities.length; rf++) {
+            var rfe = state.entities[rf];
+            if (rfe.alive && rfe.chargeState === 'CHARGING' && rfe.chargeTime < 2.20) {
+              rfe.chargeTime = 2.20;
+              rfe.chargeMax = Math.max(rfe.chargeMax, 2.20);
+              rfe.chargePhase = computeChargePhase(rfe);
+            }
+          }
+        }
         audio.playReflectorFlip();
         spawnParticle('spark', c, r, 0, -1.0, 0.14, 0.24, '#faf6ec');
         computePreviews();
@@ -1645,11 +2197,12 @@
           if (nearest) {
             if (nearest.chargeState === 'CALM') {
               nearest.chargeState = 'CHARGING';
-              nearest.chargeMax = 1.85;
-              nearest.chargeTime = 1.85 * 0.65;
+              nearest.chargeMax = 2.45;
+              nearest.chargeTime = 1.95;
             } else if (nearest.chargeState === 'CHARGING') {
-              nearest.chargeTime = Math.max(0.25, nearest.chargeTime - nearest.chargeMax * 0.35);
+              nearest.chargeTime = Math.max(GOLDEN_WINDOW + 0.25, nearest.chargeTime - nearest.chargeMax * 0.25);
             }
+            nearest.chargePhase = computeChargePhase(nearest);
             state.waveHadIronOrAngry = true;
           }
           computePreviews();
@@ -1657,16 +2210,16 @@
           return true;
         }
 
-        // Context-aware anti-iron-softlock guidance on single tap
-        if (hasLivingIron() && !hasRemainingIronBreakPath(ent.id)) {
+        // Context-aware anti-iron-softlock guidance on single tap (only block if removing ent ACTUALLY breaks a currently valid iron path!)
+        if (hasLivingIron() && hasRemainingIronBreakPath(-1) && !hasRemainingIronBreakPath(ent.id)) {
           ent.wiggleTimer = 0.28;
           audio.playBlockedBump();
           if (isSingleGrazeIronContext()) {
             spawnParticle('ring', c, r, 0, 0, 1.2, 0.35, '#e6a825', '#fff6dc');
-            spawnCallout('等金光亮起再滑步', c, r - 0.5, 'gold', 1.15);
+            spawnCallout('留着这支箭，等金光滑步碎铁！', c, r - 0.5, 'gold', 1.1);
           } else {
             spawnParticle('ring', state.happy.c, state.happy.r, 0, 0, 1.2, 0.35, '#1e6e54', '#faf6ec');
-            spawnCallout('点主角喝茶后滑步让开', c, r - 0.5, 'tea', 1.15);
+            spawnCallout('点主角喝茶后滑步让开', c, r - 0.5, 'tea', 1.1);
           }
           return true;
         }
@@ -1674,7 +2227,8 @@
         if (state.flying.length === 0 && state.dominoQueue.length === 0) {
           state.stepCleared = 0;
         }
-        launchEntity(ent, { chainIgnited: false, momentum: 0, fromTap: true });
+        state.graceTimer = 0;
+        launchEntity(ent, { chainIgnited: false, momentum: 0, fromTap: true, playerInitiated: true });
         return true;
       }
 
@@ -1710,6 +2264,7 @@
     }
 
     function tickNaturalAnger(dt) {
+      if (state.graceTimer > 0 || state.resumeFreezeTimer > 0) return;
       if (state.wave === 4 && !state.wavePlayerActed) return;
       if (state.flying.length > 0 || state.dominoQueue.length > 0) {
         state.calmIdleTimer = 0;
@@ -1754,7 +2309,7 @@
       }
 
       if (best) {
-        var dur = Math.max(1.35, 1.85 - Math.min(state.wave - 1, 8) * 0.05);
+        var dur = Math.max(GOLDEN_WINDOW + ORANGE_WINDOW + 0.35, 2.55 - Math.min(state.wave - 1, 8) * 0.05);
         // If best is a critical Crossfire arrow on an Iron board and another calm arrow also aims at H,
         // charge BOTH synchronized so natural anger sets up a clean Crossfire instead of softlocking!
         if (chargingCount === 0 && calmAimedAtH.length >= 2 && hasLivingIron() && !hasRemainingIronBreakPath(best.id)) {
@@ -1763,6 +2318,7 @@
             ce2.chargeState = 'CHARGING';
             ce2.chargeMax = dur;
             ce2.chargeTime = dur;
+            ce2.chargePhase = computeChargePhase(ce2);
             ce2.goldenCue1 = false;
             ce2.goldenCue2 = false;
           }
@@ -1777,6 +2333,7 @@
         best.chargeState = 'CHARGING';
         best.chargeMax = dur;
         best.chargeTime = dur;
+        best.chargePhase = computeChargePhase(best);
         best.goldenCue1 = false;
         best.goldenCue2 = false;
         state.waveHadIronOrAngry = true;
@@ -1839,7 +2396,7 @@
         var p = state.flying[i];
         if (p.done) continue;
 
-        // 1. Coyote 80ms late-dodge window before damaging H (standing still NEVER gets Crossfire!)
+        // 1. Coyote late-dodge window before damaging H (standing still NEVER gets Crossfire!)
         if (p.coyoteTimer > 0) {
           p.coyoteTimer -= dt;
           if (state.happy.r !== p.coyoteR || state.happy.c !== p.coyoteC) {
@@ -1847,22 +2404,32 @@
             var vacatedR = p.coyoteR;
             var vacatedC = p.coyoteC;
             var escapedGroup = [];
+            var escAnyRespawned = false;
+            var escNeedsGraze = false;
             for (var ei = 0; ei < state.flying.length; ei++) {
               var ep = state.flying[ei];
               if (!ep.done && ep.coyoteTimer > 0 && ep.coyoteR === vacatedR && ep.coyoteC === vacatedC) {
                 ep.coyoteTimer = 0;
                 ep.playerDodged = true;
                 ep.playerGrazed = true;
+                ep.playerInitiated = true;
                 ep.isBlazing = true;
                 ep.pierceLeft = Math.max(ep.pierceLeft, 2);
                 ep.speed = Math.max(ep.speed, 16.0);
                 ep.r = vacatedR;
                 ep.c = vacatedC;
                 ep.progress = 0.08;
+                if (!ep.grazeCredited) {
+                  ep.grazeCredited = true;
+                  escNeedsGraze = true;
+                }
+                if (ep.isRespawned) escAnyRespawned = true;
                 escapedGroup.push(ep);
               }
             }
-            applyGoldenGrazeFeedback(vacatedC, vacatedR);
+            if (escNeedsGraze) {
+              applyGoldenGrazeFeedback(vacatedC, vacatedR, escAnyRespawned);
+            }
             if (escapedGroup.length >= 2) {
               detonateCrossfire(vacatedR, vacatedC, escapedGroup);
             }
@@ -1878,10 +2445,26 @@
                 cp.coyoteTimer = 0;
                 cp.crossfireGroup = 0;
                 cp.done = true;
-                if (hasLivingIron() && !hasRemainingIronBreakPath(-1)) {
+                if (canRestoredArrowHelpBreakIron(cp)) {
                   restoreArrowToOrigin(cp, '', 0);
                 }
               }
+            }
+            // Wave 3 very first teaching charge is non-lethal so players learn gold timing instead of dying blind!
+            if (state.wave === 3 && !state.w3FirstTeachConsumed && state.happy.invulnTimer <= 0) {
+              state.w3FirstTeachConsumed = true;
+              state.happy.invulnTimer = GRACE_DURATION;
+              state.shakeTimer = 0.14;
+              state.shakeMag = 3.5;
+              if (audio.playPoliteExcuse) audio.playPoliteExcuse();
+              else audio.playBlockedBump();
+              burstTeaLeaves(state.happy.c, state.happy.r, 8);
+              spawnCallout('首波教学免伤 · 亮金再滑！', state.happy.c, state.happy.r - 0.5, 'gold', 1.25);
+              if (canRestoredArrowHelpBreakIron(p)) {
+                restoreArrowToOrigin(p, '', 2.55);
+              }
+              state.uiDirty = true;
+              continue;
             }
             if (state.happy.invulnTimer <= 0) {
               state.hearts = Math.max(0, state.hearts - 1);
@@ -1891,14 +2474,14 @@
                 state.hintWave4Taunted = false;
               }
               state.happy.hitAnimTimer = 0.55;
-              state.happy.invulnTimer = 1.25;
+              state.happy.invulnTimer = HIT_INVULN_DURATION;
               state.shakeTimer = 0.22;
               state.shakeMag = 6.5;
               addCamPunch(DC[p.dir] * 7.0, DR[p.dir] * 7.0);
               if (audio.playHeroHit) audio.playHeroHit();
               else audio.playHit();
               burstShards(state.happy.c, state.happy.r, '#faf6ec', 6);
-              spawnCallout('手滑接住！', state.happy.c, state.happy.r - 0.5, 'warn', 0.9);
+              spawnCallout('手滑接住 -1心', state.happy.c, state.happy.r - 0.5, 'warn', 0.95);
               state.uiDirty = true;
               if (state.hearts <= 0) {
                 state.mode = 'GAMEOVER';
@@ -1908,8 +2491,8 @@
                 return;
               }
             }
-            // Anti-softlock: if losing this vital arrow leaves an Iron unbreakable, bounce it back to origin!
-            if (hasLivingIron() && !hasRemainingIronBreakPath(-1)) {
+            // Anti-softlock: ONLY restore if restoring this arrow actually contributes to breaking a living Iron!
+            if (canRestoredArrowHelpBreakIron(p)) {
               restoreArrowToOrigin(p, '', 0);
             }
           }
@@ -1972,13 +2555,13 @@
             p.trailY[5] = nr;
           }
 
-          // Out of bounds -> comedic dizzy spin-off exit (or anti-softlock restore if critical iron arrow!)
+          // Out of bounds -> comedic dizzy spin-off exit (or anti-softlock restore ONLY if arrow can genuinely help break Iron!)
           if (nr < 0 || nr >= state.size || nc < 0 || nc >= state.size) {
             p.done = true;
-            if (hasLivingIron() && !hasRemainingIronBreakPath(-1)) {
-              restoreArrowToOrigin(p, isSingleGrazeIronContext() ? '退回重蓄·等金光再让' : '退回重蓄·喝茶双爆', 1.55);
+            if (canRestoredArrowHelpBreakIron(p)) {
+              restoreArrowToOrigin(p, isSingleGrazeIronContext() ? '重蓄中 · 等金光再滑' : '重蓄中 · 喝茶引双箭', 2.40);
             } else {
-              if (!p.rewardGranted && (p.playerDodged || p.playerGrazed || p.fromTap || p.fromDomino)) {
+              if (!p.rewardGranted && !p.isRespawned && p.playerInitiated && (p.playerDodged || p.playerGrazed || p.fromTap || p.fromDomino)) {
                 grantProjectileLaunchCredit(p, p.c, p.r);
               }
               spawnSpinoff(
@@ -2074,7 +2657,7 @@
             p.c = nc;
             p.bounces++;
             if (p.bounces > 6) {
-              if (!p.rewardGranted && (p.playerDodged || p.playerGrazed || p.fromTap || p.fromDomino) &&
+              if (!p.rewardGranted && !p.isRespawned && p.playerInitiated && (p.playerDodged || p.playerGrazed || p.fromTap || p.fromDomino) &&
                   !(hasLivingIron() && !hasRemainingIronBreakPath(-1))) {
                 grantProjectileLaunchCredit(p, nc, nr);
               }
@@ -2096,7 +2679,7 @@
           if (cell.type === 'IRON') {
             if (p.isBlazing || p.momentum >= 2) {
               grantProjectileLaunchCredit(p, nc, nr);
-              triggerIronCrack(cell, p.momentum, p.chainDepth, p.dir);
+              triggerIronCrack(cell, p.momentum, p.chainDepth, p.dir, p.playerInitiated, false);
               if (p.isBlazing && p.pierceLeft > 0) {
                 p.pierceLeft--;
                 p.r = nr;
@@ -2113,7 +2696,11 @@
               cell.wiggleTimer = 0.28;
               audio.playBlockedBump();
               burstShards(nc, nr, '#e06b4f', 5);
-              restoreArrowToOrigin(p, '等金光再让', 1.55);
+              if (canRestoredArrowHelpBreakIron(p)) {
+                restoreArrowToOrigin(p, '太早了 · 等金光再滑', 2.45);
+              } else {
+                spawnSpinoff(nc, nr, -DC[p.dir] * 2.6, -3.5, p.entityType, p.dir, false);
+              }
               break;
             }
           }
@@ -2128,6 +2715,8 @@
               chainDepth: nextDepth,
               chainIgnited: true,
               fromDomino: true,
+              autoFired: !!p.autoFired,
+              playerInitiated: !!p.playerInitiated,
               isBlazing: p.isBlazing && p.pierceLeft > 0,
               pierceLeft: p.isBlazing ? Math.max(0, p.pierceLeft - 1) : 0,
               speed: Math.min(16.2, 12.8 + nextMom * 0.6)
@@ -2143,6 +2732,8 @@
                   chainDepth: nextDepth,
                   chainIgnited: true,
                   fromDomino: true,
+                  autoFired: !!p.autoFired,
+                  playerInitiated: !!p.playerInitiated,
                   isBlazing: p.isBlazing,
                   pierceLeft: p.isBlazing ? 1 : 0,
                   speed: Math.min(16.2, 12.8 + nextMom * 0.6)
@@ -2179,40 +2770,77 @@
     function checkAutoSweepAndWaveClear(dt) {
       if (state.flying.length > 0 || state.dominoQueue.length > 0) {
         state.sweepDelay = 0;
+        state.stalemateTimer = 0;
         return;
       }
 
       var remainingArrows = [];
-      var remainingIron = 0;
+      var remainingIrons = [];
       var remainingCharging = 0;
       for (var i = 0; i < state.entities.length; i++) {
         var e = state.entities[i];
         if (!e.alive) continue;
         if (e.type === 'IRON') {
-          remainingIron++;
+          if (e.ironState !== 'CRACKING') remainingIrons.push(e);
         } else if (e.type === 'ARROW' || e.type === 'PAIR') {
           remainingArrows.push(e);
           if (e.chargeState === 'CHARGING') remainingCharging++;
         }
       }
+      var remainingIron = remainingIrons.length;
 
-      // 1. Wave Completely Cleared!
-      if (remainingArrows.length === 0 && remainingIron === 0) {
+      // 0. Wave-Stalemate Detector & Clean Auto-Resolver (fixes Wave 5 & any unbreakable Iron softlock!)
+      if (remainingIron > 0) {
+        var noBreakPath = (remainingArrows.length === 0) || !hasRemainingIronBreakPath(-1);
+        var stuckRestoreLoop = (state.wave >= 4 && state.waveRestoreCount >= 6 && remainingArrows.length <= 2);
+        if (noBreakPath || stuckRestoreLoop) {
+          state.stalemateTimer += dt;
+          if (state.stalemateTimer >= 0.45) {
+            state.stalemateTimer = 0;
+            for (var ir = 0; ir < remainingIrons.length; ir++) {
+              triggerIronCrack(remainingIrons[ir], 2, 1, null, state.wavePlayerActed, true);
+            }
+            if (remainingArrows.length > 0) {
+              state.sweepQueue = remainingArrows.slice();
+              state.sweepTick = 0.08;
+            }
+            audio.playSweepBreeze();
+            spawnCallout('余韵破局！', (state.size - 1) * 0.5, (state.size - 1) * 0.44, 'tea', 1.15);
+            computePreviews();
+          }
+          return;
+        }
+        state.stalemateTimer = 0;
+      } else {
+        state.stalemateTimer = 0;
+      }
+
+      // 1. Wave Completely Cleared! (Check that no iron is currently mid-crack either)
+      var anyCrackingIron = false;
+      for (var ci = 0; ci < state.entities.length; ci++) {
+        if (state.entities[ci].alive && state.entities[ci].type === 'IRON') {
+          anyCrackingIron = true;
+          break;
+        }
+      }
+      if (remainingArrows.length === 0 && !anyCrackingIron) {
         if (state.waveClearDelay <= 0) {
           state.waveClearDelay = state.wave === 1 ? 0.82 : 0.72;
-          addScore(150 + state.wave * 30);
-          audio.playWaveClear();
-          // Signature vermilion stamp on Wave 1 1-swipe 3-clear
-          var isW1Clear = state.wave === 1;
-          if (!isW1Clear || !state.wave1HeroStamped) {
-            var stamp = isW1Clear ? '一退清全场！' : getInkStampForChain(Math.max(state.stepCleared, 3));
-            var style = (isW1Clear || state.stepCleared >= 6) ? 'hero' : 'gold';
-            if (isW1Clear) {
-              state.wave1HeroStamped = true;
-              state.camZoom = 1.038;
+          // Zero AFK bonus: wave-clear score & celebration only if player actively played this wave!
+          if (state.wavePlayerActed) {
+            addScore(150 + state.wave * 30);
+            audio.playWaveClear();
+            var isW1Clear = state.wave === 1;
+            if (!isW1Clear || !state.wave1HeroStamped) {
+              var stamp = isW1Clear ? '一退清全场！' : getInkStampForChain(Math.max(state.stepCleared, 3));
+              var style = (isW1Clear || state.stepCleared >= 6) ? 'hero' : 'gold';
+              if (isW1Clear) {
+                state.wave1HeroStamped = true;
+                state.camZoom = 1.038;
+              }
+              spawnCallout(stamp, (state.size - 1) * 0.5, (state.size - 1) * 0.44, style, 1.25);
+              burstTeaLeaves((state.size - 1) * 0.5, (state.size - 1) * 0.5, isW1Clear ? 16 : 12);
             }
-            spawnCallout(stamp, (state.size - 1) * 0.5, (state.size - 1) * 0.44, style, 1.25);
-            burstTeaLeaves((state.size - 1) * 0.5, (state.size - 1) * 0.5, isW1Clear ? 16 : 12);
           }
         } else {
           state.waveClearDelay -= dt;
@@ -2234,13 +2862,16 @@
             if (state.grid[nextSweep.r][nextSweep.c] === nextSweep) {
               state.grid[nextSweep.r][nextSweep.c] = null;
             }
-            state.stepCleared++;
-            state.totalCleared++;
-            if (state.stepCleared > state.maxSingleChain) {
-              state.maxSingleChain = state.stepCleared;
+            if (state.wavePlayerActed) {
+              state.stepCleared++;
+              state.waveClearedCount++;
+              state.totalCleared++;
+              if (state.stepCleared > state.maxSingleChain) {
+                state.maxSingleChain = state.stepCleared;
+              }
+              audio.playChainPop(state.stepCleared - 1);
+              addScore(40);
             }
-            audio.playChainPop(state.stepCleared - 1);
-            addScore(40);
             burstTeaLeaves(nextSweep.c, nextSweep.r, 6);
             spawnSpinoff(nextSweep.c, nextSweep.r, (Math.random() - 0.5) * 4.5, -4.4, nextSweep.type, nextSweep.dir, false);
             computePreviews();
@@ -2250,8 +2881,11 @@
       }
 
       // 3. Trigger "余韵清风" Auto-Sweep (220ms wait -> 45ms sweep)
-      var canSweep = (remainingIron === 0 && remainingArrows.length > 0 && remainingArrows.length <= 2) &&
-        (state.stepCleared >= 6 || (state.waveHadIronOrAngry && remainingCharging === 0 && state.stepCleared >= 2));
+      var canSweep = (remainingIron === 0 && !anyCrackingIron && remainingArrows.length > 0 && remainingArrows.length <= 2) &&
+        state.wavePlayerActed &&
+        (state.stepCleared >= 6 ||
+         (state.waveHadIronOrAngry && remainingCharging === 0 && state.stepCleared >= 2) ||
+         (remainingArrows.length === 1 && remainingCharging === 0 && state.waveClearedCount >= 2));
 
       if (canSweep) {
         state.sweepDelay += dt;
@@ -2346,6 +2980,17 @@
       if (h.hitAnimTimer > 0) h.hitAnimTimer = Math.max(0, h.hitAnimTimer - dt);
       if (h.invulnTimer > 0) h.invulnTimer = Math.max(0, h.invulnTimer - dt);
       if (state.reflectorFlashTimer > 0) state.reflectorFlashTimer = Math.max(0, state.reflectorFlashTimer - dt);
+      if (state.graceTimer > 0) state.graceTimer = Math.max(0, state.graceTimer - dt);
+      if (state.resumeFreezeTimer > 0) state.resumeFreezeTimer = Math.max(0, state.resumeFreezeTimer - dt);
+
+      if (state.teaBait.active) {
+        state.teaBait.timer -= dt;
+        if (state.teaBait.timer <= 0) {
+          state.teaBait.active = false;
+          state.teaBait.timer = 0;
+          state.teaBait.targetIds.length = 0;
+        }
+      }
 
       // Tea-Taunt pulse uses the locked teaAnchor coordinates
       if (h.teaTriggerTimer > 0) {
@@ -2369,6 +3014,19 @@
         if (state.speedPads[sp].life <= 0) state.speedPads.splice(sp, 1);
       }
 
+      // During resumeFreezeTimer, pause projectile flight, dominoes, and enemy charge timers so resume NEVER instant-kills!
+      if (state.resumeFreezeTimer > 0) {
+        for (var ef = 0; ef < state.entities.length; ef++) {
+          var fe = state.entities[ef];
+          if (!fe.alive) continue;
+          if (fe.flipLockTimer > 0) fe.flipLockTimer = Math.max(0, fe.flipLockTimer - dt);
+          if (fe.flipAnim < 1) fe.flipAnim = Math.min(1, fe.flipAnim + dt / 0.18);
+          if (fe.bouncePop > 0) fe.bouncePop = Math.max(0, fe.bouncePop - dt / 0.16);
+        }
+        computeCoachState();
+        return;
+      }
+
       for (var dq = state.dominoQueue.length - 1; dq >= 0; dq--) {
         var item = state.dominoQueue[dq];
         item.timer -= dt;
@@ -2382,6 +3040,7 @@
 
       var anyCharging = false;
       var readyToFire = [];
+      var phaseChanged = false;
       for (var ei = 0; ei < state.entities.length; ei++) {
         var ent = state.entities[ei];
         if (!ent.alive) continue;
@@ -2389,6 +3048,7 @@
         if (ent.wiggleTimer > 0) ent.wiggleTimer = Math.max(0, ent.wiggleTimer - dt);
         if (ent.bounceVisTimer > 0) ent.bounceVisTimer = Math.max(0, ent.bounceVisTimer - dt);
         if (ent.bouncePop > 0) ent.bouncePop = Math.max(0, ent.bouncePop - dt / 0.16);
+        if (ent.flipLockTimer > 0) ent.flipLockTimer = Math.max(0, ent.flipLockTimer - dt);
         if (ent.flipAnim < 1) ent.flipAnim = Math.min(1, ent.flipAnim + dt / 0.18);
         ent.steamPhase += dt * 7.5;
 
@@ -2402,20 +3062,46 @@
 
         if ((ent.type === 'ARROW' || ent.type === 'PAIR') && ent.chargeState === 'CHARGING') {
           anyCharging = true;
-          ent.chargeTime -= dt;
+          var prevPhase = ent.chargePhase || computeChargePhase(ent);
 
-          if (!ent.goldenCue1 && ent.chargeTime <= 0.60) {
+          // Pause enemy charge countdown during wave-start grace so wave transitions never surprise-kill!
+          if (state.graceTimer <= 0) {
+            var hitsHNow = traceRayToCell(ent, state.happy.r, state.happy.c, false, -1).hit;
+            // Wave 3 tutorial hold: if player stepped out early, wait cleanly on RED for them to enter the bait cell
+            // instead of spamming endless bounces against the iron block!
+            if (state.wave === 3 && !state.w3TutorialGrazeDone && state.wavePlayerActed && hasLivingIron() && !hitsHNow) {
+              ent.chargeTime = Math.max(ent.chargeTime, GOLDEN_WINDOW + ORANGE_WINDOW + 0.45);
+              ent.chargeMax = Math.max(ent.chargeMax, ent.chargeTime);
+              ent.goldenCue1 = false;
+              ent.goldenCue2 = false;
+            } else {
+              // Wave 3 very first golden window runs in gentle 0.55x slow-mo so players reliably feel the dodge timing!
+              var rate = (state.wave === 3 && !state.w3TutorialGrazeDone && hitsHNow && ent.chargeTime <= GOLDEN_WINDOW) ? 0.55 : 1.0;
+              ent.chargeTime -= dt * rate;
+            }
+          }
+
+          var curPhase = computeChargePhase(ent);
+          ent.chargePhase = curPhase;
+          if (curPhase !== prevPhase) {
+            phaseChanged = true;
+          }
+
+          if (!ent.goldenCue1 && ent.chargeTime <= GOLDEN_WINDOW + ORANGE_WINDOW) {
             ent.goldenCue1 = true;
             audio.playGoldenPreCue(1);
           }
-          if (!ent.goldenCue2 && ent.chargeTime <= 0.30) {
+          if (!ent.goldenCue2 && ent.chargeTime <= GOLDEN_WINDOW) {
             ent.goldenCue2 = true;
+            clearWarnCallouts(); // Eliminate contradictory dual prompts the moment Gold opens!
             audio.playGoldenPreCue(2);
           }
 
           if (ent.chargeTime <= 0) {
             readyToFire.push(ent);
           }
+        } else {
+          ent.chargePhase = 'NONE';
         }
       }
 
@@ -2447,6 +3133,7 @@
               speed: Math.max(4.5, aimedOnH[a2].dist / mT),
               chainIgnited: true,
               autoFired: true,
+              playerInitiated: false,
               crossfireGroup: cfG,
               crossfireTargetR: state.happy.r,
               crossfireTargetC: state.happy.c
@@ -2456,14 +3143,14 @@
           }
         } else {
           for (var a3 = 0; a3 < aimedOnH.length; a3++) {
-            launchEntity(aimedOnH[a3].ent, { chainIgnited: true, autoFired: true });
-            triggerPairPartnerSplit(aimedOnH[a3].ent, { chainIgnited: true, autoFired: true }, readyIds);
+            launchEntity(aimedOnH[a3].ent, { chainIgnited: true, autoFired: true, playerInitiated: false });
+            triggerPairPartnerSplit(aimedOnH[a3].ent, { chainIgnited: true, autoFired: true, playerInitiated: false }, readyIds);
           }
         }
 
         for (var na = 0; na < nonAimed.length; na++) {
-          launchEntity(nonAimed[na], { chainIgnited: true, autoFired: true });
-          triggerPairPartnerSplit(nonAimed[na], { chainIgnited: true, autoFired: true }, readyIds);
+          launchEntity(nonAimed[na], { chainIgnited: true, autoFired: true, playerInitiated: false });
+          triggerPairPartnerSplit(nonAimed[na], { chainIgnited: true, autoFired: true, playerInitiated: false }, readyIds);
         }
       }
 
@@ -2479,8 +3166,15 @@
       for (var pv = 0; pv < state.previews.length; pv++) {
         var pe = state.previews[pv].ent;
         if (pe && pe.alive) {
-          state.previews[pv].isGolden = (pe.chargeState === 'CHARGING' && pe.chargeTime <= GOLDEN_WINDOW);
+          var pPh = computeChargePhase(pe);
+          pe.chargePhase = pPh;
+          state.previews[pv].chargePhase = pPh;
+          state.previews[pv].isGolden = (pPh === 'GOLD');
+          state.previews[pv].isOrange = (pPh === 'ORANGE');
         }
+      }
+      if (state.mode === 'PLAYING') {
+        computeCoachState();
       }
     }
 
@@ -2494,8 +3188,13 @@
     function resumeGame() {
       if (state.mode !== 'PAUSED') return;
       state.mode = 'PLAYING';
+      // 1.2s resume grace & brief freeze so resuming from Pause NEVER instant-kills!
+      state.graceTimer = GRACE_DURATION;
+      state.resumeFreezeTimer = GRACE_DURATION;
+      state.happy.invulnTimer = Math.max(state.happy.invulnTimer, GRACE_DURATION);
       audio.unlock();
       audio.startBgm();
+      computeCoachState();
       state.uiDirty = true;
     }
 
