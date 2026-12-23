@@ -124,8 +124,25 @@ html, body {
 }
 
 .gold-chip {
-  border-color: rgba(255, 195, 72, 0.72);
-  background: rgba(48, 36, 16, 0.8);
+  border-color: rgba(255, 178, 72, 0.78);
+  background: rgba(54, 34, 14, 0.84);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.gold-chip.hunt-active {
+  border-color: #ff9c42;
+  background: rgba(84, 42, 12, 0.92);
+  box-shadow: 0 0 12px rgba(255, 156, 66, 0.58);
+}
+
+.hud-chip.last-ball {
+  border-color: #ff7654;
+  background: rgba(74, 24, 20, 0.9);
+  box-shadow: 0 0 10px rgba(255, 118, 84, 0.45);
+}
+
+.hud-chip.last-ball .chip-val {
+  color: #ffb899;
 }
 
 .score-chip {
@@ -149,7 +166,7 @@ html, body {
 }
 
 .gold-chip .chip-val {
-  color: #ffd369;
+  color: #ffb84d;
 }
 
 .hud-btns {
@@ -176,7 +193,89 @@ html, body {
   border-style: dashed;
 }
 
-/* 遗物徽章移至底部归星舟下方窄带，彻底远离顶部炮口 LAUNCH_Y=122！ */
+/* 开局单行目标引导与残钉猎杀横幅（紧贴 HUD 下方，严控高度，彻底远离炮口 LAUNCH_Y=132） */
+.top-status-bar {
+  position: absolute;
+  top: calc(max(var(--safe-top), 12px) + 46px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 26px);
+  z-index: 13;
+  pointer-events: none;
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: rgba(11, 23, 42, 0.9);
+  border: 1px solid rgba(255, 184, 77, 0.72);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+  color: #ffe6b3;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+}
+
+.top-status-bar.soft-dim {
+  opacity: 0.82;
+}
+
+.top-status-bar.fading {
+  opacity: 0;
+}
+
+.top-status-bar.hunt-bar {
+  background: rgba(58, 28, 10, 0.92);
+  border-color: #ff9c42;
+  color: #ffd699;
+  box-shadow: 0 0 16px rgba(255, 156, 66, 0.42);
+}
+
+/* 遗物详情悬浮卡（点击或悬停徽章时展示与三选一卡面完全一致的名称与效果） */
+#relic-tooltip {
+  position: absolute;
+  bottom: calc(max(calc(var(--safe-bottom) + 32px), var(--bottom-guard)) + 76px);
+  left: max(var(--safe-left), 17px);
+  right: max(var(--safe-right), 17px);
+  z-index: 15;
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: rgba(12, 24, 43, 0.96);
+  border: 1px solid rgba(226, 169, 59, 0.78);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  color: var(--ivory);
+  font-size: 11.5px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+#relic-tooltip .rt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+#relic-tooltip .rt-name {
+  font-weight: 800;
+  color: #ffe299;
+  font-size: 12.5px;
+}
+
+#relic-tooltip .rt-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(83, 216, 204, 0.18);
+  border: 1px solid rgba(83, 216, 204, 0.48);
+  color: #8bf7ed;
+}
+
+/* 遗物徽章移至底部归星舟下方窄带，彻底远离顶部炮口 LAUNCH_Y=132！ */
 #relic-strip {
   position: absolute;
   bottom: calc(max(calc(var(--safe-bottom) + 32px), var(--bottom-guard)) + 50px);
@@ -186,7 +285,7 @@ html, body {
   flex-wrap: nowrap;
   overflow-x: auto;
   gap: 5px;
-  z-index: 11;
+  z-index: 13;
   pointer-events: none;
   scrollbar-width: none;
 }
@@ -196,27 +295,36 @@ html, body {
 }
 
 .relic-pill {
+  font-family: inherit;
   font-size: 10px;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 3px 8px;
   border-radius: 99px;
-  background: rgba(16, 38, 60, 0.88);
+  background: rgba(16, 38, 60, 0.9);
   border: 1px solid rgba(83, 216, 204, 0.55);
   color: #bdf7f1;
   white-space: nowrap;
   flex-shrink: 0;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
-/* 顶部关卡轻提示条（紧贴 HUD 下方，开火立即淡出，绝不遮挡星钉） */
+.relic-pill.active {
+  border-color: #ffd369;
+  color: #ffe8b3;
+  background: rgba(42, 46, 32, 0.94);
+}
+
+/* 关卡轻提示条（置于炮口下方空域，绝不遮挡炮口与星钉） */
 #stage-toast {
   position: absolute;
-  top: calc(max(var(--safe-top), 12px) + 50px);
+  top: var(--toast-top, 168px);
   left: 20px;
   right: 20px;
   z-index: 14;
   pointer-events: none;
   text-align: center;
-  padding: 8px 14px;
+  padding: 7px 14px;
   border-radius: 11px;
   background: rgba(10, 21, 38, 0.88);
   border: 1px solid rgba(226, 169, 59, 0.72);
@@ -299,6 +407,21 @@ html, body {
 
 .pulse-btn.aim-fire .pulse-fill {
   opacity: 0;
+}
+
+.pulse-btn.reloading {
+  opacity: 0.72;
+  border-color: rgba(226, 169, 59, 0.5);
+  background: rgba(30, 38, 54, 0.92);
+  color: rgba(248, 240, 220, 0.82);
+  box-shadow: none;
+}
+
+.pulse-btn.aim-cancel {
+  border-color: #ff8e3c;
+  background: rgba(66, 32, 14, 0.94);
+  color: #ffd3a8;
+  box-shadow: 0 0 14px rgba(255, 142, 60, 0.35);
 }
 
 .relic-synergy {
@@ -539,6 +662,15 @@ html, body {
   backdrop-filter: blur(5px);
 }
 
+.modal-backdrop.modal-locked .brass-panel button {
+  opacity: 0.76;
+  cursor: wait;
+}
+
+.brass-panel button {
+  transition: opacity 0.18s ease, transform 0.12s ease, border-color 0.15s ease;
+}
+
 .brass-panel {
   width: 100%;
   max-width: 356px;
@@ -619,9 +751,15 @@ html, body {
   font-size: 19px;
 }
 
+.relic-body {
+  min-width: 0;
+  flex: 1;
+}
+
 .relic-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
