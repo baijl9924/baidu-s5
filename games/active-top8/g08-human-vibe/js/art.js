@@ -864,13 +864,16 @@
   /* ---------- Fuse Header ---------- */
 
   function renderFuseHeader(c, act, view, hudExtra) {
-    var rem = clamp(1 - act.elapsed / act.duration, 0, 1);
+    var isFrozen = (act.openingFreezeTimer || 0) > 0;
+    var isLocked = (act.inputLockTimer || 0) > 0;
+    var rem = isFrozen ? 1 : clamp(1 - act.elapsed / act.duration, 0, 1);
+    var remSec = Math.max(0, act.duration - act.elapsed);
     var hudClearCss = (view && view.cssH <= 460) ? 33 : 58;
     var fuseTopY = clamp((hudClearCss - view.offsetY) / view.scale, 16, 62);
     var bx = 24;
     var by = fuseTopY;
     var bw = 372;
-    var bh = 16;
+    var bh = 18;
 
     /* Pop-Comic Fever Edge Aura (strictly inside logical frame, zero layout intrusion!) */
     if (hudExtra && hudExtra.feverTier >= 1) {
@@ -891,71 +894,118 @@
       c.restore();
     }
 
-    drawComicBoxOn(c, bx, by, bw, bh, 8, '#FFFFFF', INK, 3);
-    roundRectPath(c, bx + 2, by + 2, Math.max(8, (bw - 4) * rem), bh - 4, 6);
-    c.fillStyle = rem < 0.28 ? '#FF3D5A' : act.meta.accent;
-    c.fill();
+    drawComicBoxOn(c, bx, by, bw, bh, 9, '#FFFFFF', INK, 3);
+    roundRectPath(c, bx + 2, by + 2, Math.max(8, (bw - 4) * rem), bh - 4, 7);
+    if (isFrozen) {
+      c.fillStyle = isLocked ? '#FFD93D' : '#2ED8A3';
+      c.fill();
+      /* Crisp animated barber-pole ready stripes indicating timer freeze */
+      c.save();
+      c.clip();
+      c.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+      c.lineWidth = 6;
+      var stripeShift = ((act.visualTime || 0) * 44) % 24;
+      c.beginPath();
+      for (var sx = bx - 24 + stripeShift; sx < bx + bw + 24; sx += 24) {
+        c.moveTo(sx, by);
+        c.lineTo(sx - 12, by + bh);
+      }
+      c.stroke();
+      c.restore();
+      c.font = '900 10.5px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = INK;
+      c.fillText(isLocked ? '⏸ 切幕预备 · 倒计时暂停' : '▶ 准备就绪 · 操作立即开表！', bx + bw * 0.5, by + bh * 0.5 + 0.5);
+    } else {
+      c.fillStyle = rem < 0.28 ? '#FF3D5A' : act.meta.accent;
+      c.fill();
+      /* Crisp digital remaining countdown inside fuse bar */
+      c.font = '900 10.5px system-ui, sans-serif';
+      c.textAlign = 'right';
+      c.textBaseline = 'middle';
+      c.save();
+      c.lineJoin = 'round';
+      c.lineWidth = 3.2;
+      c.strokeStyle = INK;
+      var secTxt = remSec.toFixed(1) + 's';
+      c.strokeText(secTxt, bx + bw - 8, by + bh * 0.5 + 0.5);
+      c.fillStyle = '#FFFFFF';
+      c.fillText(secTxt, bx + bw - 8, by + bh * 0.5 + 0.5);
+      c.restore();
+    }
 
     var tag = act.meta.goalText;
-    if (act.actIndex === 0) tag = '进度 ' + Math.round(act.dist) + '%';
-    else if (act.actIndex === 1) tag = '刷梗 ' + Math.round(act.vibeMeter) + '%';
+    if (act.actIndex === 0) tag = '冲刺 ' + Math.round(act.dist) + '/100%';
+    else if (act.actIndex === 1) tag = act.vibeMeter >= 60 ? ('刷梗 ' + Math.round(act.vibeMeter) + '% ✓') : ('刷梗 ' + Math.round(act.vibeMeter) + '/60%');
     else if (act.actIndex === 2) tag = '击破 ' + act.hits + '/' + act.goalHits;
     else if (act.actIndex === 3) tag = '大肉 ' + act.caughtMeat + '/' + act.goalMeat;
     else if (act.actIndex === 4) tag = '甩锅 ' + act.hits + '/' + act.goalHits;
     else if (act.actIndex === 5) tag = '撕下 ' + act.peeledCount + '/' + act.goalPeel;
-    else if (act.actIndex === 6) tag = act.lockedSolution ? '补丁 99.9%' : '破局 99.9%';
-    else if (act.actIndex === 7) tag = '充气 ' + Math.round(act.inflation) + '%';
+    else if (act.actIndex === 6) tag = act.smashCount > 0 ? ('裂纹 ' + act.smashCount + '/' + act.smashGoal) : (act.progressPct >= 100 ? ('突破 ' + Math.round(act.progressPct) + '%') : (act.lockedSolution ? '补丁 99.9%' : '破局 99.9%'));
+    else if (act.actIndex === 7) tag = '充气 ' + Math.round(act.inflation) + '/100%';
 
-    var pillY = by + 21;
-    drawComicBoxOn(c, 24, pillY, 108, 25, 8, '#FFFFFF', INK, 2);
-    c.font = '900 12px system-ui, sans-serif';
+    var pillY = by + 22;
+    drawComicBoxOn(c, 24, pillY, 122, 24, 8, '#FFFFFF', INK, 2);
+    c.font = '900 11.5px system-ui, sans-serif';
     c.fillStyle = INK;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(tag, 78, pillY + 12.5);
+    c.fillText(tag, 85, pillY + 12.5, 114);
 
-    drawComicBoxOn(c, 138, pillY, 258, 25, 8, act.meta.accentSoft || '#FFECCF', INK, 2);
-    c.font = '800 11px system-ui, sans-serif';
+    drawComicBoxOn(c, 150, pillY, 246, 24, 8, act.meta.accentSoft || '#FFECCF', INK, 2);
+    c.font = '800 10.5px system-ui, sans-serif';
     c.fillStyle = INK;
     var hintStr = (view && view.preferKeyHint && act.meta.keyHint) ? act.meta.keyHint : act.meta.shortHint;
-    c.fillText(hintStr, 267, pillY + 12.5, 248);
+    c.fillText(hintStr, 273, pillY + 12.5, 236);
 
-    /* Row 3: Compact Vibe Fever Gauge + Clutch Shield / Mutator Status (cleanly above y=144!) */
+    /* Row 3: Compact Fever Gauge + Live Synced Pass/Score Tally + Shield Status (cleanly above y=132!) */
     if (hudExtra) {
       var fv = clamp(Math.round(hudExtra.fever || 0), 0, 100);
       var fTier = hudExtra.feverTier || 0;
-      var rowY = pillY + 29;
-      var fw = 242;
+      var rowY = pillY + 28;
+      var fw = 152;
       drawComicBoxOn(c, 24, rowY, fw, 20, 9, '#1D1D2C', INK, 2, 2.2);
       if (fv > 0) {
         roundRectPath(c, 26, rowY + 2, Math.max(10, (fw - 4) * (fv / 100)), 16, 7);
         c.fillStyle = fTier >= 2 ? '#FF3D5A' : (fTier === 1 ? '#FF9F1C' : '#FFD93D');
         c.fill();
       }
-      c.font = '900 11px system-ui, sans-serif';
+      c.font = '900 10.5px system-ui, sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       var feverLabel = fTier >= 2
-        ? '★ MAX 影帝狂热 ×3！'
-        : (fTier === 1 ? ('🔥 狂热 ×2 上头 ' + fv + '%') : ('🔥 活人狂热 ' + fv + '%'));
+        ? '★ MAX 狂热 ×3'
+        : (fTier === 1 ? ('🔥 狂热×2 ' + fv + '%') : ('🔥 狂热 ' + fv + '%'));
       c.save();
       c.lineJoin = 'round';
       c.miterLimit = 2;
-      c.lineWidth = 3.6;
+      c.lineWidth = 3.4;
       c.strokeStyle = INK;
       c.strokeText(feverLabel, 24 + fw * 0.5, rowY + 10.5);
       c.fillStyle = '#FFFFFF';
       c.fillText(feverLabel, 24 + fw * 0.5, rowY + 10.5);
       c.restore();
 
-      var shBg = hudExtra.shield ? '#2ED8A3' : '#FFF8E7';
-      drawComicBoxOn(c, 272, rowY, 124, 20, 9, shBg, INK, 2, 2.2);
+      /* Live Synced Pass Count + Total Score Pill (100% single source of truth!) */
+      var winsVal = hudExtra.wins || 0;
+      var scoreVal = hudExtra.score || 0;
+      var tallyTxt = hudExtra.mode === 'endless'
+        ? ('过' + winsVal + '幕 · ' + scoreVal + '分')
+        : ('过' + winsVal + '/8 · ' + scoreVal + '分');
+      drawComicBoxOn(c, 180, rowY, 112, 20, 9, '#FFF8E7', INK, 2, 2.2);
       c.font = '900 10.5px system-ui, sans-serif';
       c.fillStyle = INK;
+      c.fillText(tallyTxt, 236, rowY + 10.5, 104);
+
+      var shBg = hudExtra.shield ? '#2ED8A3' : '#FFFFFF';
+      drawComicBoxOn(c, 296, rowY, 100, 20, 9, shBg, INK, 2, 2.2);
+      c.font = '900 10px system-ui, sans-serif';
+      c.fillStyle = INK;
       var rightTxt = hudExtra.shield
-        ? '🛡 体面急救盾'
+        ? '🛡 体面盾就位'
         : ((hudExtra.mutator && hudExtra.mutator.id !== 'standard') ? hudExtra.mutator.shortLabel + '×' + hudExtra.mutator.scoreMult : '满狂热赠🛡盾');
-      c.fillText(rightTxt, 334, rowY + 10.5, 116);
+      c.fillText(rightTxt, 346, rowY + 10.5, 92);
 
       /* Flying pop-comic audience danmaku (strictly in safe corridor y=136..142) */
       var dmList = hudExtra.danmaku;
@@ -986,7 +1036,7 @@
 
     /* Comic sun with warm rays */
     c.save();
-    c.translate(348, 224);
+    c.translate(348, 240);
     c.strokeStyle = 'rgba(255, 180, 40, 0.55)';
     c.lineWidth = 3;
     c.beginPath();
@@ -1069,38 +1119,59 @@
       }
     }
 
-    /* Mini campus route strip — progress track strictly inside x=[78, 310] so labels stay crisp! */
-    drawComicBoxOn(c, 36, 138, 348, 24, 12, '#FFFFFF', INK, 2);
-    var rtX = 78;
-    var rtW = 232;
+    /* Mini campus route strip with explicit 100% finish threshold flag, puddle markers & step progress! */
+    drawComicBoxOn(c, 24, 138, 372, 26, 12, '#FFFFFF', INK, 2);
+    var rtX = 68;
+    var rtW = 218;
     var rtRatio = clamp(act.dist / act.goalDist, 0, 1);
-    roundRectPath(c, rtX, 144, rtW, 12, 6);
+    roundRectPath(c, rtX, 145, rtW, 12, 6);
     c.fillStyle = '#EFE9D9';
     c.fill();
     c.lineWidth = 1.6;
     c.strokeStyle = 'rgba(29,29,44,0.35)';
     c.stroke();
-    if (rtRatio > 0.005) {
-      c.fillStyle = '#2ED8A3';
-      roundRectPath(c, rtX + 1.5, 145.5, Math.max(8, (rtW - 3) * rtRatio), 9, 4.5);
+    /* Upcoming puddle pips on route bar */
+    for (var rpIdx = 0; rpIdx < act.puddles.length; rpIdx++) {
+      var ppX = rtX + (act.puddles[rpIdx] / act.goalDist) * rtW;
+      c.fillStyle = act.hitPuddles[rpIdx] ? '#9AA5B4' : '#3A86FF';
+      c.beginPath();
+      c.arc(ppX, 151, 3.2, 0, Math.PI * 2);
       c.fill();
     }
+    if (rtRatio > 0.005) {
+      c.fillStyle = rtRatio >= 0.85 ? '#FF5A5F' : '#2ED8A3';
+      roundRectPath(c, rtX + 1.5, 146.5, Math.max(8, (rtW - 3) * rtRatio), 9, 4.5);
+      c.fill();
+    }
+    /* Explicit 100% Pass Threshold Flag at right end of route bar */
+    c.strokeStyle = '#FF3D5A';
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(rtX + rtW, 142); c.lineTo(rtX + rtW, 160);
+    c.stroke();
+    c.fillStyle = '#FF3D5A';
+    c.beginPath();
+    c.moveTo(rtX + rtW, 142); c.lineTo(rtX + rtW + 9, 146); c.lineTo(rtX + rtW, 150);
+    c.closePath();
+    c.fill();
+
     /* Golden runner progress bead */
     c.fillStyle = '#FFD93D';
     c.strokeStyle = INK;
     c.lineWidth = 2;
     c.beginPath();
-    c.arc(rtX + rtW * rtRatio, 150, 6.2, 0, Math.PI * 2);
+    c.arc(rtX + rtW * rtRatio, 151, 6.2, 0, Math.PI * 2);
     c.fill();
     c.stroke();
 
-    c.font = '900 11px system-ui, sans-serif';
+    c.font = '900 10.5px system-ui, sans-serif';
     c.fillStyle = INK;
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    c.fillText('宿舍', 46, 150);
+    c.fillText('宿舍', 34, 151);
     c.textAlign = 'right';
-    c.fillText('早八大门', 374, 150);
+    c.fillStyle = rtRatio >= 0.9 ? '#169870' : '#D93B47';
+    c.fillText(Math.round(act.dist) + '%/100%', 386, 151);
 
     /* Full-bleed campus running track */
     c.fillStyle = '#F2B880';
@@ -1191,6 +1262,14 @@
       c.textAlign = 'center';
       c.fillText(jumpHint, 88, 185);
     }
+    /* Live step counter & per-step gain feedback pill */
+    var stepPillFill = (act.stepGainFlash || 0) > 0.15 ? '#FFD93D' : '#FFFFFF';
+    drawComicBoxOn(c, 254, 172, 142, 26, 9, stepPillFill, INK, 2);
+    c.font = '900 11px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('已迈 ' + act.steps + ' 步 · 过关 100%', 325, 185);
 
     var lp = act.leftPad;
     var rp = act.rightPad;
@@ -1245,12 +1324,53 @@
     c.fillStyle = act.teacherState === 'look' ? '#FFD93D' : 'rgba(255,255,255,0.78)';
     c.fillText(act.teacherState === 'writing' ? '刷刷写板书中...' : (act.teacherState === 'warn' ? '好像有人在偷笑?!' : '抓到你玩手机了!'), 48, 250);
 
-    /* Full-Arm 3-State Math Teacher */
+    /* Full-Arm 3-State Math Teacher + Crisp Green -> Yellow -> Red Suspicion/Alert Ring */
     var tx = 312;
     var ty = 264;
-    var tShake = act.teacherState === 'warn' ? Math.sin(act.elapsed * 65) * 4.5 : 0;
+    var susp = clamp(act.suspicion || 0, 0, 1);
+    var isRedAlert = act.teacherState === 'look' || (act.teacherState === 'warn' && susp >= 0.78);
+    var isYellowAlert = !isRedAlert && (act.teacherState === 'warn' || susp >= 0.40);
+    var ringColor = isRedAlert ? '#FF3D5A' : (isYellowAlert ? '#FFD93D' : '#2ED8A3');
+    var tShake = act.teacherState === 'warn' ? Math.sin((act.visualTime || act.elapsed) * 65) * 4.5 : (isYellowAlert ? Math.sin((act.visualTime || act.elapsed) * 28) * 1.6 : 0);
+
+    /* Subtle crimson screen-edge warning pulse during red-alert warn window */
+    if (act.teacherState === 'warn' && susp >= 0.72) {
+      c.save();
+      c.strokeStyle = 'rgba(255, 61, 90, ' + (0.35 + 0.35 * Math.sin((act.visualTime || act.elapsed) * 24)).toFixed(2) + ')';
+      c.lineWidth = 10;
+      c.strokeRect(5, 5, LW - 10, LH - 10);
+      c.restore();
+    }
+
     c.save();
     c.translate(tx + tShake, ty);
+
+    /* Green -> Yellow -> Red Circular Suspicion/Alert Ring around teacher's head */
+    var ringY = -44;
+    var ringR = 31;
+    var arcFrac = act.teacherState === 'look'
+      ? clamp(act.stateTimer / Math.max(0.1, act.lookDur || 1.0), 0, 1)
+      : clamp(susp, 0.06, 1);
+    c.save();
+    c.beginPath();
+    c.arc(0, ringY, ringR, 0, Math.PI * 2);
+    c.strokeStyle = 'rgba(29, 29, 44, 0.42)';
+    c.lineWidth = 9;
+    c.stroke();
+    c.beginPath();
+    c.arc(0, ringY, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * arcFrac);
+    c.strokeStyle = INK;
+    c.lineWidth = 9.5;
+    c.lineCap = 'round';
+    c.stroke();
+    c.beginPath();
+    c.arc(0, ringY, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * arcFrac);
+    c.strokeStyle = ringColor;
+    c.lineWidth = 5.5;
+    c.lineCap = 'round';
+    c.stroke();
+    c.restore();
+
     if (act.teacherState === 'writing') {
       /* Connected raised dark suit arm holding chalk up to board! */
       var chalkY = -34 + Math.sin(act.chalkPhase) * 6;
@@ -1301,21 +1421,29 @@
       c.fillStyle = '#2B2B3A';
       c.fill();
       c.stroke();
+      /* Crisp green/yellow status badge above teacher */
+      drawComicBoxOn(c, -42, -106, 84, 24, 8, isYellowAlert ? '#FFD93D' : '#2ED8A3', INK, 2, 2);
+      c.fillStyle = INK;
+      c.font = '900 11px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(isYellowAlert ? '▲ 警惕准备' : '● 安心偷刷', 0, -94);
     } else if (act.teacherState === 'warn') {
       c.beginPath();
       c.arc(-6, -46, 17, Math.PI * 0.5, Math.PI * 1.9);
       c.fillStyle = '#2B2B3A';
       c.fill();
-      /* Side eye peeking + red starburst ! */
+      /* Side eye peeking + escalating Yellow -> Red warning badge */
       c.fillStyle = INK;
       c.beginPath();
       c.arc(10, -44, 2.5, 0, Math.PI * 2);
       c.fill();
-      drawComicBoxOn(c, -22, -108, 44, 40, 10, '#FF3D5A', INK, 3);
-      c.fillStyle = '#FFFFFF';
-      c.font = '900 26px system-ui, sans-serif';
+      drawComicBoxOn(c, -48, -110, 96, 30, 9, isRedAlert ? '#FF3D5A' : '#FF9F1C', INK, 3);
+      c.fillStyle = isRedAlert ? '#FFFFFF' : INK;
+      c.font = '900 13px system-ui, sans-serif';
       c.textAlign = 'center';
-      c.fillText('!', 0, -87);
+      c.textBaseline = 'middle';
+      c.fillText(isRedAlert ? '!! 快松手!' : '! 即将回头', 0, -95);
     } else {
       c.fillStyle = '#2B2B3A';
       c.beginPath();
@@ -1332,21 +1460,22 @@
       c.arc(-9, -44, 2.6, 0, Math.PI * 2);
       c.arc(9, -44, 2.6, 0, Math.PI * 2);
       c.fill();
-      drawComicBoxOn(c, -40, -106, 80, 26, 8, '#FF3D5A', INK, 2);
+      drawComicBoxOn(c, -44, -108, 88, 28, 8, '#FF3D5A', INK, 2);
       c.fillStyle = '#FFFFFF';
-      c.font = '900 13px system-ui, sans-serif';
+      c.font = '900 12.5px system-ui, sans-serif';
       c.textAlign = 'center';
-      c.fillText('盯着你！', 0, -93);
+      c.textBaseline = 'middle';
+      c.fillText('盯着你!别碰', 0, -94);
     }
     c.restore();
 
-    /* Vibe progress bar with 60% triangle pointer ABOVE bar (ZERO vertical line cutting text!) */
+    /* Vibe progress bar with explicit 60% pass line + 100% perfect star */
     var barX = 36;
     var barY = 314;
     var barW = 348;
     var passX = barX + 3 + 342 * 0.6;
     /* Red pass-line flag above bar */
-    c.fillStyle = '#FF3D5A';
+    c.fillStyle = act.vibeMeter >= 60 ? '#2ED8A3' : '#FF3D5A';
     c.strokeStyle = INK;
     c.lineWidth = 2;
     c.beginPath();
@@ -1361,10 +1490,25 @@
     roundRectPath(c, barX + 3, barY + 3, Math.max(10, 342 * (act.vibeMeter / 100)), 18, 9);
     c.fillStyle = act.vibeMeter >= 60 ? '#2ED8A3' : '#FFD93D';
     c.fill();
+    /* Crisp dashed 60% pass threshold tick inside bar */
+    c.save();
+    c.strokeStyle = INK;
+    c.lineWidth = 2;
+    c.setLineDash([3, 3]);
+    c.beginPath();
+    c.moveTo(passX, barY + 2);
+    c.lineTo(passX, barY + 22);
+    c.stroke();
+    c.setLineDash(DASH_NONE);
+    c.restore();
     c.font = '900 11.5px system-ui, sans-serif';
     c.fillStyle = INK;
     c.textAlign = 'center';
-    c.fillText('摸鱼活人度 ' + Math.round(act.vibeMeter) + '% (达标线 60%)', 210, barY + 12.5);
+    c.textBaseline = 'middle';
+    var act2BarTxt = act.vibeMeter >= 60
+      ? ('✓ 已过关 ' + Math.round(act.vibeMeter) + '% (冲100%满分★)')
+      : ('摸鱼进度 ' + Math.round(act.vibeMeter) + '% / 过关线 60%');
+    c.fillText(act2BarTxt, 210, barY + 12.5);
 
     /* Protagonist behind desk */
     var mExpr = act.blushTimer > 0 ? 'blush' : (act.holding ? 'happy' : 'angel');
@@ -1577,7 +1721,7 @@
       c.fill();
     }
 
-    /* Wood-grain Y Slingshot with tactile grip tape + live pre-aiming while previous shot flies! */
+    /* Wood-grain Y Slingshot + Unmistakable Pull-Back Arrow + Dotted Aim Preview + Target Lock-On */
     var ax = act.anchorX;
     var ay = act.anchorY;
     var isDraggingSling = act.dragging && act.dragTarget === 'slingshot';
@@ -1592,8 +1736,9 @@
       pullX = ax - Math.cos(act.aimAngle) * kbPullDist;
       pullY = Math.max(ay - 10, ay - Math.sin(act.aimAngle) * kbPullDist);
     }
+    var aimInfo = (root && root.VibeActs && root.VibeActs.computeAct3Aim) ? root.VibeActs.computeAct3Aim(act) : null;
     var pullLen = Math.hypot(ax - pullX, ay - pullY);
-    var isChargingFull = (isDraggingSling && pullLen >= act.maxPull * 0.85) || (isKbAiming && act.kbChargeTime >= 0.36);
+    var isChargingFull = aimInfo ? !!aimInfo.isCharged : ((isDraggingSling && pullLen >= act.maxPull * 0.84) || (isKbAiming && act.kbChargeTime >= 0.36));
 
     c.strokeStyle = INK;
     c.lineWidth = 15;
@@ -1631,56 +1776,176 @@
     c.moveTo(ax - 50, ay - 20); c.lineTo(pullX, pullY); c.lineTo(ax + 50, ay - 20);
     c.stroke();
 
-    /* Trajectory preview (always visible when ready OR actively pre-aiming next shot!) */
+    /* Unmistakable Pull-Back Arrow (idle) OR live tension/flick arrow (aiming)! */
+    var tAnim = act.visualTime || act.elapsed || 0;
+    if (!isDraggingSling && !isKbAiming) {
+      var arrowBob = Math.sin(tAnim * 5.2) * 5;
+      c.save();
+      c.strokeStyle = INK;
+      c.lineWidth = 6.5;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(ax, ay + 24);
+      c.lineTo(ax, ay + 54 + arrowBob);
+      c.stroke();
+      c.strokeStyle = '#FF5A5F';
+      c.lineWidth = 3.5;
+      c.stroke();
+      /* Bold downward arrowhead */
+      c.fillStyle = '#FF5A5F';
+      c.strokeStyle = INK;
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.moveTo(ax, ay + 66 + arrowBob);
+      c.lineTo(ax - 11, ay + 49 + arrowBob);
+      c.lineTo(ax + 11, ay + 49 + arrowBob);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.restore();
+    } else if (isDraggingSling && act.dragMode === 'pullback' && pullLen >= 10) {
+      /* Bold pull-back tension vector arrow from anchor to pulled pouch */
+      c.save();
+      c.strokeStyle = isChargingFull ? '#FF3D5A' : '#FF9F1C';
+      c.lineWidth = 4;
+      c.setLineDash([6, 4]);
+      c.beginPath();
+      c.moveTo(ax, ay);
+      c.lineTo(pullX, pullY);
+      c.stroke();
+      c.setLineDash(DASH_NONE);
+      var pAng = Math.atan2(pullY - ay, pullX - ax);
+      c.translate(pullX, pullY);
+      c.rotate(pAng);
+      c.fillStyle = isChargingFull ? '#FF3D5A' : '#FF9F1C';
+      c.strokeStyle = INK;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(10, 0); c.lineTo(-4, -7); c.lineTo(-4, 7);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.restore();
+    } else if (isDraggingSling && act.dragMode === 'flick') {
+      /* Upward flick direction arrow */
+      c.save();
+      c.strokeStyle = '#2ED8A3';
+      c.lineWidth = 4;
+      c.setLineDash([6, 4]);
+      c.beginPath();
+      c.moveTo(act.dragStartX, act.dragStartY);
+      c.lineTo(act.pointerX, act.pointerY);
+      c.stroke();
+      c.setLineDash(DASH_NONE);
+      c.restore();
+    }
+
+    /* High-contrast Dotted Trajectory Preview + Live Bubble Lock-On Reticle! */
     var showSlingControls = !act.projectile || isDraggingSling || isKbAiming;
-    if (showSlingControls) {
-      var aimVx = 0;
-      var aimVy = 0;
-      var showArc = false;
-      if (isDraggingSling) {
-        var dx = ax - pullX;
-        var dy = ay - pullY;
-        if (pullLen >= 12) {
-          var spd = clamp(pullLen * 9.8, 440, 880);
-          aimVx = (dx / pullLen) * spd;
-          aimVy = Math.min(-360, (dy / pullLen) * spd);
-          showArc = true;
-        }
-      } else if (isKbAiming) {
-        var kbSpd = isChargingFull ? 880 : clamp(660 + act.kbChargeTime * 600, 660, 840);
-        aimVx = Math.cos(act.aimAngle) * kbSpd;
-        aimVy = Math.sin(act.aimAngle) * kbSpd;
-        showArc = true;
-      } else {
-        aimVx = Math.cos(act.aimAngle) * 780;
-        aimVy = Math.sin(act.aimAngle) * 780;
-        showArc = true;
-      }
+    if (showSlingControls && aimInfo) {
+      var aimVx = aimInfo.vx;
+      var aimVy = aimInfo.vy;
+      var showArc = aimInfo.active || (!isDraggingSling && !isKbAiming);
       if (showArc) {
         var lastPx = ax;
         var lastPy = ay;
-        c.fillStyle = isChargingFull ? '#FF5A5F' : ((isDraggingSling || isKbAiming) ? '#3A86FF' : 'rgba(58, 134, 255, 0.56)');
-        for (var step = 1; step <= 8; step++) {
-          var tt = step * 0.06;
+        var lockedBubbles = [];
+        var pierceBudget = isChargingFull ? 1 : 0;
+        var dotCol = isChargingFull ? '#FF3D5A' : ((isDraggingSling || isKbAiming) ? '#3A86FF' : 'rgba(58, 134, 255, 0.72)');
+        for (var step = 1; step <= 12; step++) {
+          var tt = step * 0.048;
           var px = ax + aimVx * tt;
           var py = ay + aimVy * tt + 0.5 * 380 * tt * tt;
+          if (py < 130 || px < 18 || px > LW - 18) break;
+          var dotR = Math.max(2.6, (isChargingFull ? 6.2 : 5.2) - step * 0.24);
+          c.fillStyle = '#FFFFFF';
           c.beginPath();
-          c.arc(px, py, (isChargingFull ? 6 : 5) - step * 0.35, 0, Math.PI * 2);
+          c.arc(px, py, dotR + 2, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = dotCol;
+          c.beginPath();
+          c.arc(px, py, dotR, 0, Math.PI * 2);
           c.fill();
           lastPx = px;
           lastPy = py;
+
+          /* Check predicted collision with alive bubbles for instant visual lock-on */
+          var hitNow = false;
+          for (var bi = 0; bi < act.bubbles.length; bi++) {
+            var bb = act.bubbles[bi];
+            if (!bb.alive || lockedBubbles.indexOf(bb) !== -1) continue;
+            if (Math.hypot(px - bb.x, py - bb.y) <= bb.r + 22) {
+              lockedBubbles.push(bb);
+              if (pierceBudget > 0) {
+                pierceBudget--;
+              } else {
+                hitNow = true;
+                break;
+              }
+            }
+          }
+          if (hitNow) break;
         }
-        var tipAngle = Math.atan2(aimVy + 380 * (8 * 0.06), aimVx);
+        var tipAngle = Math.atan2(aimVy + 380 * (12 * 0.048), aimVx);
         c.save();
         c.translate(lastPx, lastPy);
         c.rotate(tipAngle);
+        c.fillStyle = dotCol;
+        c.strokeStyle = INK;
+        c.lineWidth = 1.8;
         c.beginPath();
-        c.moveTo(9, 0); c.lineTo(-5, -6); c.lineTo(-5, 6);
+        c.moveTo(10, 0); c.lineTo(-5, -6.5); c.lineTo(-5, 6.5);
         c.closePath();
         c.fill();
+        c.stroke();
         c.restore();
+
+        /* Draw pulsing lock-on reticle on predicted target bubble(s)! */
+        for (var li = 0; li < lockedBubbles.length; li++) {
+          var lb = lockedBubbles[li];
+          c.save();
+          c.translate(lb.x, lb.y);
+          c.strokeStyle = isChargingFull ? '#FF3D5A' : '#FFD93D';
+          c.lineWidth = 3.2;
+          c.setLineDash([6, 4]);
+          c.beginPath();
+          c.arc(0, 0, 44 + Math.sin(tAnim * 14) * 3, 0, Math.PI * 2);
+          c.stroke();
+          c.setLineDash(DASH_NONE);
+          c.restore();
+        }
       }
     }
+
+    /* Compact Left/Right Goal Threshold & Gesture Pills cleanly below bubbles (y=364, zero overlap with pulled pouch!) */
+    drawComicBoxOn(c, 18, 364, 152, 26, 9, 'rgba(255,255,255,0.94)', INK, 2, 2);
+    c.font = '900 10.5px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText('过关目标', 27, 377);
+    for (var gp = 0; gp < act.goalHits; gp++) {
+      var pipX = 86 + gp * 17;
+      c.fillStyle = gp < act.hits ? '#2ED8A3' : '#EFE9D9';
+      c.strokeStyle = INK;
+      c.lineWidth = 1.8;
+      c.beginPath();
+      c.arc(pipX, 377, 5.8, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+    }
+
+    var rightPillBg = isChargingFull ? '#FF3D5A' : (isDraggingSling ? '#FFD93D' : 'rgba(255,255,255,0.94)');
+    drawComicBoxOn(c, 250, 364, 152, 26, 9, rightPillBg, INK, 2, 2);
+    c.font = '900 10.5px system-ui, sans-serif';
+    c.fillStyle = isChargingFull ? '#FFFFFF' : INK;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    var powerPct = aimInfo ? Math.round((aimInfo.powerRatio || 0) * 100) : 0;
+    var slingStatus = isChargingFull
+      ? '★ 满弓穿透双杀!'
+      : (isDraggingSling ? (act.dragMode === 'flick' ? ('↑ 上划蓄力 ' + powerPct + '%') : ('↓ 拉弓蓄力 ' + powerPct + '%')) : '↓后拉 / ↑上划发射');
+    c.fillText(slingStatus, 326, 377, 142);
 
     /* Full untruncated Meme Ammo Pill in pouch (visible during pre-aim even while previous shot flies!) */
     var ammoFont = '900 12.5px system-ui, sans-serif';
@@ -1705,6 +1970,11 @@
         c.font = '900 10.5px system-ui, sans-serif';
         c.fillStyle = '#FFFFFF';
         c.fillText('满弓穿透!', pullX, pullY - 36);
+      } else if (act.projectile && !isDraggingSling) {
+        drawComicBoxOn(c, pullX - 46, pullY - 44, 92, 18, 8, '#3A86FF', INK, 1.5, 1.8);
+        c.font = '900 9.5px system-ui, sans-serif';
+        c.fillStyle = '#FFFFFF';
+        c.fillText('可提前预瞄!', pullX, pullY - 35);
       }
       c.restore();
     }
@@ -1949,13 +2219,19 @@
     c.stroke();
     c.restore();
 
-    /* Crisp white pill legend (clear contrast) */
-    drawComicBoxOn(c, 52, 591, 316, 24, 12, '#FFFFFF', INK, 2, 2);
-    c.font = '900 11.5px system-ui, sans-serif';
+    /* Crisp white pill legend with live meat progress fill & hazard limit */
+    var meatPct = clamp(act.caughtMeat / Math.max(1, act.goalMeat), 0, 1);
+    drawComicBoxOn(c, 36, 591, 348, 26, 12, '#FFFFFF', INK, 2, 2);
+    if (meatPct > 0) {
+      roundRectPath(c, 38, 593, Math.max(10, 344 * meatPct), 22, 10);
+      c.fillStyle = meatPct >= 0.75 ? 'rgba(46, 216, 163, 0.45)' : 'rgba(255, 217, 61, 0.48)';
+      c.fill();
+    }
+    c.font = '900 11px system-ui, sans-serif';
     c.fillStyle = INK;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText('红烧肉/鸡腿/肘子 ✓   青椒/香菜 ✗ (' + act.caughtBomb + '/2)', 210, 603);
+    c.fillText('大肉 ' + act.caughtMeat + '/' + act.goalMeat + ' 过关   |   青椒/香菜 ✗ ' + act.caughtBomb + '/' + act.maxBomb, 210, 604);
   }
 
   function renderAct5(c, act, view, juice) {
@@ -2005,6 +2281,26 @@
     c.moveTo(42, 380); c.lineTo(378, 380);
     c.stroke();
     c.setLineDash(DASH_NONE);
+
+    /* Explicit Act 5 pass-threshold pips & miss limit pill cleanly in open table lane (y=248) */
+    drawComicBoxOn(c, 74, 246, 272, 24, 11, 'rgba(255,255,255,0.92)', INK, 2, 2);
+    c.font = '900 10.5px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText('甩锅过关', 84, 258);
+    for (var hp = 0; hp < act.goalHits; hp++) {
+      c.fillStyle = hp < act.hits ? '#2ED8A3' : '#EFE9D9';
+      c.strokeStyle = INK;
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(140 + hp * 16, 258, 5.2, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+    }
+    c.textAlign = 'right';
+    c.fillStyle = act.misses >= 2 ? '#FF3D5A' : '#5B5B76';
+    c.fillText(act.hits + '/' + act.goalHits + ' · 漏接 ' + act.misses + '/' + act.maxMisses, 336, 258);
 
     /* Endless Tier >= 1 Moving Iced-Americano Table Bumper */
     if (act.coffeeBumper) {
@@ -2335,7 +2631,7 @@
       drawMascotOn(c, 123, 318, 0.72, 'dizzy', -0.08, '#FFD93D');
     }
 
-    /* Caption & live dropping likes */
+    /* Caption, live dropping likes & explicit Act 6 peel threshold badge */
     c.textAlign = 'left';
     c.fillStyle = INK;
     c.font = '800 12px system-ui, sans-serif';
@@ -2343,6 +2639,19 @@
     c.fillStyle = act.likesCount < 100 ? '#5B5B76' : '#FF5A5F';
     c.font = '900 14px system-ui, sans-serif';
     c.fillText('♥ ' + (act.likesCount >= 999 ? '999+' : act.likesCount) + ' 赞', 54, 582);
+
+    var peelPct = clamp(act.peeledCount / Math.max(1, act.goalPeel), 0, 1);
+    drawComicBoxOn(c, 224, 569, 144, 25, 10, '#FFF8E7', INK, 2, 2);
+    if (peelPct > 0) {
+      roundRectPath(c, 226, 571, Math.max(8, 140 * peelPct), 21, 8);
+      c.fillStyle = '#2ED8A3';
+      c.fill();
+    }
+    c.font = '900 11px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('已撕 ' + act.peeledCount + '/' + act.goalPeel + ' 过关', 296, 582);
 
     /* Die-cut white-bordered stickers using hoisted zero-closure helper */
     for (var i = 0; i < act.stickers.length; i++) {
@@ -2613,6 +2922,19 @@
       c.stroke();
     }
 
+    /* Live Act 7 breakthrough threshold readout cleanly between bar and submit button */
+    var act7Status = '目标：用野路子突破 100% 过关！';
+    if (act.solution && act.solution !== 'timeout') act7Status = '★ 破局成功！100%+ 达标！';
+    else if (act.smashCount > 0) act7Status = '敲碎玻璃进度：' + act.smashCount + '/' + act.smashGoal + ' 拳破管！';
+    else if (act.barStretch > 0) act7Status = '强拽进度：' + act.progressPct.toFixed(1) + '% → 104% 破窗！';
+    else if (act.clockDragY < act.clockY - 4) act7Status = '向上撬表盘：改写截止时间！';
+    drawComicBoxOn(c, 74, 444, 272, 24, 9, '#FFF8E7', INK, 1.5, 1.8);
+    c.font = '900 11px system-ui, sans-serif';
+    c.fillStyle = act.solution ? '#169870' : '#4A4A62';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(act7Status, 210, 456, 258);
+
     /* Submit button — flips victorious emerald/gold during 0.85s break-out climax! */
     var sb = act.submitBtn;
     var sx = Math.sin(act.elapsed * 60) * sb.shake * 8;
@@ -2842,6 +3164,29 @@
       c.restore();
     }
 
+    /* Explicit 100% Target Burst Ring (exact burst radius r=156) + Radial Progress Arc! */
+    var targetR = 156;
+    var infFrac = clamp(act.inflation / Math.max(1, act.goalInflation), 0, 1);
+    c.save();
+    /* Dashed golden 100% burst threshold perimeter */
+    c.strokeStyle = 'rgba(255, 217, 61, 0.72)';
+    c.lineWidth = 3.2;
+    c.setLineDash([10, 7]);
+    c.beginPath();
+    c.arc(act.bubbleX, act.bubbleY, targetR, 0, Math.PI * 2);
+    c.stroke();
+    c.setLineDash(DASH_NONE);
+    /* Sweeping radial progress fill along the 100% target ring */
+    if (infFrac > 0.01) {
+      c.strokeStyle = infFrac >= 0.8 ? '#2ED8A3' : '#FFD93D';
+      c.lineWidth = 6;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.arc(act.bubbleX, act.bubbleY, targetR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * infFrac);
+      c.stroke();
+    }
+    c.restore();
+
     /* Translucent Radiant Golden Inflatable Bubble「爱你老己！」(hero remains visible through center!) */
     var r = 52 + (act.inflation / 100) * 104 + act.bubblePulse * 14;
     c.save();
@@ -2877,7 +3222,184 @@
     c.textBaseline = 'middle';
     c.fillText('爱你老己！', act.bubbleX, act.bubbleY - 6);
     c.font = '900 12px system-ui, sans-serif';
-    c.fillText('狂点撑爆！' + Math.round(act.inflation) + '%', act.bubbleX, act.bubbleY + 20);
+    c.fillText('狂点撑爆！' + Math.round(act.inflation) + '% / 100%', act.bubbleX, act.bubbleY + 20);
+    c.restore();
+
+    /* Bottom explicit 100% ring threshold pill cleanly above safe area (y=588) */
+    drawComicBoxOn(c, 74, 588, 272, 26, 11, '#FFFFFF', INK, 2, 2.2);
+    roundRectPath(c, 76, 590, Math.max(8, 268 * infFrac), 22, 9);
+    c.fillStyle = infFrac >= 0.8 ? 'rgba(46, 216, 163, 0.5)' : 'rgba(255, 217, 61, 0.55)';
+    c.fill();
+    c.font = '900 11px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('撑满金色虚线环即过关 · 当前 ' + Math.round(act.inflation) + '/100%', 210, 601);
+  }
+
+  /* ---------- Art-Consistent Pop-Comic Gesture Ghost Hint (Active during Opening Freeze & Fade-Out) ---------- */
+
+  function drawComicGhostHand(c, x, y, pressed, scale) {
+    var sc = (scale || 1) * (pressed ? 0.9 : 1.0);
+    c.save();
+    c.translate(x, y);
+    if (pressed) {
+      c.strokeStyle = '#FFD93D';
+      c.lineWidth = 3.2;
+      c.beginPath();
+      c.arc(0, -14, 18, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.scale(sc, sc);
+    /* Crisp cartoon white-gloved pointing hand */
+    c.fillStyle = '#FFFFFF';
+    c.strokeStyle = INK;
+    c.lineWidth = 2.8;
+    c.lineJoin = 'round';
+    c.beginPath();
+    c.moveTo(-5, -18);
+    c.quadraticCurveTo(-5, -26, 0, -26);
+    c.quadraticCurveTo(5, -26, 5, -18);
+    c.lineTo(5, -4);
+    c.lineTo(13, -4);
+    c.quadraticCurveTo(18, -4, 18, 2);
+    c.lineTo(18, 12);
+    c.quadraticCurveTo(18, 22, 6, 22);
+    c.lineTo(-6, 22);
+    c.quadraticCurveTo(-16, 22, -16, 11);
+    c.lineTo(-16, 2);
+    c.quadraticCurveTo(-16, -4, -10, -4);
+    c.lineTo(-5, -4);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    /* Cuff */
+    drawComicBoxOn(c, -11, 20, 22, 8, 3, '#FFD93D', INK, 0, 2);
+    c.restore();
+  }
+
+  function renderOpeningGuide(c, act, view) {
+    if (!act || act.done || act.outroTimer > 0 || act.burstDone) return;
+    var isFrozen = (act.openingFreezeTimer || 0) > 0;
+    var gTimer = act.ghostHintTimer || 0;
+    if (!isFrozen && gTimer <= 0.02) return;
+
+    var alpha = isFrozen ? 0.96 : clamp(gTimer / 0.9, 0, 0.96);
+    var t = act.visualTime || 0;
+    var idx = act.actIndex;
+    var label = (act.meta && act.meta.ghostLabel) || act.meta.shortHint || '';
+
+    c.save();
+    c.globalAlpha = alpha;
+
+    if (idx === 0) {
+      /* Act 1: Alternating Left/Right Foot Ghost Tap (offset slightly lower-right so L/R labels stay 100% readable) */
+      var altLeft = Math.floor(t / 0.42) % 2 === 0;
+      var tapX = (altLeft ? act.leftPad.x : act.rightPad.x) + 36;
+      var tapY = act.leftPad.y + 22;
+      var press = (t % 0.42) < 0.22;
+      drawComicGhostHand(c, tapX, tapY, press, 0.92);
+      drawComicBoxOn(c, 82, 492, 256, 26, 12, '#FFD93D', INK, 3, 2.4);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = INK;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(label, 210, 505, 242);
+    } else if (idx === 1) {
+      /* Act 2: Hold Phone -> Release on Yellow/Red Ring (positioned on lower phone half so status text stays unobstructed) */
+      var holdCycle = (t % 1.4) < 0.85;
+      drawComicGhostHand(c, 210, holdCycle ? 604 : 584, holdCycle, 0.94);
+      drawComicBoxOn(c, 74, 466, 272, 26, 12, holdCycle ? '#2ED8A3' : '#FF5A5F', INK, 3, 2.4);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = holdCycle ? INK : '#FFFFFF';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(holdCycle ? '👇 按住屏幕/空格 偷刷热梗' : '✋ 绿→黄→红警报 立刻松手!', 210, 479, 258);
+    } else if (idx === 2) {
+      /* Act 3: Animated Pull-Back Hand + Upward Flick Hint (auto-hides immediately when actively aiming!) */
+      if (!act.dragging && !act.kbCharging && act.projectilesFired === 0) {
+        var cyc = (t % 1.35) / 1.35;
+        var pullOff = cyc < 0.7 ? (cyc / 0.7) * 54 : 54 * (1 - (cyc - 0.7) / 0.3);
+        drawComicGhostHand(c, act.anchorX + 34, act.anchorY + 24 + pullOff, cyc < 0.72, 0.94);
+        drawComicBoxOn(c, 74, 434, 272, 26, 12, '#FFD93D', INK, 3, 2.4);
+        c.font = '900 11.5px system-ui, sans-serif';
+        c.fillStyle = INK;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText('↓ 向后拉弓松手  或  ↑ 向上快划发射', 210, 447, 258);
+      }
+    } else if (idx === 3) {
+      /* Act 4: Left-Right Tray Drag Ghost */
+      var swX = 210 + Math.sin(t * 4.4) * 66;
+      c.strokeStyle = '#FF5A5F';
+      c.lineWidth = 3.2;
+      c.setLineDash([6, 5]);
+      c.beginPath();
+      c.moveTo(132, 556); c.lineTo(288, 556);
+      c.stroke();
+      c.setLineDash(DASH_NONE);
+      drawComicGhostHand(c, swX, 566, true, 0.92);
+      drawComicBoxOn(c, 74, 496, 272, 26, 12, '#FFD93D', INK, 3, 2.4);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = INK;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('← 左右拖餐盘接 8 块肉 · 避青椒 →', 210, 509, 258);
+    } else if (idx === 4) {
+      /* Act 5: Left-Right Paddle Slide Ghost */
+      var padSwX = 210 + Math.sin(t * 4.6) * 66;
+      c.strokeStyle = '#FF5CA8';
+      c.lineWidth = 3.2;
+      c.setLineDash([6, 5]);
+      c.beginPath();
+      c.moveTo(132, 576); c.lineTo(288, 576);
+      c.stroke();
+      c.setLineDash(DASH_NONE);
+      drawComicGhostHand(c, padSwX, 586, true, 0.92);
+      drawComicBoxOn(c, 78, 512, 264, 26, 12, '#FFD93D', INK, 3, 2.4);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = INK;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('← 左右滑挡板 · 把锅狠狠弹回去 →', 210, 525, 250);
+    } else if (idx === 5) {
+      /* Act 6: Outward Sticker Peel Ghost */
+      var pProg = (t % 1.15) / 1.15;
+      var sx0 = 274;
+      var sy0 = 286;
+      c.strokeStyle = '#FF3D5A';
+      c.lineWidth = 3.2;
+      c.setLineDash([6, 4]);
+      c.beginPath();
+      c.moveTo(sx0, sy0); c.lineTo(sx0 + 54, sy0 - 44);
+      c.stroke();
+      c.setLineDash(DASH_NONE);
+      drawComicGhostHand(c, sx0 + pProg * 54, sy0 - pProg * 44, pProg < 0.8, 0.92);
+      drawComicBoxOn(c, 84, 510, 252, 26, 12, '#FFD93D', INK, 3, 2.4);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = INK;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('↗ 按贴纸箭头向外拖撕 (或按空格)', 210, 523, 238);
+    } else if (idx === 6) {
+      /* Act 7: Non-spoiler playful nudge */
+      drawComicBoxOn(c, 68, 474, 284, 26, 12, '#FFD93D', INK, 3, 2.4);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = INK;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(label, 210, 487, 270);
+    } else if (idx === 7) {
+      /* Act 8: Rapid Tap Pulse on Golden Bubble */
+      var pulseBeat = (t % 0.34) < 0.17;
+      drawComicGhostHand(c, act.bubbleX + 18, act.bubbleY + 46, pulseBeat, 0.98);
+      drawComicBoxOn(c, 74, 536, 272, 26, 12, '#FFD93D', INK, 3, 2.4);
+      c.font = '900 11.5px system-ui, sans-serif';
+      c.fillStyle = INK;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('👆 狂点 / 连按空格 撑爆至 100%！', 210, 549, 258);
+    }
     c.restore();
   }
 
@@ -3059,10 +3581,11 @@
     }
 
     c.save();
-    c.translate(210, 424);
+    c.translate(210, 412);
     c.scale(pop, pop);
     var hasBonus = res.scoreBonus > 0;
-    drawComicBoxOn(c, -174, -76, 348, hasBonus ? 176 : 156, 22, '#FFFFFF', INK, 7);
+    var hasSubBadge = hasBonus || (hudExtra && hudExtra.feverTier >= 1);
+    drawComicBoxOn(c, -174, -76, 348, hasSubBadge ? 198 : 172, 22, '#FFFFFF', INK, 7);
     drawComicBoxOn(c, -96, -104, 192, 46, 14, ok ? '#2ED8A3' : '#FF5A5F', INK, 4);
     c.font = '900 24px system-ui, sans-serif';
     c.fillStyle = ok ? INK : '#FFFFFF';
@@ -3082,36 +3605,90 @@
       c.restore();
     }
 
-    c.font = '900 16px system-ui, sans-serif';
+    c.font = '900 15.5px system-ui, sans-serif';
     c.fillStyle = INK;
-    drawWrappedTextOn(c, res.remark, 0, -14, 304, 23);
+    drawWrappedTextOn(c, res.remark, 0, -18, 304, 22);
 
     /* Crisp comic pill badges for Decency & Vibe deltas */
     var dDelta = res.decencyDelta || 0;
     var vDelta = res.vibeDelta || 0;
     var dStr = (dDelta >= 0 ? '▲+' : '▼') + dDelta;
     var vStr = (vDelta >= 0 ? '▲+' : '▼') + vDelta;
-    drawComicBoxOn(c, -138, 28, 126, 28, 10, '#EAF3FF', INK, 2, 2);
-    drawComicBoxOn(c, 12, 28, 126, 28, 10, '#FFF0F3', INK, 2, 2);
-    c.font = '900 13.5px system-ui, sans-serif';
+    drawComicBoxOn(c, -138, 22, 126, 26, 10, '#EAF3FF', INK, 2, 2);
+    drawComicBoxOn(c, 12, 22, 126, 26, 10, '#FFF0F3', INK, 2, 2);
+    c.font = '900 13px system-ui, sans-serif';
     c.fillStyle = '#2563EB';
-    c.fillText('体面 ' + dStr, -75, 42);
+    c.fillText('体面 ' + dStr, -75, 35);
     c.fillStyle = '#E11D48';
-    c.fillText('活人 ' + vStr, 75, 42);
+    c.fillText('活人 ' + vStr, 75, 35);
+
+    /* Synced Live Act Score + Total Score + X/8 Pass Tally Strip */
+    var earnedPts = res.actScoreEarned != null ? res.actScoreEarned : 0;
+    var totalPts = res.totalScore != null ? res.totalScore : (hudExtra ? hudExtra.score : 0);
+    var winsNow = res.winsSoFar != null ? res.winsSoFar : (hudExtra ? hudExtra.wins : 0);
+    var isEndlessRes = (res.mode || (hudExtra && hudExtra.mode)) === 'endless';
+    drawComicBoxOn(c, -150, 56, 198, 26, 10, '#FFF8E7', INK, 2, 2);
+    drawComicBoxOn(c, 56, 56, 94, 26, 10, ok ? '#D7FAEE' : '#FFE0E4', INK, 2, 2);
+    c.font = '900 11.5px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.fillText('本幕 +' + earnedPts + '分 · 总分 ' + totalPts, -51, 69, 186);
+    c.fillStyle = ok ? '#117A58' : '#D92D46';
+    c.fillText(isEndlessRes ? ('已过 ' + winsNow + ' 幕') : ('已过 ' + winsNow + '/8'), 103, 69, 86);
 
     if (hasBonus) {
-      drawComicBoxOn(c, -132, 66, 264, 26, 12, '#FFD93D', INK, 2, 2.2);
-      c.font = '900 12px system-ui, sans-serif';
+      drawComicBoxOn(c, -138, 90, 276, 24, 11, '#FFD93D', INK, 2, 2.2);
+      c.font = '900 11.5px system-ui, sans-serif';
       c.fillStyle = INK;
       var fTag = (hudExtra && hudExtra.feverTier >= 2) ? ' · FEVER×3' : ((hudExtra && hudExtra.feverTier === 1) ? ' · 狂热×2' : '');
-      c.fillText('★ 骚操作 +' + res.scoreBonus + (res.skillTag ? (' · ' + res.skillTag) : '') + fTag, 0, 79, 250);
+      c.fillText('★ 骚操作 +' + res.scoreBonus + (res.skillTag ? (' · ' + res.skillTag) : '') + fTag, 0, 102, 262);
     } else if (hudExtra && hudExtra.feverTier >= 1) {
-      drawComicBoxOn(c, -120, 66, 240, 24, 12, hudExtra.feverTier >= 2 ? '#FF3D5A' : '#FF9F1C', INK, 2, 2);
-      c.font = '900 11.5px system-ui, sans-serif';
+      drawComicBoxOn(c, -124, 90, 248, 24, 11, hudExtra.feverTier >= 2 ? '#FF3D5A' : '#FF9F1C', INK, 2, 2);
+      c.font = '900 11px system-ui, sans-serif';
       c.fillStyle = '#FFFFFF';
-      c.fillText(hudExtra.feverTier >= 2 ? '★ MAX 影帝狂热 ×3 生效中！' : ('🔥 活人狂热 ×2 · ' + Math.round(hudExtra.fever || 0) + '%'), 0, 78, 228);
+      c.fillText(hudExtra.feverTier >= 2 ? '★ MAX 影帝狂热 ×3 生效中！' : ('🔥 活人狂热 ×2 · ' + Math.round(hudExtra.fever || 0) + '%'), 0, 102, 236);
     }
     c.restore();
+
+    /* Skippable Footer Pill + Visible Circular Countdown Ring (unlocks after 350ms anti-misclick lock!) */
+    var verdictElapsed = Math.max(0, phaseDur - phaseTimer);
+    var canSkip = verdictElapsed >= 0.35;
+    var remFrac = clamp(phaseTimer / Math.max(0.01, phaseDur), 0, 1);
+    var skipY = 556;
+    drawComicBoxOn(c, 82, skipY, 256, 40, 20, canSkip ? '#FFD93D' : '#F0ECE1', INK, 4, 2.8);
+
+    /* Visible circular countdown ring */
+    var ringCx = 110;
+    var ringCy = skipY + 20;
+    var ringR = 13.5;
+    c.save();
+    c.beginPath();
+    c.arc(ringCx, ringCy, ringR, 0, Math.PI * 2);
+    c.fillStyle = '#FFFFFF';
+    c.fill();
+    c.lineWidth = 3.2;
+    c.strokeStyle = 'rgba(29, 29, 44, 0.22)';
+    c.stroke();
+    c.beginPath();
+    c.arc(ringCx, ringCy, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * remFrac);
+    c.strokeStyle = canSkip ? '#FF3D5A' : '#5B5B76';
+    c.lineWidth = 3.5;
+    c.lineCap = 'round';
+    c.stroke();
+    c.font = '900 9.5px system-ui, sans-serif';
+    c.fillStyle = INK;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(Math.max(0, phaseTimer).toFixed(1), ringCx, ringCy + 0.5);
+    c.restore();
+
+    c.font = '900 13.5px system-ui, sans-serif';
+    c.fillStyle = canSkip ? INK : '#6B6B80';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    var skipText = canSkip
+      ? ((view && view.preferKeyHint) ? '点击 / 空格 立即继续 ›' : '轻点屏幕 立即继续 ›')
+      : '结算中 · 稍候可跳过';
+    c.fillText(skipText, 224, skipY + 20.5, 198);
   }
 
   /* ---------- Certificate 2.0 Canvas Widgets + 100% Offline 750x1200 PNG Poster ---------- */
@@ -3578,6 +4155,7 @@
     drawMascotOn: drawMascotOn,
     renderTitlePreview: renderTitlePreview,
     renderFuseHeader: renderFuseHeader,
+    renderOpeningGuide: renderOpeningGuide,
     renderAct1: renderAct1,
     renderAct2: renderAct2,
     renderAct3: renderAct3,

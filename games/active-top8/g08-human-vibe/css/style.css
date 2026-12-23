@@ -745,6 +745,42 @@ body {
   background: rgba(255, 255, 255, 0.8);
 }
 
+/* Compact 8-Act Pass/Fail Breakdown Strip (transparent X/8 tally) */
+.cert-acts-strip {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  margin-bottom: 5px;
+}
+
+.cert-acts-strip[hidden] {
+  display: none !important;
+}
+
+.cert-act-chip {
+  height: 20px;
+  border-radius: 6px;
+  border: 1.8px solid var(--ink);
+  font-size: 9.5px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  background: #f0ece1;
+  color: #5b5b76;
+}
+
+.cert-act-chip.pass {
+  background: #d7faee;
+  color: #117a58;
+}
+
+.cert-act-chip.fail {
+  background: #ffe0e4;
+  color: #d92d46;
+}
+
 /* 5-Cell Stat Grid (3 top + 2 bottom) */
 .stat-grid-v2 {
   display: flex;
@@ -1081,6 +1117,11 @@ body {
   .cert-desc {
     font-size: 10px;
     padding: 4px 6px;
+  }
+
+  .cert-act-chip {
+    height: 18px;
+    font-size: 8.5px;
   }
 
   .result-primary-row .s5-btn {

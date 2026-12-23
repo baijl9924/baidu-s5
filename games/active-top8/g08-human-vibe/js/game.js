@@ -50,6 +50,7 @@
 
   var certPortraitCanvas = document.getElementById('cert-portrait');
   var certQuadrantCanvas = document.getElementById('cert-quadrant');
+  var certActsStrip = document.getElementById('cert-acts-strip');
   var resultStamp = document.getElementById('result-stamp');
   var stampLine1 = document.getElementById('stamp-line-1');
   var stampLine2 = document.getElementById('stamp-line-2');
@@ -119,7 +120,10 @@
     muted: false
   };
 
+  var physicalKeys = {};
   var heldKeys = {};
+  var blockedKeys = {};
+  var stalePointers = {};
   var lastPickedLine = {};
 
   /* Run state */
@@ -139,6 +143,8 @@
     combo: 0,
     maxCombo: 0,
     wins: 0,
+    actResults: [],
+    inputLockTimer: 0,
     secrets: {},
     runStats: {},
     currentAct: null,
@@ -167,7 +173,7 @@
     stuntCount: 0,
     stuntMap: {},
     danmaku: [],
-    hudExtraScratch: { fever: 0, feverTier: 0, shield: false, mutator: null, danmaku: null, time: 0 },
+    hudExtraScratch: { fever: 0, feverTier: 0, shield: false, mutator: null, danmaku: null, time: 0, score: 0, wins: 0, mode: 'campaign', actTotal: 8, actPointer: 0 },
     resultFromArchive: false,
     activeCertRecord: null,
     posterDataUrl: ''
@@ -262,15 +268,16 @@
   }
 
   function getSlamDur() {
-    /* First-ever Act 1 gives new players a slightly calmer 1.14s read window */
+    /* Punchy title slam card — live scene then opens with a 1.0s-1.45s timer freeze + gesture ghost hint */
     if (save.runSeq === 0 && state.actPointer === 0 && state.mode === 'campaign') {
-      return 1.14;
+      return 0.86;
     }
-    return Math.max(0.56, 0.96 / Math.pow(state.speedMult, 0.7));
+    return Math.max(0.52, 0.74 / Math.pow(state.speedMult, 0.65));
   }
 
   function getVerdictDur() {
-    return Math.max(0.66, 1.08 / Math.pow(state.speedMult, 0.65));
+    /* Readable verdict card with visible countdown ring, cleanly skippable after 350ms anti-misclick lock */
+    return Math.max(1.35, 1.88 / Math.pow(state.speedMult, 0.45));
   }
 
   function shuffleIndices(n) {
@@ -461,6 +468,12 @@
       hudMetric.textContent = '体面' + Math.round(state.decency);
       hudVibe.textContent = '活人' + Math.round(state.vibe);
     }
+    if (hudTop) {
+      var modeDesc = state.mode === 'endless'
+        ? ('无尽第' + (state.endlessRound + 1) + '幕 过关' + state.wins + '幕 得分' + state.score)
+        : ('第' + Math.min(8, state.actPointer + 1) + '/8幕 已过' + state.wins + '/8 得分' + state.score);
+      hudTop.setAttribute('aria-label', modeDesc);
+    }
   }
 
   function updateGalleryCount() {
@@ -599,18 +612,44 @@
     activePointerCount = 0;
   }
 
-  function cancelActivePointer(clearKeys) {
+  function flushAllInputs(lockSec, clearPhysical) {
+    var k, pid;
+    if (clearPhysical) {
+      physicalKeys = {};
+      blockedKeys = {};
+      stalePointers = {};
+    } else {
+      for (k in physicalKeys) {
+        if (Object.prototype.hasOwnProperty.call(physicalKeys, k) && physicalKeys[k]) {
+          blockedKeys[k] = true;
+        }
+      }
+      for (pid in activePointers) {
+        if (Object.prototype.hasOwnProperty.call(activePointers, pid) && activePointers[pid]) {
+          stalePointers[pid] = true;
+        }
+      }
+      if (state.activePointerId != null) stalePointers[state.activePointerId] = true;
+      if (state.slamPointerId != null) stalePointers[state.slamPointerId] = true;
+    }
+    heldKeys = {};
     state.activePointerId = null;
     state.slamHeldPointer = false;
     state.slamPointerId = null;
     clearActivePointers();
-    if (clearKeys !== false) {
-      heldKeys = {};
-    }
     slamBuffer.clear();
+    if (typeof lockSec === 'number' && lockSec > 0) {
+      state.inputLockTimer = Math.max(state.inputLockTimer || 0, lockSec);
+    } else if (lockSec === 0) {
+      state.inputLockTimer = 0;
+    }
     if (state.currentAct) {
       Acts.onActPointerCancel(state.currentAct);
     }
+  }
+
+  function cancelActivePointer(clearKeys) {
+    flushAllInputs(0, clearKeys === 'blur');
   }
 
   function drainActEvents() {
@@ -640,6 +679,17 @@
         Juice.spawnBurst(juice, d.x || 210, d.y || 370, d.count || 10, d);
       } else if (ev.kind === 'popup') {
         Juice.spawnPopup(juice, d.x || 210, d.y || 340, d.text || '', d);
+      } else if (ev.kind === 'score_bonus') {
+        var rawPts = Math.round(Number(d.rawPts) || 0);
+        if (rawPts > 0) {
+          var liveGain = Math.round(rawPts * state.speedMult * getFeverScoreMult());
+          state.score += liveGain;
+          if (state.currentAct) {
+            state.currentAct.rawBonusApplied = (state.currentAct.rawBonusApplied || 0) + rawPts;
+            state.currentAct.actScoreEarned = (state.currentAct.actScoreEarned || 0) + liveGain;
+          }
+          updateHud();
+        }
       } else if (ev.kind === 'fever_pulse') {
         addFever(d.amount || 10, false);
       } else if (ev.kind === 'stunt') {
@@ -667,11 +717,7 @@
 
   function launchActAt(actIdx) {
     Juice.clearJuice(juice);
-    slamBuffer.clear();
-    clearActivePointers();
-    state.activePointerId = null;
-    state.slamHeldPointer = false;
-    state.slamPointerId = null;
+    flushAllInputs(0.60, false);
     if (actIdx === 6 && !save.seenAct7) {
       save.seenAct7 = true;
       persistSave();
@@ -708,7 +754,7 @@
 
   function startRun(mode) {
     audio.unlock();
-    cancelActivePointer(true);
+    flushAllInputs(0.60, false);
     state.mode = mode === 'endless' ? 'endless' : 'campaign';
     state.galleryOpen = false;
     state.posterOpen = false;
@@ -724,6 +770,7 @@
     state.combo = 0;
     state.maxCombo = 0;
     state.wins = 0;
+    state.actResults = [];
     state.secrets = {};
     state.activeMutator = Data.getMutatorById ? Data.getMutatorById(state.selectedMutatorId) : state.activeMutator;
     state.fever = clamp(Number(state.activeMutator && state.activeMutator.startFever) || 0, 0, 100);
@@ -862,6 +909,23 @@
     valDecency.textContent = String(dVal);
     valVibe.textContent = String(vVal);
 
+    if (certActsStrip) {
+      var ar = rec.actResults;
+      if (rec.mode === 'campaign' && ar && ar.length > 0) {
+        certActsStrip.hidden = false;
+        certActsStrip.innerHTML = '';
+        for (var ai = 0; ai < Math.min(8, ar.length); ai++) {
+          var chip = document.createElement('span');
+          chip.className = 'cert-act-chip ' + (ar[ai].success ? 'pass' : 'fail');
+          chip.textContent = (ai + 1) + (ar[ai].success ? '✓' : '✗');
+          certActsStrip.appendChild(chip);
+        }
+      } else {
+        certActsStrip.hidden = true;
+        certActsStrip.innerHTML = '';
+      }
+    }
+
     stat1Label.textContent = rec.stat1Label;
     stat1Val.textContent = rec.stat1Val;
     stat2Label.textContent = '本局得分';
@@ -953,6 +1017,7 @@
       vibe: vVal,
       score: state.score,
       wins: state.wins,
+      actResults: state.actResults.slice(),
       maxCombo: state.maxCombo,
       stat1Label: isEndless ? '过关 · 骚操作' : '过关 · 骚操作',
       stat1Val: isEndless ? (state.wins + '幕 · ' + state.stuntCount + '次') : (state.wins + '/8 · ' + state.stuntCount + '次'),
@@ -976,6 +1041,7 @@
         vibe: vVal,
         score: state.score,
         wins: state.wins,
+        actResults: state.actResults.slice(),
         maxCombo: state.maxCombo,
         mode: state.mode,
         serial: serial,
@@ -1021,6 +1087,7 @@
       vibe: vVal,
       score: saved ? saved.score : save.bestCampaignScore,
       wins: saved ? saved.wins : 8,
+      actResults: (saved && saved.actResults) ? saved.actResults : [],
       maxCombo: saved ? saved.maxCombo : save.bestCombo,
       stat1Label: (saved && saved.mode === 'endless') ? '通关幕数' : '过关幕数',
       stat1Val: (saved && saved.mode === 'endless') ? (saved.wins + ' 幕') : ((saved ? saved.wins : 8) + '/8'),
@@ -1069,6 +1136,7 @@
   }
 
   function advanceAfterVerdict() {
+    flushAllInputs(0.60, false);
     if (state.mode === 'endless') {
       if (state.lives <= 0) {
         showResult();
@@ -1120,12 +1188,15 @@
   }
 
   function onActFinished(res) {
+    /* Flush ALL held keys/pointers immediately on act exit (anti-bleed + 350ms verdict anti-misclick lock) */
+    flushAllInputs(0.35, false);
     /* Clear lingering in-act floating popups immediately before opening the settlement banner */
     if (Juice.clearPopups) Juice.clearPopups(juice);
     state.danmaku.length = 0;
 
-    if (state.currentAct && state.currentAct.meta) {
-      var meta = state.currentAct.meta;
+    var finishedAct = state.currentAct;
+    if (finishedAct && finishedAct.meta) {
+      var meta = finishedAct.meta;
       if (res.success && res.remark === meta.winRemark && meta.winRemarks) {
         res.remark = pickFreshLine('win_' + meta.id, meta.winRemarks, meta.winRemark);
       } else if (!res.success && res.remark === meta.failRemark && meta.failRemarks) {
@@ -1149,19 +1220,27 @@
     if (typeof hl.act4Meat === 'number') state.runStats.meat = Math.max(state.runStats.meat || 0, hl.act4Meat);
     if (hl.act4NoBomb) state.runStats.act4NoBomb = true;
     if (typeof hl.act5SpinHits === 'number') state.runStats.spinHits += hl.act5SpinHits;
-    if (state.currentAct && state.currentAct.actIndex === 5 && !res.success) state.runStats.act6KeptFilter = true;
+    if (finishedAct && finishedAct.actIndex === 5 && !res.success) state.runStats.act6KeptFilter = true;
     if (hl.act8NoBite) state.runStats.act8NoBite = true;
     if (hl.act7Solution && hl.act7Solution !== 'timeout') state.runStats.lastAct7Solution = hl.act7Solution;
 
+    /* Single source of truth for score: live score_bonus events were already added; apply only unapplied remainder + secret + act pass/fail */
     var scoreMult = getFeverScoreMult();
-    if (res.scoreBonus > 0) {
-      state.score += Math.round(res.scoreBonus * state.speedMult * scoreMult);
+    var actScore = finishedAct ? (finishedAct.actScoreEarned || 0) : 0;
+    var rawApplied = finishedAct ? (finishedAct.rawBonusApplied || 0) : 0;
+    var unappliedBonus = Math.max(0, (res.scoreBonus || 0) - rawApplied);
+    if (unappliedBonus > 0) {
+      var extraSkillPts = Math.round(unappliedBonus * state.speedMult * scoreMult);
+      state.score += extraSkillPts;
+      actScore += extraSkillPts;
     }
 
     if (res.secretFlag) {
       state.secrets[res.secretFlag] = true;
       save.unlockedSecrets[res.secretFlag] = true;
-      state.score += Math.round(150 * scoreMult);
+      var secretPts = Math.round(150 * scoreMult);
+      state.score += secretPts;
+      actScore += secretPts;
       persistSave();
       updateGalleryCount();
     }
@@ -1170,7 +1249,9 @@
       state.wins++;
       state.combo++;
       if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-      state.score += Math.round((120 + state.combo * 35) * state.speedMult * scoreMult);
+      var clearPts = Math.round((120 + state.combo * 35) * state.speedMult * scoreMult);
+      state.score += clearPts;
+      actScore += clearPts;
       /* Cross-act Vibe Streak charges Fever & awards Clutch Shield on 3-win streak! */
       addFever(22 + Math.min(state.combo, 4) * 4, false);
       if (state.combo >= 3 && state.combo % 3 === 0 && !state.shield) {
@@ -1199,10 +1280,24 @@
         state.lives = Math.max(0, state.lives - 1);
       }
       state.score += 30;
+      actScore += 30;
       audio.playSfx('fail', { volume: 0.72 });
       Juice.punchSpring(mascotSpring, 0.76, 1.24);
       Juice.addTrauma(juice, 0.42);
     }
+
+    res.actScoreEarned = actScore;
+    res.totalScore = state.score;
+    res.winsSoFar = state.wins;
+    res.mode = state.mode;
+    res.actIndex = finishedAct ? finishedAct.actIndex : state.actPointer;
+    res.actNum = state.mode === 'endless' ? (state.endlessRound + 1) : Math.min(8, state.actPointer + 1);
+    res.actTotal = state.mode === 'endless' ? (state.endlessRound + 1) : 8;
+    state.actResults.push({
+      actIndex: res.actIndex,
+      success: !!res.success,
+      scoreEarned: actScore
+    });
 
     state.phase = 'verdict';
     state.phaseDur = getVerdictDur();
@@ -1282,7 +1377,12 @@
     hExtra.shield = state.shield;
     hExtra.mutator = state.activeMutator;
     hExtra.danmaku = state.danmaku;
-    hExtra.time = state.titleTime + (state.currentAct ? state.currentAct.elapsed : 0);
+    hExtra.time = state.titleTime + (state.currentAct ? (state.currentAct.visualTime || state.currentAct.elapsed) : 0);
+    hExtra.score = state.score;
+    hExtra.wins = state.wins;
+    hExtra.mode = state.mode;
+    hExtra.actTotal = 8;
+    hExtra.actPointer = state.actPointer;
 
     if (state.phase === 'title' || state.phase === 'result') {
       Art.renderTitlePreview(ctx, state.titleTime, view, juice);
@@ -1302,6 +1402,7 @@
       else if (idx === 5) Art.renderAct6(ctx, state.currentAct, view, juice);
       else if (idx === 6) Art.renderAct7(ctx, state.currentAct, view, juice);
       else if (idx === 7) Art.renderAct8(ctx, state.currentAct, view, juice);
+      if (Art.renderOpeningGuide) Art.renderOpeningGuide(ctx, state.currentAct, view);
       Art.renderFuseHeader(ctx, state.currentAct, view, hExtra);
     }
 
@@ -1309,71 +1410,15 @@
     ctx.restore();
   }
 
-  /* ---------- Full 8-Act Slam-to-Play Input Flush (Unified Clock + Continuous Hold Handoff) ---------- */
+  /* ---------- Strict Inter-Act Input Isolation (Zero Cross-Act Key/Pointer Bleed) ---------- */
 
-  function flushSlamBufferedInputs() {
-    var act = state.currentAct;
-    if (!act) return;
-    var nowMs = getNowMs();
-    var idx = act.actIndex;
-
-    var ptr = slamBuffer.consumePayload('pointer', nowMs);
-    var isHoldAct = (idx === 1 || idx === 3 || idx === 4);
-    var isDragAct = (idx === 2 || idx === 5 || idx === 6);
-
-    if (isHoldAct && state.slamHeldPointer) {
-      /* Seamless finger handoff even if player pressed down early during Slam! */
-      state.activePointerId = state.slamPointerId;
-      if (state.slamPointerId != null && !activePointers[state.slamPointerId]) {
-        activePointers[state.slamPointerId] = true;
-        activePointerCount++;
-      }
-      Acts.onActPointerDown(act, state.slamCurX, state.slamCurY);
-      drainActEvents();
-    } else if (isDragAct && state.slamHeldPointer) {
-      /* Preserve early drag gestures held >240ms across Slam-to-Play transitions! */
-      state.activePointerId = state.slamPointerId;
-      if (state.slamPointerId != null && !activePointers[state.slamPointerId]) {
-        activePointers[state.slamPointerId] = true;
-        activePointerCount++;
-      }
-      Acts.onActPointerDown(act, state.slamDownX, state.slamDownY);
-      Acts.onActPointerMove(act, state.slamCurX, state.slamCurY);
-      drainActEvents();
-    } else if (ptr && typeof ptr.x === 'number') {
-      if (state.slamHeldPointer && state.slamPointerId != null) {
-        state.activePointerId = state.slamPointerId;
-        if (!activePointers[state.slamPointerId]) {
-          activePointers[state.slamPointerId] = true;
-          activePointerCount++;
-        }
-      }
-      Acts.onActPointerDown(act, ptr.x, ptr.y);
-      if (state.slamHeldPointer && isDragAct) {
-        Acts.onActPointerMove(act, state.slamCurX, state.slamCurY);
-      } else if (!state.slamHeldPointer) {
-        Acts.onActPointerUp(act);
-      }
-      drainActEvents();
+  function beginPlayPhaseWithIsolation() {
+    state.phase = 'play';
+    flushAllInputs(0.60, false);
+    if (state.currentAct) {
+      state.currentAct.inputLockTimer = 0.60;
     }
-
-    var bufferedKey = slamBuffer.consumePayload('key', nowMs);
-    if (bufferedKey) {
-      Acts.onActKey(act, bufferedKey, true);
-      if (!heldKeys[bufferedKey]) {
-        Acts.onActKey(act, bufferedKey, false);
-      }
-      drainActEvents();
-    }
-
-    /* Sync continuous held keys (proper onActKey call for Act 2 so phone SFX & state stay synced!) */
-    if (idx === 1 && bufferedKey !== ' ' && bufferedKey !== 'enter' && (heldKeys[' '] || heldKeys['enter'])) {
-      Acts.onActKey(act, ' ', true);
-      drainActEvents();
-    } else if (idx === 2 || idx === 3 || idx === 4) {
-      if (heldKeys['a'] || heldKeys['arrowleft']) Acts.onActKey(act, 'arrowleft', true);
-      if (heldKeys['d'] || heldKeys['arrowright']) Acts.onActKey(act, 'arrowright', true);
-    }
+    setOverlays();
   }
 
   /* ---------- Main Loop ---------- */
@@ -1420,9 +1465,7 @@
       } else if (state.phase === 'slam') {
         state.phaseTimer -= rawDt;
         if (state.phaseTimer <= 0) {
-          state.phase = 'play';
-          flushSlamBufferedInputs();
-          setOverlays();
+          beginPlayPhaseWithIsolation();
         }
       } else if (state.phase === 'speedup') {
         state.phaseTimer -= rawDt;
@@ -1430,13 +1473,16 @@
           launchActAt(state.queue[state.actPointer]);
         }
       } else if (state.phase === 'play' && state.currentAct) {
+        if (state.inputLockTimer > 0) {
+          state.inputLockTimer = Math.max(0, state.inputLockTimer - rawDt);
+        }
         if (!jStep.hitStopped) {
           var res = Acts.stepAct(state.currentAct, jStep.simDt);
           drainActEvents();
           var remSec = state.currentAct.duration - state.currentAct.elapsed;
-          audio.setUrgency(!res.done && remSec <= 3.0 && state.currentAct.outroTimer <= 0 && !state.currentAct.burstDone);
+          audio.setUrgency(!res.done && state.currentAct.openingFreezeTimer <= 0 && remSec <= 3.0 && state.currentAct.outroTimer <= 0 && !state.currentAct.burstDone);
           if (state.currentAct.actIndex === 1) {
-            audio.setContinuousNoise(state.currentAct.teacherState === 'writing' && !res.done, 0.55);
+            audio.setContinuousNoise(state.currentAct.teacherState === 'writing' && state.currentAct.openingFreezeTimer <= 0 && !res.done, 0.55);
           } else {
             audio.setContinuousNoise(false, 0);
           }
@@ -1471,26 +1517,25 @@
       syncBgm();
       clientToLogicalInto(evt.clientX, evt.clientY, pointerScratch);
 
-      if (state.phase === 'slam') {
-        state.slamHeldPointer = true;
-        state.slamPointerId = evt.pointerId;
-        state.slamDownX = pointerScratch.x;
-        state.slamDownY = pointerScratch.y;
-        state.slamCurX = pointerScratch.x;
-        state.slamCurY = pointerScratch.y;
-        if (canvas.setPointerCapture) {
-          try { canvas.setPointerCapture(evt.pointerId); } catch (err) {}
-        }
-        if (state.phaseTimer <= 0.24) {
-          slamBuffer.push('pointer', getNowMs(), { x: pointerScratch.x, y: pointerScratch.y });
-        }
+      if (state.phase === 'slam' || state.phase === 'speedup') {
+        /* Strictly isolate inputs during Slam/Speedup — require a fresh pointerdown after play isolation lock ends */
+        stalePointers[evt.pointerId] = true;
         return;
       }
-      if (state.phase === 'verdict' && state.phaseTimer <= state.phaseDur * 0.55) {
-        advanceAfterVerdict();
+      if (state.phase === 'verdict') {
+        var verdictElapsed = state.phaseDur - state.phaseTimer;
+        stalePointers[evt.pointerId] = true;
+        if (verdictElapsed >= 0.35) {
+          advanceAfterVerdict();
+        }
         return;
       }
       if (state.phase !== 'play' || !state.currentAct) return;
+      if (state.inputLockTimer > 0 || state.currentAct.inputLockTimer > 0) {
+        stalePointers[evt.pointerId] = true;
+        return;
+      }
+      delete stalePointers[evt.pointerId];
 
       var isMultitouchAct = state.currentAct.actIndex === 0 || state.currentAct.actIndex === 7;
       if (!isMultitouchAct && state.activePointerId !== null && evt.pointerId !== state.activePointerId) {
@@ -1509,15 +1554,9 @@
     });
 
     canvas.addEventListener('pointermove', function (evt) {
-      if (state.phase === 'slam') {
-        if (state.slamHeldPointer && evt.pointerId === state.slamPointerId) {
-          clientToLogicalInto(evt.clientX, evt.clientY, pointerScratch);
-          state.slamCurX = pointerScratch.x;
-          state.slamCurY = pointerScratch.y;
-        }
-        return;
-      }
+      if (stalePointers[evt.pointerId]) return;
       if (state.phase !== 'play' || !state.currentAct) return;
+      if (state.inputLockTimer > 0 || state.currentAct.inputLockTimer > 0) return;
       if (state.activePointerId !== null && evt.pointerId !== state.activePointerId) return;
       clientToLogicalInto(evt.clientX, evt.clientY, pointerScratch);
       Acts.onActPointerMove(state.currentAct, pointerScratch.x, pointerScratch.y);
@@ -1525,6 +1564,10 @@
     });
 
     canvas.addEventListener('pointerup', function (evt) {
+      if (stalePointers[evt.pointerId]) {
+        delete stalePointers[evt.pointerId];
+        return;
+      }
       if (evt.pointerId === state.slamPointerId) {
         state.slamHeldPointer = false;
         state.slamPointerId = null;
@@ -1539,7 +1582,7 @@
       }
       if (state.activePointerId !== null && evt.pointerId !== state.activePointerId) return;
       state.activePointerId = null;
-      if (state.phase === 'play' && state.currentAct) {
+      if (state.phase === 'play' && state.currentAct && wasTracked) {
         Acts.onActPointerUp(state.currentAct);
         drainActEvents();
       }
@@ -1548,6 +1591,10 @@
     /* Strictly isolate pointerId on pointercancel/lostpointercapture so normal pointerup never kills 2nd thumb or keyboard! */
     Juice.bindSafePointerCancel(canvas, function (evt) {
       var pid = evt ? evt.pointerId : null;
+      if (pid != null && stalePointers[pid]) {
+        delete stalePointers[pid];
+        return;
+      }
       if (pid != null && pid === state.slamPointerId) {
         state.slamHeldPointer = false;
         state.slamPointerId = null;
@@ -1639,8 +1686,8 @@
       if ((k === ' ' && !isTitleButton) || k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight') {
         evt.preventDefault();
       }
+      physicalKeys[kl] = true;
       if (evt.repeat) return;
-      heldKeys[kl] = true;
       if (window.innerWidth >= 720) view.preferKeyHint = true;
       state.windowBlurred = false;
       audio.unlock();
@@ -1650,15 +1697,27 @@
         togglePause();
         return;
       }
-      if (state.phase === 'slam' && state.phaseTimer <= 0.24) {
-        slamBuffer.push('key', getNowMs(), kl);
+      if (state.phase === 'slam' || state.phase === 'speedup') {
+        /* Isolate keys pressed during Slam/Speedup: must release & press fresh after play lock ends! */
+        blockedKeys[kl] = true;
         return;
       }
-      if (state.phase === 'verdict' && state.phaseTimer <= state.phaseDur * 0.55 && (k === ' ' || k === 'Enter')) {
-        advanceAfterVerdict();
+      if (state.phase === 'verdict') {
+        if (blockedKeys[kl]) return;
+        var verdictElapsed = state.phaseDur - state.phaseTimer;
+        blockedKeys[kl] = true;
+        if (verdictElapsed >= 0.35 && (k === ' ' || k === 'Enter')) {
+          advanceAfterVerdict();
+        }
         return;
       }
       if (state.phase === 'play' && state.currentAct) {
+        if (state.inputLockTimer > 0 || state.currentAct.inputLockTimer > 0) {
+          blockedKeys[kl] = true;
+          return;
+        }
+        if (blockedKeys[kl]) return;
+        heldKeys[kl] = true;
         Acts.onActKey(state.currentAct, k, true);
         drainActEvents();
       } else if (
@@ -1668,14 +1727,19 @@
         (k === ' ' || k === 'Enter') &&
         !isTitleButton
       ) {
+        blockedKeys[kl] = true;
         startRun('campaign');
       }
     });
 
     window.addEventListener('keyup', function (evt) {
       var k = evt.key || '';
-      heldKeys[k.toLowerCase()] = false;
-      if (state.phase === 'play' && state.currentAct) {
+      var kl = k.toLowerCase();
+      physicalKeys[kl] = false;
+      delete blockedKeys[kl];
+      var wasHeldInPlay = !!heldKeys[kl];
+      heldKeys[kl] = false;
+      if (wasHeldInPlay && state.phase === 'play' && state.currentAct) {
         Acts.onActKey(state.currentAct, k, false);
         drainActEvents();
       }
@@ -1696,7 +1760,7 @@
     }
     function pauseForBackground() {
       state.windowBlurred = true;
-      cancelActivePointer(true);
+      flushAllInputs(0, true);
       stopRafLoop();
       audio.stopBgm();
       audio.suspend();

@@ -42,8 +42,20 @@
   }
 
   function addSkill(act, pts, tag) {
-    act.scoreBonus += Math.round(pts || 0);
+    var rounded = Math.round(pts || 0);
+    act.scoreBonus += rounded;
     if (tag) act.skillTag = tag;
+    if (rounded > 0) {
+      pushEvent(act, 'score_bonus', { rawPts: rounded, tag: tag || '' });
+    }
+  }
+
+  function unlockOpeningFreeze(act) {
+    if (!act) return;
+    act.hasPlayerActed = true;
+    if (act.openingFreezeTimer > 0) {
+      act.openingFreezeTimer = 0;
+    }
   }
 
   function emitFeverPulse(act, amount) {
@@ -128,6 +140,13 @@
       tier: t,
       meta: meta,
       elapsed: 0,
+      visualTime: 0,
+      inputLockTimer: 0.60,
+      openingFreezeTimer: 1.45,
+      hasPlayerActed: false,
+      ghostHintTimer: 2.6,
+      rawBonusApplied: 0,
+      actScoreEarned: 0,
       duration: dur,
       stuntWindowMult: stuntWinMult,
       shieldAvailable: !!o.hasShield,
@@ -192,15 +211,20 @@
       a.rightPad = { x: 312, y: 568, w: 152, h: 88, pulse: 0 };
       a.streak = 0;
       a.mascotY = 442;
+      a.lastStepGain = 0;
+      a.stepGainFlash = 0;
     } else if (a.actIndex === 1) {
-      /* Act 2: Class red-light-green-light hold-to-scroll */
+      /* Act 2: Class red-light-green-light hold-to-scroll (always starts facing away + green->yellow->red telegraph) */
       a.vibeMeter = 0;
       a.goalMeter = 100;
       a.teacherState = 'writing';
-      a.stateTimer = 1.9 / (1 + (a.speedMult - 1) * 0.4);
-      a.warnWindow = Math.max(0.32, 0.46 / (1 + (a.speedMult - 1) * 0.35));
+      a.writeDur = Math.max(1.85, 2.35 / (1 + (a.speedMult - 1) * 0.35));
+      a.stateTimer = a.writeDur;
+      a.warnWindow = Math.max(0.56, 0.78 / (1 + (a.speedMult - 1) * 0.28));
+      a.lookDur = Math.max(0.88, 1.08 / (1 + (a.speedMult - 1) * 0.25));
+      a.suspicion = 0;
       a.caughtCount = 0;
-      a.maxCaught = 2;
+      a.maxCaught = 1;
       a.dodges = 0;
       a.chalkPhase = 0;
       a.phoneRaise = 0;
@@ -214,12 +238,18 @@
       a.lookGrace = 0;
       a.fakeWarnPending = false;
     } else if (a.actIndex === 2) {
-      /* Act 3: Elastic slingshot with Charged Pierce Double-Kill & flight pre-aim/fire buffer */
+      /* Act 3: Elastic slingshot with Pull-Back + Upward Flick dual support & Charged Pierce Double-Kill */
       a.anchorX = 210;
       a.anchorY = 532;
       a.pullX = 210;
       a.pullY = 532;
-      a.maxPull = 82;
+      a.maxPull = 86;
+      a.dragMode = 'none';
+      a.dragStartX = 210;
+      a.dragStartY = 532;
+      a.dragStartTime = 0;
+      a.flickDx = 0;
+      a.flickDy = 0;
       a.lastCreakTier = 0;
       a.ammoIndex = 0;
       a.aimAngle = -Math.PI / 2;
@@ -542,6 +572,10 @@
     act.streak++;
     var impulse = 25 + Math.min(act.streak, 10) * 2.1;
     act.speed = clamp(Math.max(act.speed + 18, impulse), 0, 78);
+    /* Immediate tactile step progress gain so every alternating step visibly advances progress readout */
+    act.dist = Math.min(act.goalDist, act.dist + 1.6);
+    act.lastStepGain = 1.6;
+    act.stepGainFlash = 1.0;
     if (act.streak % 5 === 0) {
       emitFeverPulse(act, 7);
     }
@@ -564,6 +598,65 @@
     pushEvent(act, 'ring', { x: 112, y: act.mascotY + 38, color: '#2ED8A3', startRadius: 8, endRadius: 46 });
     /* Positioned upper-right of jumping hero so it NEVER covers hair or glasses! */
     pushEvent(act, 'popup', { x: 186, y: act.mascotY - 122, text: '起跳！', style: 'pill', badgeColor: '#2ED8A3', color: '#1D1D2C', fontSize: 16 });
+  }
+
+  function computeAct3Aim(act) {
+    if (!act || act.actIndex !== 2) return null;
+    var isDraggingSling = act.dragging && act.dragTarget === 'slingshot';
+    var isKbAiming = !!act.kbCharging;
+    var vx = 0;
+    var vy = 0;
+    var isCharged = false;
+    var active = false;
+    var powerRatio = 0;
+
+    if (isDraggingSling) {
+      if (act.dragMode === 'flick') {
+        var flen = Math.hypot(act.flickDx, act.flickDy);
+        if (flen >= 12 && act.flickDy < -8) {
+          var fdur = Math.max(0.03, act.elapsed - act.dragStartTime);
+          var fBoost = fdur <= 0.28 ? 140 : 0;
+          var fSpd = clamp(flen * 9.8 + fBoost, 520, 880);
+          isCharged = flen >= act.maxPull * 0.78 || (fdur <= 0.22 && flen >= 46);
+          vx = (act.flickDx / flen) * fSpd;
+          vy = Math.min(-400, (act.flickDy / flen) * fSpd);
+          powerRatio = clamp(flen / act.maxPull, 0, 1);
+          active = true;
+        }
+      } else {
+        var dx = act.anchorX - act.pullX;
+        var dy = act.anchorY - act.pullY;
+        var len = Math.hypot(dx, dy);
+        if (len >= 12) {
+          var spd = clamp(len * 9.8, 460, 880);
+          isCharged = len >= act.maxPull * 0.84;
+          vx = (dx / len) * spd;
+          vy = Math.min(-380, (dy / len) * spd);
+          powerRatio = clamp(len / act.maxPull, 0, 1);
+          active = true;
+        }
+      }
+    } else if (isKbAiming) {
+      isCharged = act.kbChargeTime >= 0.36;
+      var kbSpd = isCharged ? 880 : clamp(660 + act.kbChargeTime * 600, 660, 840);
+      vx = Math.cos(act.aimAngle) * kbSpd;
+      vy = Math.sin(act.aimAngle) * kbSpd;
+      powerRatio = clamp(act.kbChargeTime / 0.38, 0.2, 1);
+      active = true;
+    } else {
+      vx = Math.cos(act.aimAngle) * 760;
+      vy = Math.sin(act.aimAngle) * 760;
+      powerRatio = 0.6;
+      active = false;
+    }
+    return {
+      vx: vx,
+      vy: vy,
+      isCharged: isCharged,
+      active: active,
+      powerRatio: powerRatio,
+      mode: isDraggingSling ? act.dragMode : (isKbAiming ? 'kb' : 'idle')
+    };
   }
 
   function fireAct3Slingshot(act, vx, vy, isCharged) {
@@ -928,7 +1021,8 @@
   /* ---------- Input Handlers ---------- */
 
   function onActPointerDown(act, x, y) {
-    if (!act || act.done || act.outroTimer > 0) return;
+    if (!act || act.done || act.outroTimer > 0 || act.inputLockTimer > 0) return;
+    unlockOpeningFreeze(act);
     act.pointerX = x;
     act.pointerY = y;
     act.pointerDownX = x;
@@ -945,17 +1039,24 @@
       }
     } else if (act.actIndex === 1) {
       act.dragging = true;
+      act.phoneRaise = Math.max(act.phoneRaise, 0.35);
       act.wasHoldingInWarn = act.teacherState === 'warn';
       pushEvent(act, 'sfx', { name: 'phone', pitch: 1.05, volume: 0.55 });
     } else if (act.actIndex === 2) {
-      /* Allow pre-aiming slingshot even while previous projectile is still flying! */
-      if (y >= 400) {
+      /* Allow both pull-back slingshot AND upward flick anywhere in the play area (even while previous shot flies!) */
+      if (y >= 160) {
         act.dragging = true;
         act.dragTarget = 'slingshot';
+        act.dragMode = 'none';
+        act.dragStartX = x;
+        act.dragStartY = y;
+        act.dragStartTime = act.elapsed;
+        act.flickDx = 0;
+        act.flickDy = 0;
         act.lastCreakTier = 0;
-        act.pullX = clamp(x, act.anchorX - act.maxPull, act.anchorX + act.maxPull);
-        act.pullY = clamp(y, act.anchorY - 10, act.anchorY + act.maxPull);
-        pushEvent(act, 'sfx', { name: 'stretch', pitch: 0.85, volume: 0.5 });
+        act.pullX = act.anchorX;
+        act.pullY = act.anchorY;
+        pushEvent(act, 'sfx', { name: 'stretch', pitch: 0.85, volume: 0.45 });
       }
     } else if (act.actIndex === 3) {
       act.dragging = true;
@@ -1029,23 +1130,41 @@
   }
 
   function onActPointerMove(act, x, y) {
-    if (!act || act.done || act.outroTimer > 0) return;
+    if (!act || act.done || act.outroTimer > 0 || act.inputLockTimer > 0) return;
     act.pointerX = x;
     act.pointerY = y;
 
     if (act.actIndex === 2 && act.dragging && act.dragTarget === 'slingshot') {
-      var dx = x - act.anchorX;
-      var dy = y - act.anchorY;
-      var len = Math.hypot(dx, dy);
-      if (len > act.maxPull) {
-        dx = (dx / len) * act.maxPull;
-        dy = (dy / len) * act.maxPull;
-        len = act.maxPull;
+      var rawDx = x - act.dragStartX;
+      var rawDy = y - act.dragStartY;
+      var rawLen = Math.hypot(rawDx, rawDy);
+      var ratio = 0;
+      if (rawDy < -12 && rawLen >= 12) {
+        /* Upward flick / push-throw toward question bubbles */
+        act.dragMode = 'flick';
+        act.flickDx = rawDx;
+        act.flickDy = rawDy;
+        var fl = Math.min(act.maxPull, rawLen);
+        var invX = -rawDx / (rawLen || 1);
+        var invY = -rawDy / (rawLen || 1);
+        act.pullX = act.anchorX + invX * fl * 0.72;
+        act.pullY = act.anchorY + Math.max(6, invY * fl * 0.72);
+        act.aimAngle = clamp(Math.atan2(Math.min(-rawLen * 0.35, rawDy), rawDx), -Math.PI * 0.88, -Math.PI * 0.12);
+        ratio = fl / act.maxPull;
+      } else if (rawLen >= 8) {
+        /* Classic pull-back slingshot (relative to grab start so off-center drags aim smoothly) */
+        act.dragMode = 'pullback';
+        act.flickDx = 0;
+        act.flickDy = 0;
+        var pl = Math.min(act.maxPull, rawLen);
+        var ux = rawDx / (rawLen || 1);
+        var uy = rawDy / (rawLen || 1);
+        act.pullX = act.anchorX + ux * pl;
+        act.pullY = Math.max(act.anchorY + 4, act.anchorY + uy * pl);
+        act.aimAngle = clamp(Math.atan2(act.anchorY - act.pullY, act.anchorX - act.pullX), -Math.PI * 0.88, -Math.PI * 0.12);
+        ratio = pl / act.maxPull;
       }
-      act.pullX = act.anchorX + dx;
-      act.pullY = Math.max(act.anchorY - 10, act.anchorY + dy);
-      var ratio = len / act.maxPull;
-      var tier = ratio >= 0.85 ? 3 : (ratio >= 0.65 ? 2 : (ratio >= 0.4 ? 1 : 0));
+      var tier = ratio >= 0.84 ? 3 : (ratio >= 0.62 ? 2 : (ratio >= 0.38 ? 1 : 0));
       if (tier > act.lastCreakTier) {
         act.lastCreakTier = tier;
         pushEvent(act, 'sfx', { name: 'creak', pitch: 0.9 + tier * 0.16, volume: 0.55 });
@@ -1171,18 +1290,16 @@
         pushEvent(act, 'popup', { x: 210, y: 392, text: '丝血躲过！', style: 'pill', badgeColor: '#2ED8A3', color: '#1D1D2C', fontSize: 18 });
       }
     } else if (act.actIndex === 2 && act.dragging && act.dragTarget === 'slingshot' && !act.done) {
-      var dx = act.anchorX - act.pullX;
-      var dy = act.anchorY - act.pullY;
-      var len = Math.hypot(dx, dy);
-      if (len >= 16) {
-        var speed = clamp(len * 9.8, 440, 880);
-        var isCharged = len >= act.maxPull * 0.85;
-        fireAct3Slingshot(act, (dx / len) * speed, Math.min(-360, (dy / len) * speed), isCharged);
-      } else {
-        act.pullX = act.anchorX;
-        act.pullY = act.anchorY;
-        act.lastCreakTier = 0;
+      var aim = computeAct3Aim(act);
+      if (aim && aim.active) {
+        fireAct3Slingshot(act, aim.vx, aim.vy, aim.isCharged);
       }
+      act.pullX = act.anchorX;
+      act.pullY = act.anchorY;
+      act.dragMode = 'none';
+      act.flickDx = 0;
+      act.flickDy = 0;
+      act.lastCreakTier = 0;
     } else if (act.actIndex === 5 && act.activeSticker && !act.activeSticker.peeled) {
       var st = act.activeSticker;
       /* Smooth inertial flick release if user already pulled >=72% outward! */
@@ -1206,6 +1323,11 @@
       act.clockDragY = act.clockY;
     }
 
+    if (act.actIndex === 1) {
+      /* Drop/hide phone IMMEDIATELY upon pointer/key release (zero sluggish lag!) */
+      act.phoneRaise = 0;
+    }
+
     act.dragging = false;
     act.holding = false;
     act.dragTarget = null;
@@ -1213,9 +1335,14 @@
 
   function onActPointerCancel(act) {
     if (!act) return;
-    if (act.actIndex === 2) {
+    if (act.actIndex === 1) {
+      act.phoneRaise = 0;
+    } else if (act.actIndex === 2) {
       act.pullX = act.anchorX;
       act.pullY = act.anchorY;
+      act.dragMode = 'none';
+      act.flickDx = 0;
+      act.flickDy = 0;
       act.aimLeft = false;
       act.aimRight = false;
       act.lastCreakTier = 0;
@@ -1266,16 +1393,19 @@
 
   function onActKey(act, key, isDown) {
     if (!act || act.done || act.outroTimer > 0) return;
+    if (isDown && act.inputLockTimer > 0) return;
     var k = String(key || '').toLowerCase();
 
     if (act.actIndex === 0 && isDown) {
-      if (k === 'a' || k === 'arrowleft') triggerAct1Step(act, 'left');
-      else if (k === 'd' || k === 'arrowright') triggerAct1Step(act, 'right');
-      else if (k === ' ' || k === 'space' || k === 'w' || k === 'arrowup') triggerAct1Jump(act);
+      if (k === 'a' || k === 'arrowleft') { unlockOpeningFreeze(act); triggerAct1Step(act, 'left'); }
+      else if (k === 'd' || k === 'arrowright') { unlockOpeningFreeze(act); triggerAct1Step(act, 'right'); }
+      else if (k === ' ' || k === 'space' || k === 'w' || k === 'arrowup') { unlockOpeningFreeze(act); triggerAct1Jump(act); }
     } else if (act.actIndex === 1) {
       if (k === ' ' || k === 'space' || k === 'enter') {
         if (isDown) {
+          unlockOpeningFreeze(act);
           act.holding = true;
+          act.phoneRaise = Math.max(act.phoneRaise, 0.35);
           act.wasHoldingInWarn = act.teacherState === 'warn';
           pushEvent(act, 'sfx', { name: 'phone', pitch: 1.05, volume: 0.5 });
         } else {
@@ -1283,10 +1413,11 @@
         }
       }
     } else if (act.actIndex === 2) {
-      if (k === 'a' || k === 'arrowleft') act.aimLeft = !!isDown;
-      else if (k === 'd' || k === 'arrowright') act.aimRight = !!isDown;
+      if (k === 'a' || k === 'arrowleft') { if (isDown) unlockOpeningFreeze(act); act.aimLeft = !!isDown; }
+      else if (k === 'd' || k === 'arrowright') { if (isDown) unlockOpeningFreeze(act); act.aimRight = !!isDown; }
       else if (k === ' ' || k === 'space') {
         if (isDown) {
+          unlockOpeningFreeze(act);
           act.kbCharging = true;
           act.kbChargeTime = 0;
           act.lastCreakTier = 0;
@@ -1300,10 +1431,11 @@
         }
       }
     } else if (act.actIndex === 3 || act.actIndex === 4) {
-      if (k === 'a' || k === 'arrowleft') act.keyLeft = !!isDown;
-      if (k === 'd' || k === 'arrowright') act.keyRight = !!isDown;
+      if (k === 'a' || k === 'arrowleft') { if (isDown) unlockOpeningFreeze(act); act.keyLeft = !!isDown; }
+      if (k === 'd' || k === 'arrowright') { if (isDown) unlockOpeningFreeze(act); act.keyRight = !!isDown; }
     } else if (act.actIndex === 5 && isDown) {
       if (k === ' ' || k === 'space' || k === 'enter') {
+        unlockOpeningFreeze(act);
         if (act.elapsed - act.lastKeyTugAt < 0.11) {
           act.keyTugBufferTimer = 0.12;
           return;
@@ -1312,8 +1444,10 @@
       }
     } else if (act.actIndex === 6 && isDown) {
       if (k === ' ' || k === 'space' || k === 'enter') {
+        unlockOpeningFreeze(act);
         tapAct7Glass(act);
       } else if (k === 'd' || k === 'arrowright') {
+        unlockOpeningFreeze(act);
         if (act.lockedSolution === 'bar_breaker') {
           pushEvent(act, 'sfx', { name: 'metal', pitch: 0.85, volume: 0.55 });
           pushEvent(act, 'popup', { x: 295, y: act.barY + 56, text: '滑块已焊死！换招！', style: 'pill', badgeColor: '#FF9F1C', color: '#1D1D2C', fontSize: 15 });
@@ -1334,6 +1468,7 @@
           triggerAct7Breakthrough(act, 'bar_breaker', 12, -2, act.meta.winDragRemark || '硬拽破 100%！', 'bar_breaker');
         }
       } else if (k === 'w' || k === 'arrowup') {
+        unlockOpeningFreeze(act);
         if (act.lockedSolution === 'clock_hacker') {
           pushEvent(act, 'sfx', { name: 'metal', pitch: 0.9, volume: 0.55 });
           pushEvent(act, 'popup', { x: 210, y: act.clockY + 56, text: '表盘已加固！换招！', style: 'pill', badgeColor: '#FF9F1C', color: '#1D1D2C', fontSize: 15 });
@@ -1360,13 +1495,14 @@
         }
       }
     } else if (act.actIndex === 7 && isDown) {
-      if (k === ' ' || k === 'space' || k === 'enter') pumpAct8Bubble(act, 1);
+      if (k === ' ' || k === 'space' || k === 'enter') { unlockOpeningFreeze(act); pumpAct8Bubble(act, 1); }
       else if (
         act.tier >= 1 &&
         act.activeTargetIdx >= 0 &&
         act.activeTargetIdx < act.demons.length &&
         (k === 'a' || k === 'd' || k === 'w' || k === 'arrowleft' || k === 'arrowright' || k === 'arrowup')
       ) {
+        unlockOpeningFreeze(act);
         slapAct8TargetDemon(act, act.demons[act.activeTargetIdx]);
       }
     }
@@ -1382,11 +1518,15 @@
 
     var dt = clamp(Number(rawDt) || 0, 0, 0.05);
     var i;
+    act.visualTime = (act.visualTime || 0) + dt;
 
-    /* Climax outro playback (Act 7 fourth-wall break-out animations) */
+    /* Climax / caught outro playback (Act 7 break-out & Act 2 clean caught auto-advance!) */
     if (act.outroTimer > 0 && act.pendingFinish) {
       act.outroTimer -= dt;
-      if (act.actIndex === 6) {
+      if (act.actIndex === 1) {
+        act.phoneRaise = 0;
+        act.blushTimer = Math.max(0.1, act.blushTimer);
+      } else if (act.actIndex === 6) {
         act.glassShake = Math.max(0, act.glassShake - dt * 4);
         for (i = 0; i < act.glassShards.length; i++) {
           var gs = act.glassShards[i];
@@ -1424,12 +1564,29 @@
       return NO_FINISH;
     }
 
+    /* 600ms inter-act input isolation lock + 1.0s-1.45s opening timer freeze (clock & hazards stay frozen!) */
+    if (act.inputLockTimer > 0) {
+      act.inputLockTimer = Math.max(0, act.inputLockTimer - dt);
+    }
+    if (act.openingFreezeTimer > 0) {
+      act.openingFreezeTimer = Math.max(0, act.openingFreezeTimer - dt);
+      if (act.actIndex === 1) {
+        act.chalkPhase += dt * 7;
+        act.phoneRaise = 0;
+      }
+      return NO_FINISH;
+    }
+    if (act.ghostHintTimer > 0) {
+      act.ghostHintTimer = Math.max(0, act.ghostHintTimer - dt * (act.hasPlayerActed ? 1.85 : 0.85));
+    }
+
     act.elapsed += dt;
 
     if (act.actIndex === 0) {
       /* Act 1 */
       act.leftPad.pulse = Math.max(0, act.leftPad.pulse - dt * 5);
       act.rightPad.pulse = Math.max(0, act.rightPad.pulse - dt * 5);
+      act.stepGainFlash = Math.max(0, (act.stepGainFlash || 0) - dt * 4);
       if (act.jumpBufferTimer > 0) act.jumpBufferTimer = Math.max(0, act.jumpBufferTimer - dt);
       if (act.stepBufferTimer > 0) {
         act.stepBufferTimer = Math.max(0, act.stepBufferTimer - dt);
@@ -1524,22 +1681,29 @@
         return finishAct(act, false, -10, -4, act.meta.failRemark, null, { act1Tumbles: act.tumbles });
       }
     } else if (act.actIndex === 1) {
-      /* Act 2 */
+      /* Act 2: Instant phone hide on release, green->yellow->red suspicion telegraph, clean auto-advance when caught */
       act.chalkPhase += dt * 10;
       act.blushTimer = Math.max(0, act.blushTimer - dt);
       act.lastDodgeTimer = Math.max(0, act.lastDodgeTimer - dt);
       act.lookGrace = Math.max(0, act.lookGrace - dt);
-      act.phoneRaise += ((act.holding ? 1 : 0) - act.phoneRaise) * Math.min(1, dt * 18);
+      if (act.holding) {
+        act.phoneRaise = Math.min(1, act.phoneRaise + dt * 24);
+      } else {
+        act.phoneRaise = 0;
+      }
 
       act.stateTimer -= dt;
       if (act.teacherState === 'writing') {
+        var writeProg = clamp(1 - act.stateTimer / Math.max(0.1, act.writeDur || 2.0), 0, 1);
+        act.suspicion = writeProg * 0.55;
         if (act.holding) {
-          act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + dt * 29 * (1 + (act.speedMult - 1) * 0.25));
+          act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + dt * 30 * (1 + (act.speedMult - 1) * 0.25));
           act.feedScroll += dt * 150;
         }
         if (act.stateTimer <= 0) {
           act.teacherState = 'warn';
           act.stateTimer = act.warnWindow;
+          act.suspicion = 0.55;
           act.dodgedThisWarn = false;
           act.wasHoldingBeforeWarn = !!act.holding;
           act.fakeWarnPending = act.tier >= 1 && Math.random() < 0.24;
@@ -1547,48 +1711,66 @@
           pushEvent(act, 'shake', { amount: 0.16 });
         }
       } else if (act.teacherState === 'warn') {
+        var warnProg = clamp(1 - act.stateTimer / Math.max(0.1, act.warnWindow || 0.72), 0, 1);
+        act.suspicion = 0.55 + warnProg * 0.45;
         if (act.holding) {
-          act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + dt * 14);
+          act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + dt * 15);
           act.feedScroll += dt * 180;
         }
         if (act.stateTimer <= 0) {
           if (act.fakeWarnPending) {
             act.fakeWarnPending = false;
             act.teacherState = 'writing';
-            act.stateTimer = 0.7 / (1 + (act.speedMult - 1) * 0.25);
+            act.writeDur = 0.85 / (1 + (act.speedMult - 1) * 0.25);
+            act.stateTimer = act.writeDur;
+            act.suspicion = 0;
             pushEvent(act, 'popup', { x: 292, y: 196, text: '虚晃一枪!', style: 'speech', badgeColor: '#FFD93D', color: '#1D1D2C', fontSize: 15 });
           } else {
             act.teacherState = 'look';
-            act.stateTimer = 1.0 / (1 + (act.speedMult - 1) * 0.28);
-            act.lookGrace = 0.08;
+            act.stateTimer = act.lookDur || (1.05 / (1 + (act.speedMult - 1) * 0.25));
+            act.suspicion = 1.0;
+            act.lookGrace = 0.10;
             pushEvent(act, 'sfx', { name: 'turn_glare', volume: 0.65 });
           }
         }
       } else {
+        act.suspicion = 1.0;
         if (act.holding && act.lookGrace <= 0 && act.blushTimer <= 0) {
           if (consumeShieldSave(act, 210, 390, '🛡 举手问个题！丝血圆场！')) {
             act.blushTimer = 0.55;
             act.holding = false;
             act.dragging = false;
+            act.phoneRaise = 0;
             act.vibeMeter = Math.min(act.goalMeter, act.vibeMeter + 6);
           } else {
             act.caughtCount++;
-            act.blushTimer = 0.85;
+            act.blushTimer = 0.75;
             act.holding = false;
             act.dragging = false;
+            act.phoneRaise = 0;
             pushEvent(act, 'hitstop', { ms: 50 });
             pushEvent(act, 'flash', { color: '#FF3D5A', alpha: 0.26, ms: 130 });
             pushEvent(act, 'sfx', { name: 'fail', pitch: 1.0 });
             pushEvent(act, 'shake', { amount: 0.55 });
             pushEvent(act, 'popup', { x: 210, y: 382, text: '被抓包！社死！', style: 'burst', badgeColor: '#FF3D5A', color: '#FFFFFF', fontSize: 20 });
-            if (act.caughtCount >= act.maxCaught) {
-              return finishAct(act, false, -12, 4, act.meta.failRemark, null, { act2Caught: act.caughtCount, act2Dodges: act.dodges });
-            }
+            /* Cleanly play brief caught punch then auto-advance straight to Verdict (zero dead time / hang!) */
+            act.outroTimer = 0.55;
+            act.pendingFinish = {
+              success: false,
+              decencyDelta: -12,
+              vibeDelta: 4,
+              remark: act.meta.failRemark,
+              secretFlag: null,
+              highlights: { act2Caught: act.caughtCount, act2Dodges: act.dodges }
+            };
+            return NO_FINISH;
           }
         }
         if (act.stateTimer <= 0) {
           act.teacherState = 'writing';
-          act.stateTimer = (1.45 + Math.random() * 1.05) / (1 + (act.speedMult - 1) * 0.35);
+          act.writeDur = (1.6 + Math.random() * 0.95) / (1 + (act.speedMult - 1) * 0.35);
+          act.stateTimer = act.writeDur;
+          act.suspicion = 0;
         }
       }
 
@@ -2205,6 +2387,7 @@
     onActPointerUp: onActPointerUp,
     onActPointerCancel: onActPointerCancel,
     onActKey: onActKey,
+    computeAct3Aim: computeAct3Aim,
     drainEvents: drainEvents,
     resolveEnding: resolveEnding
   };
