@@ -58,10 +58,11 @@
           <!-- Top Bar (Mobile capsule-safe) -->
           <header class="top-bar">
             <div class="top-bar-inner">
-              <div class="stage-pill" id="hud-stage-pill">第1/6重 · 青铜初试</div>
+              <div class="stage-pill hud-tip-target" id="hud-stage-pill" title="当前庄局与规则（点击查看详情）" data-tip="当前庄局：击穿目标筹分即过关进入休局灵阁；第6重起为 Boss 局（禁用天机提示）">第1/6重 · 青铜初试</div>
               <div class="top-tools">
-                <button type="button" class="icon-btn" id="btn-hands" aria-label="牌型图鉴">
+                <button type="button" class="icon-btn btn-hands-ref" id="btn-hands" aria-label="牌型与玉质图鉴" title="牌型与玉质图鉴：查看九大牌型与四种玉质效果">
                   <svg class="svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"></path><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"></path></svg>
+                  <span class="btn-hands-lbl">牌型</span>
                 </button>
                 <button type="button" class="icon-btn" id="btn-mute" aria-label="关闭音效">
                   <svg class="svg-ico ico-sound-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
@@ -82,8 +83,8 @@
                 <span class="dealer-rule" id="hud-dealer-rule">无负向约束，畅快起手</span>
               </div>
               <div class="resource-pills">
-                <span class="res-pill res-coin" id="hud-coins">钱 4</span>
-                <span class="res-pill res-aura" id="hud-aura">灵 2</span>
+                <span class="res-pill res-coin hud-tip-target" id="hud-coins" title="铜钱：用于休局灵阁购入灵符、升阶卷与雕琢玉质" data-tip="铜钱：过关获得赏金，可在休局灵阁购买灵符、牌型升阶卷与玉质雕琢">钱 4</span>
+                <span class="res-pill res-aura hud-tip-target" id="hud-aura" title="天机灵气：选中1牌后点「改命」永久改写点数/花色/玉质" data-tip="天机灵气：选中 1 张手牌后点「改命」，消耗 1 灵永久改写点数(1↔9)、花色或玉质，每重重置">灵 2</span>
               </div>
             </div>
             <div class="progress-row">
@@ -113,8 +114,8 @@
               <div class="insp-actions">
                 <button type="button" class="mini-btn" id="btn-tal-left"><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg><span>左移</span></button>
                 <button type="button" class="mini-btn" id="btn-tal-right"><span>右移</span><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
-                <button type="button" class="mini-btn mini-danger" id="btn-tal-sell">售出</button>
                 <button type="button" class="mini-btn" id="btn-tal-close">收起</button>
+                <button type="button" class="mini-btn mini-danger insp-sell-btn" id="btn-tal-sell">售出</button>
               </div>
             </div>
           </div>
@@ -126,20 +127,20 @@
                 <span class="hand-label" id="hud-hand-name">点选 1–5 枚玉骨牌落筹</span>
                 <span class="hand-level hidden" id="hud-hand-level">Lv.1</span>
               </div>
-              <button type="button" class="oath-btn" id="btn-oath" aria-label="立誓破局加注">立誓破局</button>
+              <button type="button" class="oath-btn" id="btn-oath" aria-label="立誓破局加注" title="立誓破局（仅首手前）：门槛+35%且少1手，立赠+1掷+1灵，通关赏金×2">立誓破局</button>
             </div>
             <div class="equation-row" id="equation-row">
-              <div class="eq-box eq-chips" id="eq-chips-box">
+              <div class="eq-box eq-chips hud-tip-target" id="eq-chips-box" title="筹码 = 牌型基础筹 + 计分牌点数×3 + 鎏金/灵符加成" data-tip="筹码：牌型基础筹 + 计分玉牌点数×3 + 鎏金/灵符加成（带绿点的牌计分）">
                 <span class="eq-tag">筹码</span>
                 <span class="eq-val" id="hud-chips">0</span>
               </div>
               <span class="eq-op">×</span>
-              <div class="eq-box eq-mult" id="eq-mult-box">
+              <div class="eq-box eq-mult hud-tip-target" id="eq-mult-box" title="倍率 = 牌型基础倍 + 灵符加成与×倍叠乘（超2个×倍起递减）" data-tip="倍率：牌型基础倍 + 灵符加成与×倍叠乘（超 2 个×倍起温和递减）；总分 = 筹码 × 倍率">
                 <span class="eq-tag">倍率</span>
                 <span class="eq-val" id="hud-mult">0</span>
               </div>
               <span class="eq-op">=</span>
-              <div class="eq-box eq-total" id="eq-total-box">
+              <div class="eq-box eq-total hud-tip-target" id="eq-total-box" title="预估分与实际落筹严格一致，累计达标即可破关" data-tip="本手预估分：与实际结算严格一致，累计筹分达到上方门槛即击穿本重">
                 <span class="eq-tag" id="hud-total-tag">基础</span>
                 <span class="eq-val" id="hud-hand-total">0</span>
               </div>
@@ -154,14 +155,21 @@
         <div class="play-right-col">
           <!-- Open Table Window over Canvas -->
           <div class="table-open-zone" id="table-open-zone">
-            <div id="speedup-pill" class="speedup-pill hidden" aria-hidden="true">×2.2 疾算中</div>
-            <!-- First-Hand 3-Step Plain-Language Guide -->
-            <div class="first-hand-guide hidden" id="first-hand-guide" role="region" aria-label="新手三步引导">
+            <div id="speedup-pill" class="speedup-pill hidden" aria-hidden="true">点击 / 空格 跳过结算</div>
+            <!-- First-Layer Compact 1-Line Opening Step Guide -->
+            <div class="first-hand-guide hidden" id="first-hand-guide" role="region" aria-label="开局一步引导">
               <div class="guide-body">
-                <span class="guide-step-badge" id="guide-step-badge">1/3</span>
-                <span class="guide-text" id="guide-text">点选下方 1–5 张玉牌凑牌型，或点「推荐选牌」一键选出当前最优组合</span>
+                <span class="guide-step-badge" id="guide-step-badge">起手</span>
+                <div class="guide-flow" id="guide-text">
+                  <span class="guide-step active" id="guide-s1">点选凑牌型</span>
+                  <span class="guide-arrow" aria-hidden="true">→</span>
+                  <span class="guide-step" id="guide-s2">预览筹×倍</span>
+                  <span class="guide-arrow" aria-hidden="true">→</span>
+                  <span class="guide-step" id="guide-s3">落筹过关</span>
+                </div>
               </div>
               <div class="guide-actions">
+                <button type="button" class="mini-btn guide-hands-btn" id="btn-guide-hands" title="查看牌型图鉴">牌型</button>
                 <button type="button" class="mini-btn guide-next-btn hidden" id="btn-guide-next">下一步</button>
                 <button type="button" class="mini-btn guide-skip-btn" id="btn-guide-skip">跳过</button>
               </div>
@@ -212,7 +220,7 @@
             <button type="button" class="deck-pill deck-pill-btn" id="hud-deck" aria-label="查看牌库余牌">牌库 29/36</button>
             <span class="select-pill" id="hud-selected">已选 0/5</span>
             <div class="hand-tool-btns">
-              <button type="button" class="mini-btn mini-recommend" id="btn-recommend" aria-label="一键推荐最优选牌">推荐选牌</button>
+              <button type="button" class="mini-btn mini-recommend" id="btn-recommend" aria-label="天机提示（每重限1次，高亮关键牌，Boss禁用）" title="天机提示（每重限1次，Boss禁用）：点明最佳牌型并高亮1–2张关键牌，不自动选牌">提示 1/1</button>
               <button type="button" class="mini-btn" id="btn-sort">按点数</button>
               <button type="button" class="mini-btn" id="btn-clear">清空</button>
             </div>
@@ -233,7 +241,7 @@
               <span class="act-count" id="hud-fate-aura">灵气 2</span>
             </button>
           </div>
-          <div class="kbd-hint">键盘：1-7选牌 · H荐牌 · Space落筹 · R重掷 · D改命 · O立誓 · S排序 · Esc设置</div>
+          <div class="kbd-hint">键盘：1-7选牌 · H提示(1/重) · Space落筹/跳结算 · R重掷 · D改命 · O立誓 · S排序 · Esc设置</div>
         </div>
       </section>
 
@@ -282,8 +290,8 @@
             <div class="insp-actions">
               <button type="button" class="mini-btn" id="btn-shop-tal-left"><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg><span>左移</span></button>
               <button type="button" class="mini-btn" id="btn-shop-tal-right"><span>右移</span><svg class="svg-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
-              <button type="button" class="mini-btn mini-danger" id="btn-shop-tal-sell">售出</button>
               <button type="button" class="mini-btn" id="btn-shop-tal-close">收起</button>
+              <button type="button" class="mini-btn mini-danger insp-sell-btn" id="btn-shop-tal-sell">售出</button>
             </div>
           </div>
         </div>
@@ -436,6 +444,9 @@
           <div class="deck-jades-grid" id="deck-jades-grid"></div>
         </div>
       </div>
+
+      <!-- Interactive HUD Counter Tooltip -->
+      <div id="hud-tooltip" class="hud-tooltip hidden" role="tooltip"></div>
 
       <!-- Floating Toast Banner -->
       <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>

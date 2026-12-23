@@ -250,6 +250,31 @@ button:focus-visible {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), 0 0 8px rgba(250, 224, 148, 0.16);
 }
 
+.mini-btn.mini-recommend.is-boss-locked {
+  background: rgba(46, 18, 22, 0.92);
+  border-color: rgba(239, 71, 71, 0.48);
+  color: #e2a4a4;
+  box-shadow: none;
+}
+
+.btn-hands-ref {
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.btn-hands-lbl {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: none;
+}
+
+@media (min-width: 420px) {
+  .btn-hands-lbl {
+    display: inline;
+  }
+}
+
 .svg-chev {
   display: block;
   width: 12px;
@@ -535,6 +560,18 @@ button:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 142px;
+}
+
+.stage-pill.is-boss {
+  background: linear-gradient(180deg, rgba(96, 20, 24, 0.95), rgba(50, 10, 14, 0.97));
+  border-color: rgba(255, 114, 98, 0.82);
+  color: #ffe2a4;
+  box-shadow: 0 0 10px rgba(239, 71, 71, 0.28);
+}
+
+.hud-tip-target {
+  pointer-events: auto;
+  cursor: help;
 }
 
 .top-tools {
@@ -932,19 +969,17 @@ button:focus-visible {
 
 .talisman-inspector {
   pointer-events: auto;
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
+  position: static;
+  margin-top: 6px;
   padding: 7px 9px;
   border-radius: 10px;
   background: rgba(5, 22, 16, 0.985);
   border: 1px solid var(--gold-main);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.62);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  z-index: 28;
+  z-index: 22;
   animation: modalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -975,6 +1010,10 @@ button:focus-visible {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+}
+
+.insp-sell-btn {
+  margin-left: auto;
 }
 
 /* Score Equation Machine */
@@ -1274,7 +1313,7 @@ button:focus-visible {
   z-index: 12;
 }
 
-/* First-Hand 3-Step Plain-Language Guide */
+/* First-Layer Compact 1-Line Opening Guide */
 .first-hand-guide {
   pointer-events: auto;
   position: absolute;
@@ -1282,7 +1321,7 @@ button:focus-visible {
   left: 0;
   right: 0;
   z-index: 14;
-  padding: 6px 9px;
+  padding: 5px 8px;
   border-radius: 11px;
   background: linear-gradient(180deg, rgba(11, 40, 30, 0.95), rgba(6, 24, 18, 0.97));
   border: 1.3px solid rgba(250, 224, 148, 0.78);
@@ -1290,14 +1329,14 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   animation: modalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .guide-body {
   display: flex;
-  align-items: flex-start;
-  gap: 7px;
+  align-items: center;
+  gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -1312,29 +1351,63 @@ button:focus-visible {
   font-size: 10px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-  margin-top: 1px;
+  line-height: 1.25;
 }
 
-.guide-text {
-  font-size: 11.5px;
+.guide-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  font-size: 11px;
   font-weight: 700;
-  line-height: 1.38;
-  color: #fff6dc;
+  line-height: 1.32;
+  color: var(--ivory-soft);
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.guide-step {
+  color: var(--ivory-muted);
+  transition: color 0.15s ease;
+}
+
+.guide-step.active {
+  color: #fff6d2;
+  font-weight: 900;
+  text-shadow: 0 0 8px rgba(250, 224, 148, 0.38);
+}
+
+.guide-step.done {
+  color: #7ee3b4;
+}
+
+.guide-arrow {
+  color: rgba(229, 183, 90, 0.7);
+  font-size: 10px;
+  font-weight: 900;
 }
 
 .guide-actions {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
+.guide-hands-btn {
+  min-width: 38px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 6px;
+  color: #8ee7ff;
+  border-color: rgba(93, 232, 255, 0.48);
+}
+
 .guide-next-btn {
-  min-width: 50px;
-  height: 32px;
+  min-width: 48px;
+  height: 30px;
+  min-height: 30px;
   background: linear-gradient(180deg, #c9362e 0%, #981d1a 100%);
   border-color: var(--gold-bright);
   color: #fff9e6;
@@ -1342,8 +1415,10 @@ button:focus-visible {
 }
 
 .guide-skip-btn {
-  min-width: 44px;
-  height: 32px;
+  min-width: 38px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 6px;
   color: var(--gold-bright);
 }
 
@@ -2275,6 +2350,7 @@ button:focus-visible {
   font-weight: 800;
   color: var(--ivory);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .hg-lv {
@@ -2326,6 +2402,11 @@ button:focus-visible {
 .jade-blood { background: rgba(255, 82, 102, 0.24); border: 1px solid #ff5266; color: #ff9ca8; }
 .jade-glass { background: rgba(93, 232, 255, 0.24); border: 1px solid #5de8ff; color: #9ff2ff; }
 .jade-iron { background: rgba(164, 184, 200, 0.24); border: 1px solid #9bb0c2; color: #dbe6f0; }
+
+.reveal-tile-card .jade-gold { background: rgba(176, 118, 12, 0.18); border-color: #9e6b0b; color: #6e4500; }
+.reveal-tile-card .jade-blood { background: rgba(196, 26, 48, 0.16); border-color: #b81d34; color: #8c1022; }
+.reveal-tile-card .jade-glass { background: rgba(18, 124, 152, 0.16); border-color: #167a96; color: #0a4e61; }
+.reveal-tile-card .jade-iron { background: rgba(58, 78, 94, 0.18); border-color: #45596a; color: #22303c; }
 
 /* Jade Pack Reveal */
 .jade-reveal-tip {
@@ -2426,6 +2507,29 @@ button:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* HUD Counter Tooltip */
+.hud-tooltip {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 36px);
+  width: max-content;
+  z-index: 36;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(5, 22, 16, 0.97);
+  border: 1.2px solid rgba(250, 224, 148, 0.8);
+  color: #fff6dc;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.42;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.68), 0 0 12px rgba(229, 183, 90, 0.22);
+  pointer-events: none;
+  white-space: normal;
+}
+
 /* Toast */
 .toast-banner {
   position: absolute;
@@ -2447,6 +2551,13 @@ button:focus-visible {
   white-space: nowrap;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
   pointer-events: none;
+}
+
+.toast-banner.in-shop {
+  top: calc(var(--safe-top) + 46px);
+  bottom: auto;
+  font-size: 11px;
+  padding: 5px 12px;
 }
 
 @media (pointer: coarse) {
@@ -2581,17 +2692,17 @@ button:focus-visible {
 
   .first-hand-guide {
     top: 4px;
-    padding: 5px 7px;
-    gap: 6px;
+    padding: 4px 7px;
+    gap: 5px;
   }
 
-  .guide-text {
-    font-size: 10.5px;
-    line-height: 1.32;
+  .guide-flow {
+    font-size: 10px;
+    line-height: 1.28;
   }
 
   .table-open-zone {
-    min-height: 154px;
+    min-height: 138px;
   }
 
   .hand-tools {
@@ -2837,13 +2948,13 @@ button:focus-visible {
     top: 6px;
     left: 0;
     right: 120px;
-    padding: 5px 8px;
-    gap: 6px;
+    padding: 4px 8px;
+    gap: 5px;
   }
 
-  .guide-text {
-    font-size: 10.5px;
-    line-height: 1.3;
+  .guide-flow {
+    font-size: 10px;
+    line-height: 1.26;
   }
 
   .fate-popover {
