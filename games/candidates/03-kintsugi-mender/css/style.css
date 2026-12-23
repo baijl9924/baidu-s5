@@ -238,6 +238,11 @@ html, body {
 .craft-instruction {
   font-size: 11.5px;
   color: rgba(245, 238, 226, 0.92);
+  transition: color 0.18s ease;
+}
+
+.craft-instruction.warn {
+  color: #ffd09b;
 }
 
 /* 下方对话与寄语卡（严守底部 >= 88px 禁区） */
@@ -343,6 +348,12 @@ html, body {
 
 .dock-btn:active {
   transform: scale(0.97);
+}
+
+.input-locked {
+  opacity: 0.72;
+  cursor: default;
+  transition: opacity 0.2s ease;
 }
 
 /* 封面与弹层 */
@@ -467,6 +478,25 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.title-cta-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.title-cta-row > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 10px;
+  padding-right: 10px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+#btn-continue-shop {
+  flex: 1.35 1 0;
 }
 
 .btn-primary, .btn-secondary, .btn-ghost {
