@@ -296,6 +296,10 @@ html, body {
   pointer-events: auto;
 }
 
+#hud-bar.dragging .hud-actions {
+  pointer-events: none;
+}
+
 .icon-btn {
   min-width: 34px;
   min-height: 34px;
@@ -622,13 +626,17 @@ html, body {
   padding-bottom: 2px;
   font-family: var(--font-body);
   font-size: 10.5px;
-  line-height: 1.3;
+  line-height: 1.35;
   letter-spacing: 0.1px;
   color: var(--ink-mid);
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: keep-all;
+}
+
+#screen-seal-draft.input-locked .seal-choice-btn,
+#screen-result.input-locked .card-actions button {
+  pointer-events: none;
 }
 
 @media (max-width: 380px) {

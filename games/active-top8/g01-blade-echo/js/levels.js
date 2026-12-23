@@ -35,7 +35,7 @@
       seal: '贰',
       name: '第二折 · 飞矢惊鸿',
       shortName: '第二折',
-      hint: '来箭靠近时轻点弹回，也能迎着箭划斩。',
+      hint: '金圈闪亮时划刃或按空格弹箭，下滑高台可落刃。',
       story: '林间机弩响动，竹梢悬着淬墨劲箭。',
       palette: { top: '#f1e5cd', mid: '#e6d4b5', bottom: '#d4bd98', mist: 'rgba(130,90,45,0.10)', rain: 0.25 },
       platforms: [
