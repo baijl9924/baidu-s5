@@ -1089,7 +1089,7 @@ html, body {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* 第二折实战演练面板（严格位于顶栏与右上胶囊下方，画布操作区零遮挡） */
+/* 第一折新手实战演练面板（严格位于顶栏与右上胶囊下方，画布操作区零遮挡） */
 .drill-panel {
   position: absolute;
   top: calc(max(var(--safe-top), 14px) + 64px);
