@@ -157,10 +157,15 @@ export function createSwordGestureController({
   let switchingDelegate = false;
 
   let lastDetectMs = 0;
+  let lastPipDrawMs = 0;
+  let lastPlayRetryMs = 0;
+  let restartingStream = false;
   let lastInferTs = 0;
   let adaptiveIntervalMs = 50;
   let lastVideoTime = -1;
   let handVisible = false;
+  let lastSwordBonus = false;
+  let lastTension = 0;
   let latestLandmarks = null;
   let stageHandPoints = null;
   let currentLabel = '未见手影';
@@ -215,9 +220,9 @@ export function createSwordGestureController({
       },
       runningMode: 'VIDEO',
       numHands: 1,
-      minHandDetectionConfidence: 0.50,
-      minHandPresenceConfidence: 0.46,
-      minTrackingConfidence: 0.46,
+      minHandDetectionConfidence: 0.40,
+      minHandPresenceConfidence: 0.38,
+      minTrackingConfidence: 0.38,
     });
     delegate = preferredDelegate;
     return lm;
@@ -240,6 +245,18 @@ export function createSwordGestureController({
     });
   }
 
+  async function requestCameraStream() {
+    const mediaDevices = navigator && navigator.mediaDevices;
+    if (!mediaDevices || typeof mediaDevices.getUserMedia !== 'function') {
+      throw new Error('当前环境不支持前摄调用');
+    }
+    // 显式平面字面量约束：仅请求权限 1（前摄视频）
+    return mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: 320, height: 240, frameRate: 30 },
+      audio: false,
+    });
+  }
+
   async function start() {
     if (active || starting) return true;
     starting = true;
@@ -247,16 +264,7 @@ export function createSwordGestureController({
     setTag('灵瞳凝聚中…');
 
     try {
-      const mediaDevices = navigator && navigator.mediaDevices;
-      if (!mediaDevices || typeof mediaDevices.getUserMedia !== 'function') {
-        throw new Error('当前环境不支持前摄调用');
-      }
-
-      // 显式平面字面量约束：仅请求权限 1（前摄视频）
-      stream = await mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: 320, height: 240, frameRate: 30 },
-        audio: false,
-      });
+      stream = await requestCameraStream();
 
       if (!videoEl) throw new Error('缺少视频采集节点');
       videoEl.muted = true;
@@ -355,12 +363,76 @@ export function createSwordGestureController({
     onStatus?.('off', '已关闭隔空剑指，切回触控/鼠标');
   }
 
-  function setPaused(nextPaused) {
-    paused = !!nextPaused;
-    if (paused && videoEl && active) {
-      try { videoEl.pause(); } catch (_) {}
-    } else if (!paused && videoEl && active && stream) {
-      videoEl.play().catch(() => {});
+  function hasLiveTrack() {
+    if (!stream) return false;
+    const tracks = stream.getVideoTracks ? stream.getVideoTracks() : stream.getTracks();
+    for (let i = 0; i < tracks.length; i++) {
+      if (tracks[i] && tracks[i].readyState === 'live') return true;
+    }
+    return false;
+  }
+
+  async function restartStream() {
+    if (restartingStream || !active) return;
+    restartingStream = true;
+    setTag('灵瞳重连中…');
+    try {
+      stopTracksOnly();
+      stream = await requestCameraStream();
+      if (!active) {
+        stopTracksOnly();
+        restartingStream = false;
+        return;
+      }
+      videoEl.muted = true;
+      videoEl.playsInline = true;
+      videoEl.setAttribute('playsinline', '');
+      videoEl.setAttribute('webkit-playsinline', '');
+      videoEl.setAttribute('t7-video-player-type', 'h5');
+      videoEl.srcObject = stream;
+      await videoEl.play();
+      lastVideoTime = -1;
+      lastDetectMs = 0;
+      setTag('举手御剑游龙');
+    } catch (_) {
+      stop();
+    } finally {
+      restartingStream = false;
+    }
+  }
+
+  function resetTrackingRuntime() {
+    filterX.reset();
+    filterY.reset();
+    aimHistory.length = 0;
+    triggerLatched = false;
+    fistStartMs = 0;
+    fistTriggered = false;
+    lastVideoTime = -1;
+    lastDetectMs = 0;
+    lastPipDrawMs = 0;
+    lastSwordBonus = false;
+    lastTension = 0;
+  }
+
+  function setPaused(nextPaused, hardPause = false) {
+    const next = !!nextPaused;
+    paused = next;
+    if (paused) {
+      triggerLatched = false;
+      fistStartMs = 0;
+      fistTriggered = false;
+      // 仅真正切后台(hardPause)时暂停 video；局内死亡/暂停面板保持摄像头流活性，彻底防重开冻结！
+      if (hardPause && videoEl && active) {
+        try { videoEl.pause(); } catch (_) {}
+      }
+    } else if (active && videoEl) {
+      resetTrackingRuntime();
+      if (!hasLiveTrack()) {
+        restartStream();
+      } else if (videoEl.paused || videoEl.ended) {
+        videoEl.play().catch(() => {});
+      }
     }
   }
 
@@ -371,33 +443,58 @@ export function createSwordGestureController({
     pipCtx.save();
     pipCtx.clearRect(0, 0, w, h);
 
-    if (videoEl && videoEl.readyState >= 2) {
+    let sx = 0;
+    let sy = 0;
+    let sw = 1;
+    let sh = 1;
+    let vw = 0;
+    let vh = 0;
+
+    if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+      vw = videoEl.videoWidth;
+      vh = videoEl.videoHeight;
+      const vidAspect = vw / vh;
+      const pipAspect = w / h;
+      if (vidAspect > pipAspect) {
+        sh = vh;
+        sw = vh * pipAspect;
+        sx = (vw - sw) * 0.5;
+        sy = 0;
+      } else {
+        sw = vw;
+        sh = vw / pipAspect;
+        sx = 0;
+        sy = (vh - sh) * 0.5;
+      }
       pipCtx.translate(w, 0);
       pipCtx.scale(-1, 1);
-      pipCtx.drawImage(videoEl, 0, 0, w, h);
+      pipCtx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, w, h);
       pipCtx.setTransform(1, 0, 0, 1, 0, 0);
-      pipCtx.fillStyle = 'rgba(7, 22, 32, 0.44)';
+      pipCtx.fillStyle = 'rgba(7, 22, 32, 0.34)';
       pipCtx.fillRect(0, 0, w, h);
     } else {
       pipCtx.fillStyle = '#071520';
       pipCtx.fillRect(0, 0, w, h);
     }
 
-    if (latestLandmarks) {
+    if (latestLandmarks && vw > 0 && vh > 0) {
       const lm = latestLandmarks;
-      pipCtx.lineWidth = 1.5;
+      const toPipX = (nx) => (1 - (nx * vw - sx) / sw) * w;
+      const toPipY = (ny) => ((ny * vh - sy) / sh) * h;
+
+      pipCtx.lineWidth = 1.6;
       pipCtx.strokeStyle = swordSealBonus ? '#FFF0B8' : '#5EF0DA';
       pipCtx.beginPath();
       for (let i = 0; i < HAND_CONNECTIONS.length; i++) {
         const [a, b] = HAND_CONNECTIONS[i];
-        pipCtx.moveTo((1 - lm[a].x) * w, lm[a].y * h);
-        pipCtx.lineTo((1 - lm[b].x) * w, lm[b].y * h);
+        pipCtx.moveTo(toPipX(lm[a].x), toPipY(lm[a].y));
+        pipCtx.lineTo(toPipX(lm[b].x), toPipY(lm[b].y));
       }
       pipCtx.stroke();
 
       for (let i = 0; i < lm.length; i++) {
-        const px = (1 - lm[i].x) * w;
-        const py = lm[i].y * h;
+        const px = toPipX(lm[i].x);
+        const py = toPipY(lm[i].y);
         pipCtx.beginPath();
         pipCtx.arc(px, py, i === 8 || i === 4 ? 2.8 : 1.5, 0, Math.PI * 2);
         pipCtx.fillStyle = i === 8 ? '#5EF0DA' : (i === 4 ? '#FFF0B8' : '#CBECE8');
@@ -415,8 +512,29 @@ export function createSwordGestureController({
   }
 
   function update(nowMs, canUlt) {
-    if (!active || paused || switchingDelegate || !landmarker || !videoEl) return;
-    if (videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.paused || videoEl.ended) return;
+    if (!active || paused || !videoEl) return;
+
+    // 自愈检测：移动端系统若悄悄中断了前摄轨道或暂停了 video，自动恢复采集
+    if (!hasLiveTrack()) {
+      if (!restartingStream) restartStream();
+      return;
+    }
+    if (videoEl.paused || videoEl.ended) {
+      if (nowMs - lastPlayRetryMs > 500) {
+        lastPlayRetryMs = nowMs;
+        videoEl.play().catch(() => {});
+      }
+      return;
+    }
+    if (videoEl.readyState < 2 || videoEl.videoWidth <= 0) return;
+
+    // 即使处于推理间隔或切换稳态引擎期间，也保持 PiP 画面实时刷新（绝不卡帧！）
+    if (nowMs - lastPipDrawMs >= 50) {
+      lastPipDrawMs = nowMs;
+      drawPiP(lastSwordBonus, lastTension);
+    }
+
+    if (switchingDelegate || !landmarker) return;
     if (nowMs - lastDetectMs < adaptiveIntervalMs) return;
     if (videoEl.currentTime === lastVideoTime) return;
 
@@ -456,12 +574,15 @@ export function createSwordGestureController({
     const hands = res && res.landmarks;
     if (!hands || hands.length === 0) {
       handVisible = false;
+      lastSwordBonus = false;
+      lastTension = 0;
       latestLandmarks = null;
       stageHandPoints = null;
       fistStartMs = 0;
       fistTriggered = false;
       setTag('请抬手入镜');
       drawPiP(false, 0);
+      lastPipDrawMs = nowMs;
       return;
     }
 
@@ -487,7 +608,10 @@ export function createSwordGestureController({
         }
       }
       onAim?.(null, null, false, 0, stageHandPoints);
+      lastSwordBonus = canUlt;
+      lastTension = 1;
       drawPiP(canUlt, 1);
+      lastPipDrawMs = nowMs;
       return;
     } else {
       fistStartMs = 0;
@@ -505,7 +629,10 @@ export function createSwordGestureController({
       } else {
         setTag('展掌 · 莲盾护体');
       }
+      lastSwordBonus = true;
+      lastTension = 0;
       drawPiP(true, 0);
+      lastPipDrawMs = nowMs;
       return;
     }
 
@@ -535,7 +662,10 @@ export function createSwordGestureController({
       setTag(feat.isSwordSeal ? '双指金剑 · 御龙穿云' : '一指御剑 · 捏指破云');
     }
 
+    lastSwordBonus = feat.isSwordSeal;
+    lastTension = tension;
     drawPiP(feat.isSwordSeal, tension);
+    lastPipDrawMs = nowMs;
   }
 
   return {

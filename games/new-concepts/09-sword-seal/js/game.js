@@ -657,8 +657,14 @@ const gesture = createSwordGestureController({
       btnCamToggle.classList.add('active');
       showToast(message, 2500);
     } else if (state === 'ready') {
-      pipWrap.classList.remove('hidden');
-      gestureHint.classList.remove('hidden');
+      if (mode === 'playing') {
+        pipWrap.classList.remove('hidden');
+        gestureHint.classList.remove('hidden');
+      } else {
+        pipWrap.classList.add('hidden');
+        gestureHint.classList.add('hidden');
+        gesture.setPaused(true, false);
+      }
       btnCamToggle.classList.add('active');
       btnCamToggle.textContent = '灵手中';
       btnPauseCam.querySelector('span').textContent = '关闭隔空剑指';
@@ -753,6 +759,7 @@ function startPlay(enableCamera = false) {
   if (gesture.isActive()) {
     pipWrap.classList.remove('hidden');
     gestureHint.classList.remove('hidden');
+    gesture.setPaused(false);
   }
   if (enableCamera && !gesture.isActive() && !gesture.isStarting()) {
     gesture.start().finally(() => lifecycle.wake());
@@ -2115,7 +2122,7 @@ const lifecycle = bindS5Lifecycle({
       rafId = 0;
     }
     audio.suspendAll();
-    gesture.setPaused(true);
+    gesture.setPaused(true, true);
   },
   onResume() {
     lifecyclePaused = false;
