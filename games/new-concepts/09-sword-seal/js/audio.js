@@ -1,10 +1,11 @@
 /**
- * 纯离线 Web Audio 程序化拟音与五声音阶配乐（零外部音频、零 AnalyserNode）
- * 拓扑：sfxBus / ambBus / musicBus -> masterComp -> masterGain -> destination
+ * 纯离线 Web Audio 程序化拟音与五声音阶配乐（v2 升级：剑气斩 / 引雷 / 寒霜 / 弹反 / 换幕锣 / 狐嘲木鱼）
+ * 拓扑：sfxBus / musicBus -> masterComp -> masterGain -> destination（零外部音频、零 AnalyserNode）
  */
 
 const PENTA_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
-const GUQIN_SEQ = [261.63, 329.63, 392.0, 329.63, 293.66, 392.0, 440.0, 392.0];
+const GUQIN_DAY = [261.63, 329.63, 392.0, 329.63, 293.66, 392.0, 440.0, 392.0];
+const GUQIN_NIGHT = [220.0, 261.63, 329.63, 293.66, 220.0, 329.63, 392.0, 329.63];
 
 export function createSwordAudio() {
   let ctx = null;
@@ -17,11 +18,13 @@ export function createSwordAudio() {
 
   let muted = false;
   let playingMusic = false;
+  let nightMode = false;
   let schedulerId = 0;
   let nextNoteTime = 0;
   let stepIdx = 0;
   let lastFireSfx = 0;
   let lastHitSfx = 0;
+  let lastSlashSfx = 0;
 
   function ensureContext() {
     if (ctx) return ctx;
@@ -50,7 +53,6 @@ export function createSwordAudio() {
       masterComp.connect(masterGain);
       masterGain.connect(ctx.destination);
 
-      // 一次性烘焙白噪与粉噪缓冲，运行期零分配
       const len = ctx.sampleRate;
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const wn = noiseBuf.getChannelData(0);
@@ -83,8 +85,7 @@ export function createSwordAudio() {
   function setMuted(nextMuted) {
     muted = !!nextMuted;
     if (masterGain && ctx) {
-      const now = ctx.currentTime;
-      masterGain.gain.setTargetAtTime(muted ? 0 : 0.78, now, 0.015);
+      masterGain.gain.setTargetAtTime(muted ? 0 : 0.78, ctx.currentTime, 0.015);
     }
     if (muted) {
       stopMusicScheduler();
@@ -93,6 +94,10 @@ export function createSwordAudio() {
       startMusicScheduler();
     }
     return muted;
+  }
+
+  function setNightMode(isNight) {
+    nightMode = !!isNight;
   }
 
   function scheduleGuqinNote(time, freq) {
@@ -108,12 +113,12 @@ export function createSwordAudio() {
     harm.frequency.setValueAtTime(freq * 2.002, time);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1400, time);
-    filter.frequency.exponentialRampToValueAtTime(380, time + 0.85);
+    filter.frequency.setValueAtTime(nightMode ? 1150 : 1450, time);
+    filter.frequency.exponentialRampToValueAtTime(340, time + 0.85);
 
     g.gain.setValueAtTime(0.0001, time);
     g.gain.linearRampToValueAtTime(0.14, time + 0.014);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.95);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.92);
 
     osc.connect(filter);
     harm.connect(filter);
@@ -122,8 +127,8 @@ export function createSwordAudio() {
 
     osc.start(time);
     harm.start(time);
-    osc.stop(time + 0.98);
-    harm.stop(time + 0.98);
+    osc.stop(time + 0.95);
+    harm.stop(time + 0.95);
     osc.onended = () => {
       osc.disconnect();
       harm.disconnect();
@@ -142,10 +147,11 @@ export function createSwordAudio() {
       if (ctx.state !== 'running') return;
       const horizon = ctx.currentTime + 0.12;
       while (nextNoteTime < horizon) {
-        const freq = GUQIN_SEQ[stepIdx % GUQIN_SEQ.length];
+        const seq = nightMode ? GUQIN_NIGHT : GUQIN_DAY;
+        const freq = seq[stepIdx % seq.length];
         scheduleGuqinNote(nextNoteTime, freq);
         stepIdx += 1;
-        nextNoteTime += 0.62;
+        nextNoteTime += nightMode ? 0.50 : 0.62;
       }
     }, 25);
   }
@@ -195,15 +201,14 @@ export function createSwordAudio() {
     const t = ac.currentTime;
     const jitter = 0.95 + Math.random() * 0.1;
 
-    // 剑刃破空带通扫频
     if (noiseBuf) {
       const src = ac.createBufferSource();
       src.buffer = noiseBuf;
       const bp = ac.createBiquadFilter();
       bp.type = 'bandpass';
       bp.Q.value = 3.2;
-      bp.frequency.setValueAtTime(1900 * jitter, t);
-      bp.frequency.exponentialRampToValueAtTime(620 * jitter, t + 0.14);
+      bp.frequency.setValueAtTime(1950 * jitter, t);
+      bp.frequency.exponentialRampToValueAtTime(600 * jitter, t + 0.14);
       const ng = ac.createGain();
       ng.gain.setValueAtTime(0.0001, t);
       ng.gain.linearRampToValueAtTime(0.28, t + 0.01);
@@ -216,7 +221,6 @@ export function createSwordAudio() {
       src.onended = () => { src.disconnect(); bp.disconnect(); ng.disconnect(); };
     }
 
-    // 青锋清越金铁模态共鸣
     const base = 760 * jitter;
     const partials = [1.0, 2.32, 3.87];
     const gains = [0.11, 0.06, 0.03];
@@ -237,6 +241,52 @@ export function createSwordAudio() {
     }
   }
 
+  function playSwordSlash() {
+    if (muted) return;
+    const nowMs = performance.now();
+    if (nowMs - lastSlashSfx < 90) return;
+    lastSlashSfx = nowMs;
+
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const jitter = 0.94 + Math.random() * 0.12;
+
+    if (pinkBuf) {
+      const src = ac.createBufferSource();
+      src.buffer = pinkBuf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.0;
+      bp.frequency.setValueAtTime(2600 * jitter, t);
+      bp.frequency.exponentialRampToValueAtTime(420 * jitter, t + 0.22);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.34, t + 0.015);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.23);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(sfxBus);
+      src.start(t);
+      src.stop(t + 0.24);
+      src.onended = () => { src.disconnect(); bp.disconnect(); ng.disconnect(); };
+    }
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1120 * jitter, t);
+    osc.frequency.exponentialRampToValueAtTime(480 * jitter, t + 0.18);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    osc.connect(g);
+    g.connect(sfxBus);
+    osc.start(t);
+    osc.stop(t + 0.21);
+    osc.onended = () => { osc.disconnect(); g.disconnect(); };
+  }
+
   function playPaperSlice(combo = 1) {
     if (muted) return;
     const nowMs = performance.now();
@@ -247,14 +297,13 @@ export function createSwordAudio() {
     if (!ac) return;
     const t = ac.currentTime;
 
-    // 剪纸脆裂声
     if (pinkBuf) {
       const src = ac.createBufferSource();
       src.buffer = pinkBuf;
       const bp = ac.createBiquadFilter();
       bp.type = 'bandpass';
       bp.Q.value = 1.6;
-      bp.frequency.setValueAtTime(1850, t);
+      bp.frequency.setValueAtTime(1900, t);
       const ng = ac.createGain();
       ng.gain.setValueAtTime(0.0001, t);
       ng.gain.linearRampToValueAtTime(0.32, t + 0.008);
@@ -267,7 +316,6 @@ export function createSwordAudio() {
       src.onended = () => { src.disconnect(); bp.disconnect(); ng.disconnect(); };
     }
 
-    // 朱砂木印顿挫 + 五声阶连击铜铃
     const thump = ac.createOscillator();
     const tg = ac.createGain();
     thump.type = 'sine';
@@ -297,6 +345,134 @@ export function createSwordAudio() {
     bell.onended = () => { bell.disconnect(); bg.disconnect(); };
   }
 
+  function playThunderChain() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+
+    if (noiseBuf) {
+      const src = ac.createBufferSource();
+      src.buffer = noiseBuf;
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3400, t);
+      lp.frequency.exponentialRampToValueAtTime(180, t + 0.55);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.42, t + 0.012);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(sfxBus);
+      src.start(t);
+      src.stop(t + 0.6);
+      src.onended = () => { src.disconnect(); lp.disconnect(); ng.disconnect(); };
+    }
+
+    const boom = ac.createOscillator();
+    const bg = ac.createGain();
+    boom.type = 'triangle';
+    boom.frequency.setValueAtTime(128, t);
+    boom.frequency.exponentialRampToValueAtTime(42, t + 0.42);
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.linearRampToValueAtTime(0.32, t + 0.01);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    boom.connect(bg);
+    bg.connect(sfxBus);
+    boom.start(t);
+    boom.stop(t + 0.46);
+    boom.onended = () => { boom.disconnect(); bg.disconnect(); };
+  }
+
+  function playFrostSlow() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+    [1318.51, 1046.5, 880.0, 659.25].forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t + i * 0.055);
+      g.gain.setValueAtTime(0.0001, t + i * 0.055);
+      g.gain.linearRampToValueAtTime(0.13, t + i * 0.055 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.055 + 0.42);
+      osc.connect(g);
+      g.connect(sfxBus);
+      osc.start(t + i * 0.055);
+      osc.stop(t + i * 0.055 + 0.44);
+      osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    });
+  }
+
+  function playDeflect() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+    // 清脆铜锣弹反（非谐金属泛音）
+    [520, 1206, 2012].forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.04, t + 0.25);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.22 / (1 + i * 0.8), t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34 - i * 0.05);
+      osc.connect(g);
+      g.connect(sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.36);
+      osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    });
+  }
+
+  function playFoxTaunt() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+    // 两声调皮木鱼敲击
+    [680, 860].forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t + i * 0.11);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, t + i * 0.11 + 0.06);
+      g.gain.setValueAtTime(0.0001, t + i * 0.11);
+      g.gain.linearRampToValueAtTime(0.18, t + i * 0.11 + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.075);
+      osc.connect(g);
+      g.connect(sfxBus);
+      osc.start(t + i * 0.11);
+      osc.stop(t + i * 0.11 + 0.085);
+      osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    });
+  }
+
+  function playActBanner() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+    [220, 329.63, 440, 659.25].forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t + i * 0.06);
+      g.gain.setValueAtTime(0.0001, t + i * 0.06);
+      g.gain.linearRampToValueAtTime(0.16 / (1 + i * 0.25), t + i * 0.06 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.78);
+      osc.connect(g);
+      g.connect(sfxBus);
+      osc.start(t + i * 0.06);
+      osc.stop(t + 0.82);
+      osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    });
+  }
+
   function playArmorCrack() {
     if (muted) return;
     const ac = ensureContext();
@@ -322,8 +498,7 @@ export function createSwordAudio() {
     const ac = ensureContext();
     if (!ac) return;
     const t = ac.currentTime;
-    const freqs = [240, 185];
-    freqs.forEach((f, idx) => {
+    [240, 185].forEach((f, idx) => {
       const osc = ac.createOscillator();
       const g = ac.createGain();
       osc.type = 'sawtooth';
@@ -369,7 +544,6 @@ export function createSwordAudio() {
     const ac = ensureContext();
     if (!ac) return;
     const t = ac.currentTime;
-    // 铜钟轰鸣 + 万剑叠鸣
     [196, 392, 587.33, 880, 1174.66].forEach((f, i) => {
       const osc = ac.createOscillator();
       const g = ac.createGain();
@@ -410,12 +584,19 @@ export function createSwordAudio() {
     unlock,
     setMuted,
     isMuted: () => muted,
+    setNightMode,
     startMusic,
     stopMusic,
     suspendAll,
     resumeAll,
     playSwordFire,
+    playSwordSlash,
     playPaperSlice,
+    playThunderChain,
+    playFrostSlow,
+    playDeflect,
+    playFoxTaunt,
+    playActBanner,
     playArmorCrack,
     playBlessingHit,
     playReload,

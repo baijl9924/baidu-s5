@@ -29,7 +29,7 @@
       </div>
     </div>
     <div class="hud-row-2">
-      <div id="wave-pill" class="paper-pill wave-pill">第壹阵 · 纸鸢初现</div>
+      <div id="wave-pill" class="paper-pill wave-pill">第壹幕 · 纸鸢破阵</div>
       <button id="btn-cam-toggle" class="cam-chip-btn" type="button" aria-label="切换隔空剑指">隔空剑指</button>
       <div id="combo-badge" class="combo-badge hidden">连破 x2</div>
     </div>
@@ -41,12 +41,19 @@
     <div id="pip-tag" class="pip-tag">灵瞳凝聚中</div>
   </aside>
 
+  <!-- 换幕歇臂卷轴横幅（防手酸 1.8s 喘息） -->
+  <div id="act-banner" class="act-banner hidden" role="status" aria-live="polite">
+    <div class="act-seal" id="act-banner-seal">第贰幕</div>
+    <div class="act-title" id="act-banner-title">墨灯护福</div>
+    <div class="act-sub" id="act-banner-sub">垂手歇息片刻 · 点爆红雷符可连锁清屏</div>
+  </div>
+
   <!-- 轻提示吐司 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- 游玩态底部操控与状态栏（严格高于底部 88px 安全区） -->
   <footer id="hud-bottom" class="hud-bottom hidden">
-    <div id="gesture-hint" class="gesture-hint hidden">剑指瞄准 · 拇指下扣射剑 · 握拳回气 · 展掌万剑</div>
+    <div id="gesture-hint" class="gesture-hint hidden">扣拇射剑 · 快划剑气斩 · 展掌弹反/万剑 · 握拳回气</div>
     <div class="bottom-bar">
       <div class="qi-panel">
         <div id="ammo-row" class="ammo-row" aria-label="剑筹数量"></div>
@@ -60,7 +67,7 @@
     </div>
   </footer>
 
-  <!-- 首屏标题叠层（透出背后宣纸山水与悬空飞剑） -->
+  <!-- 首屏标题叠层（透出背后宣纸山水、剪纸戏台与手势线描示范） -->
   <section id="title-overlay" class="overlay title-overlay" aria-label="开始界面">
     <div class="title-top-meta">
       <span class="meta-chip" id="best-chip">最高功绩 0</span>
@@ -68,13 +75,13 @@
     <div class="title-center">
       <div class="seal-mark">敕令</div>
       <h1 class="game-title">一指剑诀</h1>
-      <p class="game-subtitle">悬空点煞 · 手势与触控双模御剑</p>
+      <p class="game-subtitle">悬空点煞 · 三幕剪纸演武</p>
       <div class="rule-strip">
-        <span>食指/剑指瞄准</span>
+        <span>扣指射剑</span>
         <span>·</span>
-        <span>拇指扣发射剑</span>
+        <span>横划剑气斩</span>
         <span>·</span>
-        <span>避开白福符</span>
+        <span>掌推弹反煞弹</span>
       </div>
     </div>
     <div class="title-actions">
@@ -91,10 +98,11 @@
       <h2 class="card-title">御剑暂歇</h2>
       <p class="card-desc" id="pause-mode-desc">当前模式：触控 / 鼠标御剑</p>
       <div class="gesture-legend">
-        <div class="legend-item"><strong>瞄准</strong><span>食指或剑指指向，或鼠标/手指点划</span></div>
         <div class="legend-item"><strong>射剑</strong><span>大拇指下扣 / 捏指，或点击目标</span></div>
+        <div class="legend-item"><strong>挥斩</strong><span>剑指高速横划，或按住滑屏劈出剑气</span></div>
+        <div class="legend-item"><strong>弹反</strong><span>遇墨煞火球可点破、挥斩或张掌反拍</span></div>
+        <div class="legend-item"><strong>符箓</strong><span>点「雷」连锁清屏，点「霜」凝神缓时，避「福」</span></div>
         <div class="legend-item"><strong>回气</strong><span>握拳再展，或点「掐诀回气」/ R 键</span></div>
-        <div class="legend-item"><strong>万剑</strong><span>灵气满时五指张开，或点「万剑」/ E 键</span></div>
       </div>
       <div class="card-btns">
         <button id="btn-resume" class="btn-primary" type="button">继续除煞</button>
@@ -118,6 +126,7 @@
       </div>
       <div class="best-banner" id="res-best">历次最高：0</div>
       <div class="card-btns">
+        <button id="btn-continue-endless" class="btn-secondary hidden" type="button">续战无尽除煞</button>
         <button id="btn-replay" class="btn-primary" type="button">再试剑诀</button>
         <button id="btn-back-title" class="btn-ghost" type="button">返回山门</button>
       </div>
