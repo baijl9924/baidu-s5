@@ -80,6 +80,125 @@
   var posterPreviewImg = document.getElementById('poster-preview-img');
   var posterStatusTip = document.getElementById('poster-status-tip');
 
+  /* Desktop Pop-Art Comic Side Panels DOM handles (dirty-checked, 0 per-frame reflow) */
+  var deskModePill = document.getElementById('desk-mode-pill');
+  var deskTimeline = document.getElementById('desk-timeline');
+  var deskObjBadge = document.getElementById('desk-obj-badge');
+  var deskObjProgress = document.getElementById('desk-obj-progress');
+  var deskObjTitle = document.getElementById('desk-obj-title');
+  var deskChipFever = document.getElementById('desk-chip-fever');
+  var deskChipShield = document.getElementById('desk-chip-shield');
+  var deskChipMutator = document.getElementById('desk-chip-mutator');
+  var deskScorePill = document.getElementById('desk-score-pill');
+  var deskValDecency = document.getElementById('desk-val-decency');
+  var deskBarDecency = document.getElementById('desk-bar-decency');
+  var deskValVibe = document.getElementById('desk-val-vibe');
+  var deskBarVibe = document.getElementById('desk-bar-vibe');
+  var deskTrendV = document.getElementById('desk-trend-v');
+  var deskCtrlHeading = document.getElementById('desk-ctrl-heading');
+  var deskCtrlList = document.getElementById('desk-ctrl-list');
+  var deskCtrlTip = document.getElementById('desk-ctrl-tip');
+  var deskBtnMute = document.getElementById('desk-btn-mute');
+  var deskBtnPause = document.getElementById('desk-btn-pause');
+
+  var deskTimelineNodes = [];
+  var deskUiCache = {
+    timelineKey: '',
+    ctrlKey: '',
+    objKey: '',
+    progressText: '',
+    meterKey: '',
+    statusKey: '',
+    actionKey: ''
+  };
+
+  var DESK_SHORT_NAMES = [
+    '早八滑铲',
+    '高数摸鱼',
+    '夺命连问',
+    '食堂手抖',
+    '小组踢球',
+    '精修对账',
+    '卡死DDL',
+    '深夜和解'
+  ];
+
+  var DESK_CONTROLS = {
+    title: {
+      heading: '键鼠操作总览',
+      rows: [
+        { keys: ['Space', 'Enter'], desc: '一键开局冲进第 1 幕' },
+        { keys: ['A / D', '← / →'], desc: '奔跑、瞄准与左右移盘' },
+        { keys: ['鼠标拖拽', 'P / Esc'], desc: '拉弓撕贴纸 · 随时暂停' }
+      ],
+      tip: '提示：选择工位词条可叠高狂热与得分倍率！'
+    },
+    0: {
+      heading: 'ACT 01 · 键鼠操作',
+      rows: [
+        { keys: ['A', 'D'], desc: '交替狂搓加速冲刺（也可用 ← / →）' },
+        { keys: ['Space', 'W'], desc: '遇到水坑起跳跨栏（或点上方）' }
+      ],
+      tip: '节奏踩稳不踩坑，丝滑压哨进卷帘门！'
+    },
+    1: {
+      heading: 'ACT 02 · 键鼠操作',
+      rows: [
+        { keys: ['按住 Space'], desc: '或按住鼠标偷刷热梗涨活人感' },
+        { keys: ['秒松手'], desc: '绿→黄→红警报亮起立刻切回笔记' }
+      ],
+      tip: '黄灯丝血松手可触发「极限摸鱼」狂热暴涨！'
+    },
+    2: {
+      heading: 'ACT 03 · 键鼠操作',
+      rows: [
+        { keys: ['← / →', 'A / D'], desc: '转动弹弓瞄准飘来的亲戚提问' },
+        { keys: ['按住 Space'], desc: '蓄力松手发射（或鼠标后拉/上划）' }
+      ],
+      tip: '满蓄力穿透嘴炮可一箭双杀！'
+    },
+    3: {
+      heading: 'ACT 04 · 键鼠操作',
+      rows: [
+        { keys: ['A / D', '← / →'], desc: '左右移动不锈钢餐盘接住 8 块大肉' },
+        { keys: ['鼠标拖拽'], desc: '紧跟阿姨铁勺，精准避开青椒香菜' }
+      ],
+      tip: '零青椒满肉过关解锁隐藏高分标签！'
+    },
+    4: {
+      heading: 'ACT 05 · 键鼠操作',
+      rows: [
+        { keys: ['A / D', '← / →'], desc: '滑挡板把黑锅精准弹给划水队友' },
+        { keys: ['鼠标快划'], desc: '击球瞬间横移打出香蕉旋球暴击' }
+      ],
+      tip: '命中 4 次甩锅，今晚不用通宵单刷 PPT！'
+    },
+    5: {
+      heading: 'ACT 06 · 键鼠操作',
+      rows: [
+        { keys: ['鼠标外拖'], desc: '顺着贴纸箭头向外撕碎精修滤镜' },
+        { keys: ['连按 Space'], desc: '快速连扯曝光真实宿舍名场面' }
+      ],
+      tip: '想冲「满级影帝」结局？也可尝试不撕滤镜！'
+    },
+    6: {
+      heading: 'ACT 07 · 打破死局',
+      rows: [
+        { keys: ['鼠标拖拽'], desc: '提交键灰了？别按套路，到处拖敲试试！' },
+        { keys: ['Space', 'D', 'W'], desc: '键盘也可尝试不同野路子破墙秘技' }
+      ],
+      tip: '本幕暗藏 3 种破墙秘技，打破 99.9% 魔咒！'
+    },
+    7: {
+      heading: 'ACT 08 · 终幕清场',
+      rows: [
+        { keys: ['狂按 Space'], desc: '高频充气撑爆「爱你老己！」金泡泡' },
+        { keys: ['鼠标连点'], desc: '顶住焦虑怪啃咬，一路冲破 100%' }
+      ],
+      tip: '键鼠齐按手速拉满，轰隆炸飞深夜内耗！'
+    }
+  };
+
   /* Engines */
   var juice = Juice.createJuiceState();
   var mascotSpring = Juice.createSpring(1, 1);
@@ -353,14 +472,273 @@
 
   /* ---------- UI / Audio Lifecycle ---------- */
 
+  function getLiveActGoalText(act) {
+    if (!act || !act.meta) return '8幕实测';
+    if (act.actIndex === 0) return '冲刺 ' + Math.round(act.dist) + '/100%';
+    if (act.actIndex === 1) return act.vibeMeter >= 60 ? ('刷梗 ' + Math.round(act.vibeMeter) + '% ✓') : ('刷梗 ' + Math.round(act.vibeMeter) + '/60%');
+    if (act.actIndex === 2) return '击破 ' + act.hits + '/' + act.goalHits;
+    if (act.actIndex === 3) return '大肉 ' + act.caughtMeat + '/' + act.goalMeat;
+    if (act.actIndex === 4) return '甩锅 ' + act.hits + '/' + act.goalHits;
+    if (act.actIndex === 5) return '撕下 ' + act.peeledCount + '/' + act.goalPeel;
+    if (act.actIndex === 6) return act.smashCount > 0 ? ('裂纹 ' + act.smashCount + '/' + act.smashGoal) : (act.progressPct >= 100 ? ('突破 ' + Math.round(act.progressPct) + '%') : (act.lockedSolution ? '补丁 99.9%' : '破局 99.9%'));
+    if (act.actIndex === 7) return '充气 ' + Math.round(act.inflation) + '/100%';
+    return act.meta.goalText || '进行中';
+  }
+
+  function initDesktopTimeline() {
+    if (!deskTimeline || !Data.ACTS) return;
+    deskTimeline.innerHTML = '';
+    deskTimelineNodes = [];
+    for (var i = 0; i < Data.ACTS.length; i++) {
+      var actMeta = Data.ACTS[i];
+      var li = document.createElement('li');
+      li.className = 'desk-act-item';
+      li.setAttribute('data-act-index', String(i));
+
+      var num = document.createElement('span');
+      num.className = 'desk-act-num';
+      num.textContent = '0' + (i + 1);
+
+      var info = document.createElement('div');
+      info.className = 'desk-act-info';
+
+      var name = document.createElement('span');
+      name.className = 'desk-act-name';
+      name.textContent = DESK_SHORT_NAMES[i] || actMeta.title;
+
+      var tm = document.createElement('span');
+      tm.className = 'desk-act-time';
+      tm.textContent = actMeta.timeLabel || '';
+
+      info.appendChild(name);
+      info.appendChild(tm);
+
+      var st = document.createElement('span');
+      st.className = 'desk-act-state';
+      st.textContent = '·';
+
+      li.appendChild(num);
+      li.appendChild(info);
+      li.appendChild(st);
+      deskTimeline.appendChild(li);
+      deskTimelineNodes.push({ li: li, stateEl: st });
+    }
+  }
+
+  function renderDesktopControls(ctrlKey) {
+    if (!deskCtrlList) return;
+    var spec = DESK_CONTROLS[ctrlKey] || DESK_CONTROLS.title;
+    if (deskCtrlHeading) deskCtrlHeading.textContent = spec.heading;
+    if (deskCtrlTip) deskCtrlTip.textContent = spec.tip;
+    deskCtrlList.innerHTML = '';
+    for (var i = 0; i < spec.rows.length; i++) {
+      var rowSpec = spec.rows[i];
+      var row = document.createElement('div');
+      row.className = 'desk-ctrl-row';
+
+      var keysWrap = document.createElement('div');
+      keysWrap.className = 'desk-ctrl-keys';
+      for (var k = 0; k < rowSpec.keys.length; k++) {
+        if (k > 0) {
+          var sep = document.createElement('span');
+          sep.className = 'desk-ctrl-sep';
+          sep.textContent = '/';
+          keysWrap.appendChild(sep);
+        }
+        var kbd = document.createElement('kbd');
+        kbd.className = 'comic-kbd' + (k > 0 ? ' comic-kbd-alt' : '');
+        kbd.textContent = rowSpec.keys[k];
+        keysWrap.appendChild(kbd);
+      }
+
+      var desc = document.createElement('div');
+      desc.className = 'desk-ctrl-desc';
+      desc.textContent = rowSpec.desc;
+
+      row.appendChild(keysWrap);
+      row.appendChild(desc);
+      deskCtrlList.appendChild(row);
+    }
+  }
+
+  function syncDesktopPanels() {
+    if (!deskTimeline) return;
+    var inRun = state.phase !== 'title';
+    var curActIdx = state.currentAct ? state.currentAct.actIndex : (inRun && state.lastResult && state.lastResult.actIndex != null ? state.lastResult.actIndex : -1);
+
+    /* 1. Mode & 8-Act Timeline Tracker */
+    var resSig = '';
+    for (var r = 0; r < state.actResults.length; r++) {
+      resSig += state.actResults[r].actIndex + ':' + (state.actResults[r].success ? '1' : '0') + ',';
+    }
+    var tlKey = state.phase + '|' + state.mode + '|' + curActIdx + '|' + state.endlessRound + '|' + state.lives + '|' + resSig;
+    if (tlKey !== deskUiCache.timelineKey) {
+      deskUiCache.timelineKey = tlKey;
+      if (deskModePill) {
+        if (state.mode === 'endless' && inRun) {
+          deskModePill.textContent = '无尽 R' + (state.endlessRound + 1) + ' ♥' + state.lives;
+        } else {
+          deskModePill.textContent = inRun ? ('第 ' + Math.min(8, state.actPointer + 1) + '/8 幕') : '剧情 8幕';
+        }
+      }
+      var resultByIdx = {};
+      for (var ar = 0; ar < state.actResults.length; ar++) {
+        resultByIdx[state.actResults[ar].actIndex] = state.actResults[ar].success;
+      }
+      for (var i = 0; i < deskTimelineNodes.length; i++) {
+        var node = deskTimelineNodes[i];
+        var isCurrent = inRun && i === curActIdx;
+        var hasResult = Object.prototype.hasOwnProperty.call(resultByIdx, i);
+        node.li.classList.remove('is-current', 'is-pass', 'is-fail');
+        if (isCurrent) {
+          node.li.classList.add('is-current');
+          node.stateEl.textContent = state.phase === 'pause' ? '⏸' : '▶';
+        } else if (state.mode === 'campaign' && hasResult) {
+          if (resultByIdx[i]) {
+            node.li.classList.add('is-pass');
+            node.stateEl.textContent = '✓';
+          } else {
+            node.li.classList.add('is-fail');
+            node.stateEl.textContent = '✗';
+          }
+        } else if (!inRun && i === 0) {
+          node.li.classList.add('is-current');
+          node.stateEl.textContent = '首幕';
+        } else {
+          node.stateEl.textContent = '·';
+        }
+      }
+    }
+
+    /* 2. Current Act Objective + Live Progress */
+    var progressText = (state.currentAct && (state.phase === 'play' || state.phase === 'pause'))
+      ? getLiveActGoalText(state.currentAct)
+      : (state.phase === 'verdict' && state.lastResult
+        ? (state.lastResult.success ? '✓ 本幕过关' : '✗ 本幕翻车')
+        : (state.phase === 'result' ? ('已过 ' + state.wins + (state.mode === 'endless' ? ' 幕' : '/8 幕')) : '60秒 · 8幕'));
+    var objKey = state.phase + '|' + curActIdx + '|' + state.mode;
+    if (objKey !== deskUiCache.objKey) {
+      deskUiCache.objKey = objKey;
+      if (state.currentAct && state.currentAct.meta) {
+        if (deskObjBadge) deskObjBadge.textContent = state.currentAct.meta.badge + ' · ' + state.currentAct.meta.timeLabel;
+        if (deskObjTitle) deskObjTitle.textContent = state.currentAct.meta.title + ' · ' + state.currentAct.meta.goalText;
+      } else if (state.phase === 'result') {
+        if (deskObjBadge) deskObjBadge.textContent = '本局结算';
+        if (deskObjTitle) deskObjTitle.textContent = '赛博活人鉴定证书已出炉';
+      } else {
+        if (deskObjBadge) deskObjBadge.textContent = '准备开演';
+        if (deskObjTitle) deskObjTitle.textContent = '活人感大作战 · 60秒连闯8幕';
+      }
+    }
+    if (progressText !== deskUiCache.progressText) {
+      deskUiCache.progressText = progressText;
+      if (deskObjProgress) deskObjProgress.textContent = progressText;
+    }
+
+    /* 3. Fever / Shield / Mutator Status Chips */
+    var mutObj = (inRun ? state.activeMutator : (Data.getMutatorById ? Data.getMutatorById(state.selectedMutatorId) : state.activeMutator)) || { id: 'standard', shortLabel: '标准日', scoreMult: 1 };
+    var fvRound = Math.round(state.fever || 0);
+    var statusKey = fvRound + '|' + state.feverTier + '|' + (state.shield ? 1 : 0) + '|' + mutObj.id;
+    if (statusKey !== deskUiCache.statusKey) {
+      deskUiCache.statusKey = statusKey;
+      if (deskChipFever) {
+        deskChipFever.classList.remove('tier-1', 'tier-2');
+        if (state.feverTier >= 2) {
+          deskChipFever.classList.add('tier-2');
+          deskChipFever.textContent = '★ MAX 狂热 ×3';
+        } else if (state.feverTier === 1) {
+          deskChipFever.classList.add('tier-1');
+          deskChipFever.textContent = '🔥 狂热 ×2 · ' + fvRound + '%';
+        } else {
+          deskChipFever.textContent = '🔥 狂热 ' + fvRound + '%';
+        }
+      }
+      if (deskChipShield) {
+        if (state.shield) {
+          deskChipShield.classList.add('is-active');
+          deskChipShield.textContent = '🛡 盾已就位';
+        } else {
+          deskChipShield.classList.remove('is-active');
+          deskChipShield.textContent = '🛡 满热赠盾';
+        }
+      }
+      if (deskChipMutator) {
+        if (mutObj.id !== 'standard') {
+          deskChipMutator.classList.add('is-special');
+          deskChipMutator.textContent = mutObj.shortLabel + ' ×' + mutObj.scoreMult;
+        } else {
+          deskChipMutator.classList.remove('is-special');
+          deskChipMutator.textContent = mutObj.shortLabel || '标准日';
+        }
+      }
+    }
+
+    /* 4. Right Panel: Decency & Vibe Dual Visual Meters + Live Ending Trend + Score */
+    var dVal = Math.round(state.decency);
+    var vVal = Math.round(state.vibe);
+    var meterKey = dVal + '|' + vVal + '|' + state.score + '|' + state.combo + '|' + (inRun ? 1 : 0);
+    if (meterKey !== deskUiCache.meterKey) {
+      deskUiCache.meterKey = meterKey;
+      if (deskValDecency) deskValDecency.textContent = String(dVal);
+      if (deskBarDecency) deskBarDecency.style.width = dVal + '%';
+      if (deskValVibe) deskValVibe.textContent = String(vVal);
+      if (deskBarVibe) deskBarVibe.style.width = vVal + '%';
+      if (deskScorePill) {
+        deskScorePill.textContent = state.combo >= 2 ? (state.score + '分 · ' + state.combo + '连') : (state.score + ' 分');
+      }
+      if (deskTrendV) {
+        if (!inRun) {
+          deskTrendV.textContent = '双值 50 · 4结局待测';
+        } else {
+          var liveEnding = Acts.resolveEnding(dVal, vVal);
+          deskTrendV.textContent = '偏向「' + (liveEnding ? liveEnding.shortTitle : '待定') + '」';
+        }
+      }
+    }
+
+    /* 5. Dynamic Keycap Control Guide */
+    var ctrlKey = (inRun && curActIdx >= 0 && curActIdx < 8) ? String(curActIdx) : 'title';
+    if (ctrlKey !== deskUiCache.ctrlKey) {
+      deskUiCache.ctrlKey = ctrlKey;
+      renderDesktopControls(ctrlKey);
+    }
+
+    /* 6. Desktop Audio & Pause Tactile Buttons */
+    var muted = audio.isMuted();
+    var canPause = isActiveAudioPhase() || state.phase === 'pause';
+    var actionKey = (muted ? 1 : 0) + '|' + state.phase + '|' + (canPause ? 1 : 0);
+    if (actionKey !== deskUiCache.actionKey) {
+      deskUiCache.actionKey = actionKey;
+      if (deskBtnMute) {
+        deskBtnMute.textContent = muted ? '🔇 声音：关' : '🔊 声音：开';
+      }
+      if (deskBtnPause) {
+        if (state.phase === 'pause') {
+          deskBtnPause.textContent = '▶ 继续';
+          deskBtnPause.classList.remove('is-standby');
+          deskBtnPause.disabled = false;
+        } else if (canPause) {
+          deskBtnPause.textContent = '⏸ 暂停';
+          deskBtnPause.classList.remove('is-standby');
+          deskBtnPause.disabled = false;
+        } else {
+          deskBtnPause.textContent = '⏸ 暂停';
+          deskBtnPause.classList.add('is-standby');
+          deskBtnPause.disabled = true;
+        }
+      }
+    }
+  }
+
   function updateMuteIcons() {
     var muted = audio.isMuted();
     var svg = muted
-      ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line></svg>'
-      : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M19 5.5a9.5 9.5 0 0 1 0 13"></path></svg>';
+      ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line></svg>'
+      : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M19 5.5a9.5 9.5 0 0 1 0 13"></path></svg>';
     if (muteIcon) muteIcon.innerHTML = svg;
     if (muteIconTitle) muteIconTitle.innerHTML = svg;
     if (btnMuteModal) btnMuteModal.textContent = muted ? '声音：关' : '声音：开';
+    syncDesktopPanels();
   }
 
   function isActiveAudioPhase() {
@@ -438,6 +816,7 @@
     if (gameTagline && mut && mut.tagline) {
       gameTagline.textContent = mut.tagline;
     }
+    syncDesktopPanels();
   }
 
   function syncBgm() {
@@ -474,6 +853,7 @@
         : ('第' + Math.min(8, state.actPointer + 1) + '/8幕 已过' + state.wins + '/8 得分' + state.score);
       hudTop.setAttribute('aria-label', modeDesc);
     }
+    syncDesktopPanels();
   }
 
   function updateGalleryCount() {
@@ -601,6 +981,7 @@
     if (!screenTitle.hidden) {
       measureTitleBox();
     }
+    syncDesktopPanels();
   }
 
   function clearActivePointers() {
@@ -1491,6 +1872,12 @@
           }
           if (res.done) {
             onActFinished(res);
+          } else if (deskObjProgress) {
+            var liveGoal = getLiveActGoalText(state.currentAct);
+            if (liveGoal !== deskUiCache.progressText) {
+              deskUiCache.progressText = liveGoal;
+              deskObjProgress.textContent = liveGoal;
+            }
           }
         }
       } else if (state.phase === 'verdict') {
@@ -1807,11 +2194,13 @@
         view.preferKeyHint = true;
       }
     }
+    initDesktopTimeline();
     resizeCanvas();
     updateMuteIcons();
     updateGalleryCount();
     updateMutatorUI();
     setOverlays();
+    syncDesktopPanels();
     bindCanvasEvents();
     bindButtons();
     bindKeyboard();
