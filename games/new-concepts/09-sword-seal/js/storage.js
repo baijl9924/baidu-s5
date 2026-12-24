@@ -1,0 +1,66 @@
+/**
+ * 百度 S5 权限降级存储与三重后台生命周期管理
+ */
+
+export function getSafeStorage() {
+  const mem = new Map();
+  let nativeStore = null;
+  try {
+    const store = window.localStorage;
+    if (store && typeof store.setItem === 'function' && typeof store.getItem === 'function') {
+      const probeKey = '__s5_sword_seal_probe__';
+      store.setItem(probeKey, '1');
+      store.removeItem(probeKey);
+      nativeStore = store;
+    }
+  } catch (_) {
+    nativeStore = null;
+  }
+
+  return {
+    get(key, fallback = null) {
+      try {
+        const val = nativeStore ? nativeStore.getItem(key) : mem.get(key);
+        return val === null || val === undefined ? fallback : val;
+      } catch (_) {
+        return mem.has(key) ? mem.get(key) : fallback;
+      }
+    },
+    set(key, value) {
+      const str = String(value);
+      mem.set(key, str);
+      if (!nativeStore) return false;
+      try {
+        nativeStore.setItem(key, str);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    },
+  };
+}
+
+export function bindS5Lifecycle({ onPause, onResume }) {
+  let isBackground = false;
+
+  const handlePause = () => {
+    if (isBackground) return;
+    isBackground = true;
+    onPause();
+  };
+
+  const handleResume = () => {
+    if (!isBackground || document.hidden) return;
+    isBackground = false;
+    onResume();
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) handlePause();
+    else handleResume();
+  });
+  window.addEventListener('pagehide', handlePause);
+  window.addEventListener('blur', handlePause);
+  window.addEventListener('pageshow', handleResume);
+  window.addEventListener('focus', handleResume);
+}

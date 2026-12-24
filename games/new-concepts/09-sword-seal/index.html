@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>一指剑诀：悬空点煞</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="一指剑诀游戏画布"></canvas>
+  </div>
+
+  <!-- 隐藏的前摄采集源：严格禁 autoplay、带同层与内联属性 -->
+  <video id="cam-video" class="sr-video" playsinline webkit-playsinline t7-video-player-type="h5" muted></video>
+
+  <!-- 游玩态顶部次安全区 HUD（严格避让右上 116x56 百度胶囊） -->
+  <header id="hud-top" class="hud-top hidden" aria-label="战局状态">
+    <div class="hud-row-1">
+      <div id="hearts-row" class="hearts-row" aria-label="灵心"></div>
+      <div class="score-box">
+        <span class="score-label">除煞</span>
+        <span id="score-val" class="score-val">0</span>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-mute" class="mini-btn" type="button" aria-label="静音切换">音</button>
+        <button id="btn-pause" class="mini-btn" type="button" aria-label="暂停">停</button>
+      </div>
+    </div>
+    <div class="hud-row-2">
+      <div id="wave-pill" class="paper-pill wave-pill">第壹阵 · 纸鸢初现</div>
+      <button id="btn-cam-toggle" class="cam-chip-btn" type="button" aria-label="切换隔空剑指">隔空剑指</button>
+      <div id="combo-badge" class="combo-badge hidden">连破 x2</div>
+    </div>
+  </header>
+
+  <!-- 灵瞳手影小窗：仅在开启摄像头隔空手势时显示在左上主区内，不撞胶囊 -->
+  <aside id="pip-wrap" class="pip-wrap hidden" aria-label="手势识别预览">
+    <canvas id="pip-canvas" width="128" height="96"></canvas>
+    <div id="pip-tag" class="pip-tag">灵瞳凝聚中</div>
+  </aside>
+
+  <!-- 轻提示吐司 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- 游玩态底部操控与状态栏（严格高于底部 88px 安全区） -->
+  <footer id="hud-bottom" class="hud-bottom hidden">
+    <div id="gesture-hint" class="gesture-hint hidden">剑指瞄准 · 拇指下扣射剑 · 握拳回气 · 展掌万剑</div>
+    <div class="bottom-bar">
+      <div class="qi-panel">
+        <div id="ammo-row" class="ammo-row" aria-label="剑筹数量"></div>
+        <button id="btn-reload" class="seal-sub-btn" type="button">掐诀回气</button>
+      </div>
+      <button id="btn-ult" class="ult-seal-btn" type="button" disabled>
+        <span class="ult-ring" id="ult-ring"></span>
+        <span class="ult-text">万剑</span>
+        <span class="ult-pct" id="ult-pct">0%</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- 首屏标题叠层（透出背后宣纸山水与悬空飞剑） -->
+  <section id="title-overlay" class="overlay title-overlay" aria-label="开始界面">
+    <div class="title-top-meta">
+      <span class="meta-chip" id="best-chip">最高功绩 0</span>
+    </div>
+    <div class="title-center">
+      <div class="seal-mark">敕令</div>
+      <h1 class="game-title">一指剑诀</h1>
+      <p class="game-subtitle">悬空点煞 · 手势与触控双模御剑</p>
+      <div class="rule-strip">
+        <span>食指/剑指瞄准</span>
+        <span>·</span>
+        <span>拇指扣发射剑</span>
+        <span>·</span>
+        <span>避开白福符</span>
+      </div>
+    </div>
+    <div class="title-actions">
+      <button id="btn-start-touch" class="btn-primary" type="button">直接御剑开局</button>
+      <button id="btn-start-gesture" class="btn-secondary" type="button">开启隔空剑指（前摄）</button>
+      <p class="perm-note">摄像头仅在本地实时识别手势，不上传画面；拒绝授权或桌面无摄像头可直接触控/鼠标游玩。</p>
+    </div>
+  </section>
+
+  <!-- 暂停古卷弹窗 -->
+  <section id="pause-overlay" class="overlay modal-overlay hidden" aria-label="暂停菜单">
+    <div class="scroll-card">
+      <div class="card-seal">暂歇</div>
+      <h2 class="card-title">御剑暂歇</h2>
+      <p class="card-desc" id="pause-mode-desc">当前模式：触控 / 鼠标御剑</p>
+      <div class="gesture-legend">
+        <div class="legend-item"><strong>瞄准</strong><span>食指或剑指指向，或鼠标/手指点划</span></div>
+        <div class="legend-item"><strong>射剑</strong><span>大拇指下扣 / 捏指，或点击目标</span></div>
+        <div class="legend-item"><strong>回气</strong><span>握拳再展，或点「掐诀回气」/ R 键</span></div>
+        <div class="legend-item"><strong>万剑</strong><span>灵气满时五指张开，或点「万剑」/ E 键</span></div>
+      </div>
+      <div class="card-btns">
+        <button id="btn-resume" class="btn-primary" type="button">继续除煞</button>
+        <button id="btn-pause-cam" class="btn-secondary" type="button">开启隔空剑指</button>
+        <button id="btn-restart-pause" class="btn-ghost" type="button">重开此局</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 结算古卷弹窗 -->
+  <section id="result-overlay" class="overlay modal-overlay hidden" aria-label="结算战报">
+    <div class="scroll-card">
+      <div class="card-seal" id="result-rank-seal">剑仙</div>
+      <h2 class="card-title" id="result-title">收剑归鞘</h2>
+      <p class="card-desc" id="result-subtitle">斩尽纸煞，灵台清明</p>
+      <div class="stat-grid">
+        <div class="stat-cell"><span>总功绩</span><strong id="res-score">0</strong></div>
+        <div class="stat-cell"><span>最高连破</span><strong id="res-combo">0</strong></div>
+        <div class="stat-cell"><span>斩煞总数</span><strong id="res-kills">0</strong></div>
+        <div class="stat-cell"><span>命中率</span><strong id="res-acc">0%</strong></div>
+      </div>
+      <div class="best-banner" id="res-best">历次最高：0</div>
+      <div class="card-btns">
+        <button id="btn-replay" class="btn-primary" type="button">再试剑诀</button>
+        <button id="btn-back-title" class="btn-ghost" type="button">返回山门</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 仅针对粗指针手机横屏矮窗提示竖屏，绝不误杀桌面宽屏 -->
+  <div class="rotate-guard" aria-hidden="true">
+    <div class="rotate-card">
+      <div class="card-seal">竖屏</div>
+      <p>请竖握手机，悬空施展一指剑诀</p>
+    </div>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>
