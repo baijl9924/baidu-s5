@@ -266,13 +266,13 @@ html, body {
 /* 非阻塞云霓换境飘带（置于上空，完全不遮挡不锁操作） */
 .act-banner {
   position: fixed;
-  top: 106px;
-  top: calc(var(--safe-top) + 106px);
+  top: 90px;
+  top: calc(var(--safe-top) + 90px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 19;
-  width: min(306px, calc(100vw - 44px));
-  padding: 9px 16px;
+  width: min(300px, calc(100vw - 44px));
+  padding: 6px 14px;
   text-align: center;
   background: linear-gradient(90deg, rgba(8, 24, 36, 0.12) 0%, rgba(10, 32, 46, 0.88) 18%, rgba(10, 32, 46, 0.88) 82%, rgba(8, 24, 36, 0.12) 100%);
   border-top: 1px solid rgba(230, 190, 104, 0.65);
@@ -306,11 +306,95 @@ html, body {
   color: var(--ivory-soft);
 }
 
-/* 轻提示：置于底栏上方安全区 */
+/* 4步非阻塞剑诀实时指引卡（贴底栏上方安全区，绝不遮挡空战主视野与灵瞳窗！） */
+.guide-panel {
+  position: fixed;
+  bottom: 216px;
+  bottom: calc(var(--safe-bottom) + 128px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  width: min(334px, calc(100vw - 34px));
+  padding: 7px 10px;
+  background: rgba(7, 24, 36, 0.88);
+  border: 1px solid rgba(94, 240, 218, 0.62);
+  border-left: 3px solid var(--gold);
+  border-radius: 3px;
+  box-shadow: 0 6px 20px rgba(3, 12, 20, 0.55);
+  pointer-events: auto;
+}
+
+.guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.guide-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #071D24;
+  background: linear-gradient(135deg, #FFF0B8 0%, #E6BE68 100%);
+  padding: 1px 6px;
+  border-radius: 2px;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+}
+
+.guide-pips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+}
+
+.guide-pip {
+  width: 14px;
+  height: 3px;
+  background: rgba(160, 205, 215, 0.25);
+  border-radius: 1px;
+}
+
+.guide-pip.done {
+  background: var(--celadon);
+  box-shadow: 0 0 6px rgba(94, 240, 218, 0.7);
+}
+
+.guide-pip.active {
+  background: var(--gold-bright);
+  box-shadow: 0 0 6px rgba(255, 240, 184, 0.8);
+}
+
+.guide-skip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 60px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid rgba(226, 236, 238, 0.34);
+  border-radius: 3px;
+  background: rgba(14, 40, 56, 0.82);
+  color: var(--ivory-soft);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.guide-text {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #ECFFF9;
+}
+
+/* 轻提示：置于指引卡更上方，互不重叠 */
 .toast {
   position: fixed;
-  bottom: 206px;
-  bottom: calc(var(--safe-bottom) + 118px);
+  bottom: 278px;
+  bottom: calc(var(--safe-bottom) + 190px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
@@ -436,6 +520,12 @@ html, body {
   opacity: 0.52;
 }
 
+.jade-skill-btn.guide-pulse {
+  border-color: #FFF4C8;
+  box-shadow: 0 0 0 2px rgba(255, 240, 184, 0.55), 0 0 16px rgba(94, 240, 218, 0.75);
+  animation: ultPulse 0.9s ease-in-out infinite;
+}
+
 .jade-skill-btn:active { transform: translateY(1px); }
 
 .ult-orb-btn {
@@ -496,8 +586,14 @@ html, body {
 }
 
 @keyframes ultPulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.06); }
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(255, 240, 184, 0.45), 0 0 12px rgba(94, 240, 218, 0.55);
+    border-color: #E6BE68;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 240, 184, 0.85), 0 0 24px rgba(94, 240, 218, 0.95);
+    border-color: #FFF7D6;
+  }
 }
 
 /* 通用全屏叠层 */
@@ -844,6 +940,17 @@ html, body {
     font-size: 14px;
   }
   .jade-modal { padding: 14px; }
+  .act-banner {
+    top: 84px;
+    top: calc(var(--safe-top) + 84px);
+    padding: 5px 12px;
+  }
+  .act-title { font-size: 17px; }
+  .guide-panel {
+    bottom: 202px;
+    bottom: calc(var(--safe-bottom) + 114px);
+    padding: 6px 9px;
+  }
 }
 
 .rotate-guard { display: none; }

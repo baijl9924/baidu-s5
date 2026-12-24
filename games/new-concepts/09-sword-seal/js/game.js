@@ -9,9 +9,9 @@ import { getSafeStorage, bindS5Lifecycle } from './storage.js';
 import { createSwordAudio } from './audio.js';
 import { createSwordGestureController } from './gesture.js';
 import {
+  loadXianxiaAssets,
   createGlowSprite,
-  bakeCelestialBackdrop,
-  drawDriftingClouds,
+  drawPaintedBackdrop,
   drawTaperedRibbon,
   drawSpiritSword,
   drawDemonCrow,
@@ -26,6 +26,7 @@ import {
   drawForkedLightning,
   drawFrostMandala,
   drawCutInCalligraphy,
+  drawSpatialGuides,
   drawCelestialHand,
   drawGuideStar,
   drawTitleStarCompass,
@@ -175,6 +176,11 @@ const btnUlt = document.getElementById('btn-ult');
 const ultRing = document.getElementById('ult-ring');
 const ultPct = document.getElementById('ult-pct');
 const gestureHint = document.getElementById('gesture-hint');
+const guidePanel = document.getElementById('guide-panel');
+const guideStepTag = document.getElementById('guide-step-tag');
+const guidePips = document.getElementById('guide-pips');
+const guideText = document.getElementById('guide-text');
+const btnSkipGuide = document.getElementById('btn-skip-guide');
 
 const btnCamToggle = document.getElementById('btn-cam-toggle');
 const btnMute = document.getElementById('btn-mute');
@@ -208,16 +214,22 @@ const storage = getSafeStorage();
 const audio = createSwordAudio();
 const scaler = createStageScaler(canvas, DESIGN_W, DESIGN_H, 2);
 
-// 离屏预烘焙青冥云海 / 紫霄天劫双底图与流光贴图
-let bgSkyDay = bakeCelestialBackdrop(scaler.view.cssW, scaler.view.cssH, false);
-let bgSkyStorm = bakeCelestialBackdrop(scaler.view.cssW, scaler.view.cssH, true);
-let bgW = scaler.view.cssW;
-let bgH = scaler.view.cssH;
+// 预加载 8 张离线 AAA 仙侠厚涂原画与透明角色精灵
+const assets = loadXianxiaAssets();
 
 const glowCyan = createGlowSprite(94, 240, 218);
 const glowGold = createGlowSprite(246, 206, 108);
 const glowViolet = createGlowSprite(194, 114, 255);
 const glowCrimson = createGlowSprite(255, 92, 112);
+
+// 4 步交互式实时剑诀指引（非阻塞、自动检测动作推进、随时可跳过）
+const GUIDE_STEPS = [
+  { tag: '指引 1/4 · 御剑', text: '沿青光轨滑屏 / 举手移剑指，穿斩 2 只赤煞妖鸦' },
+  { tag: '指引 2/4 · 破云', text: '轻点鬼鼎 / 捏指（或点「青莲破云」）一击碎重甲！' },
+  { tag: '指引 3/4 · 莲盾', text: '魔煞火球袭来！五指展掌或点「莲盾弹反」逆返重创！' },
+  { tag: '指引 4/4 · 万剑', text: '灵气已蓄满！握拳或点右下「万剑」降下星河剑雨！' },
+];
+const guideState = { step: 0, done: false, sliceCount: 0, orbPromptTimer: 0 };
 
 // 核心战局状态
 let mode = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
@@ -479,7 +491,49 @@ const hudCache = {
   waveText: '',
   lotusCool: false,
   shieldCool: false,
+  lotusPulse: false,
+  shieldPulse: false,
+  guideKey: '',
 };
+
+function syncGuideUI(force = false) {
+  const showNow = mode === 'playing' && !guideState.done && (guideState.step < 3 || ultCharge >= 100);
+  const key = showNow ? `${guideState.step}` : 'hidden';
+  if (!force && hudCache.guideKey === key) return;
+  hudCache.guideKey = key;
+
+  if (!showNow) {
+    guidePanel.classList.add('hidden');
+    return;
+  }
+  const st = GUIDE_STEPS[guideState.step];
+  guideStepTag.textContent = st.tag;
+  guideText.textContent = st.text;
+  let pipsHtml = '';
+  for (let i = 0; i < 4; i++) {
+    const cls = i < guideState.step ? 'done' : (i === guideState.step ? 'active' : '');
+    pipsHtml += `<span class="guide-pip ${cls}"></span>`;
+  }
+  guidePips.innerHTML = pipsHtml;
+  guidePanel.classList.remove('hidden');
+}
+
+function advanceGuide(expectedStep) {
+  if (guideState.done || guideState.step !== expectedStep) return;
+  guideState.step += 1;
+  if (guideState.step >= 4) {
+    guideState.done = true;
+    showToast('四式剑诀融会贯通，尽展青冥剑仙风采！', 2400);
+  } else if (guideState.step === 1) {
+    // 立即奉上一尊玄铁鬼面鼎供玩家体验「青莲破云」碎甲快感
+    if (!enemies.some((e) => e.type === 'cauldron')) {
+      enemies.push(createEnemyEntity('cauldron', 0, -24, 0.9, 0.28, { fireDelay: 2.2 }));
+    }
+  } else if (guideState.step === 2) {
+    guideState.orbPromptTimer = 0.55;
+  }
+  syncGuideUI(true);
+}
 
 function renderHeartsHUD(force = false) {
   if (!force && hudCache.hearts === hearts) return;
@@ -546,6 +600,18 @@ function syncHUD(force = false) {
     hudCache.shieldCool = sc;
     btnShield.classList.toggle('cooling', sc);
   }
+  const lp = !guideState.done && guideState.step === 1 && lotusCd <= 0;
+  if (force || hudCache.lotusPulse !== lp) {
+    hudCache.lotusPulse = lp;
+    btnLotus.classList.toggle('guide-pulse', lp);
+  }
+  const incomingOrb = fireballs.some((fb) => !fb.reflected && fb.z > 0.42);
+  const sp = ((!guideState.done && guideState.step === 2) || incomingOrb) && shieldCd <= 0;
+  if (force || hudCache.shieldPulse !== sp) {
+    hudCache.shieldPulse = sp;
+    btnShield.classList.toggle('guide-pulse', sp);
+  }
+  syncGuideUI(force);
   renderHeartsHUD(force);
   renderStarsHUD(force);
   renderUltHUD(force);
@@ -663,6 +729,11 @@ function resetRun() {
   lightningArcs.length = 0;
   floaters.length = 0;
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) particles[i].active = false;
+  if (!guideState.done) {
+    guideState.step = 0;
+    guideState.sliceCount = 0;
+    guideState.orbPromptTimer = 0;
+  }
   audio.setNightMode(false);
   syncHUD(true);
 }
@@ -678,7 +749,7 @@ function startPlay(enableCamera = false) {
   resultOverlay.classList.add('hidden');
   hudTop.classList.remove('hidden');
   hudBottom.classList.remove('hidden');
-  showActBanner(ACTS[0], 2.1); // 非阻塞，0秒即可自由御剑！
+  showActBanner(ACTS[0], guideState.done ? 2.1 : 1.35); // 非阻塞，0秒即可自由御剑！
   if (gesture.isActive()) {
     pipWrap.classList.remove('hidden');
     gestureHint.classList.remove('hidden');
@@ -733,6 +804,7 @@ function finishGame(isVictory = false) {
   comboBadge.classList.add('hidden');
   pipWrap.classList.add('hidden');
   actBanner.classList.add('hidden');
+  guidePanel.classList.add('hidden');
 
   if (score > bestScore) {
     bestScore = score;
@@ -775,6 +847,7 @@ function backToTitle() {
   comboBadge.classList.add('hidden');
   pipWrap.classList.add('hidden');
   actBanner.classList.add('hidden');
+  guidePanel.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   titleOverlay.classList.remove('hidden');
@@ -924,7 +997,7 @@ function spawnFormation(name, speedMul) {
   }
 }
 
-function spawnFireball(fromX, fromY, fromBoss = false) {
+function spawnFireball(fromX, fromY, fromBoss = false, speedMul = 1.0) {
   fireballs.push({
     id: nextEntityId++,
     x: fromX,
@@ -934,7 +1007,7 @@ function spawnFireball(fromX, fromY, fromBoss = false) {
     tx: DESIGN_W * 0.5 + (Math.random() - 0.5) * 130,
     ty: DESIGN_H * 0.58,
     z: 0.25,
-    vz: fromBoss ? 0.36 : 0.31,
+    vz: (fromBoss ? 0.36 : 0.31) * speedMul,
     reflected: false,
     fromBoss,
     radius: 22,
@@ -1079,6 +1152,7 @@ function reflectFireball(fb) {
   combo += 1;
   if (combo > maxCombo) maxCombo = combo;
   ultCharge = Math.min(100, ultCharge + 18);
+  advanceGuide(2);
   syncHUD();
 }
 
@@ -1146,6 +1220,10 @@ function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false)
   });
   burstCelestialFX(e.x, e.y, e.type === 'fox' ? '#C77DFF' : (e.type === 'cauldron' ? '#FFF0B8' : '#FF5C6C'), 16);
   spawnFloater(e.x, e.y - 22, `+${gained}`, bonusGold || fromBurst ? '#FFF0B8' : '#9BF9F0');
+  if (!guideState.done && guideState.step === 0) {
+    guideState.sliceCount += 1;
+    if (guideState.sliceCount >= 2) advanceGuide(0);
+  }
   syncHUD();
 }
 
@@ -1212,6 +1290,7 @@ function triggerLotusBurst(tx, ty, isGold = false) {
   if (hits >= 3) {
     showCutIn(`青莲破云 x${hits}！`, '青莲', golden, '#5EF0DA', 0.9);
   }
+  advanceGuide(1);
   syncHUD();
 }
 
@@ -1239,6 +1318,7 @@ function triggerLotusShield(sx, sy, fullScreenDeflect = true) {
   if (deflected === 0) {
     spawnFloater(sx, Math.max(140, sy - 42), '青莲剑盾护体', '#7BF7EC');
   }
+  advanceGuide(2);
   syncHUD();
 }
 
@@ -1309,6 +1389,7 @@ function triggerUltimate() {
   }
 
   spawnFloater(DESIGN_W * 0.5, DESIGN_H * 0.44, `万剑伏魔 x${Math.max(1, swept)}`, '#FFF0B8');
+  advanceGuide(3);
   syncHUD();
 }
 
@@ -1445,6 +1526,10 @@ btnRestartPause.addEventListener('click', () => startPlay(false));
 btnContinueEndless.addEventListener('click', () => continueEndless());
 btnReplay.addEventListener('click', () => startPlay(false));
 btnBackTitle.addEventListener('click', () => backToTitle());
+btnSkipGuide.addEventListener('click', () => {
+  guideState.done = true;
+  syncHUD(true);
+});
 
 btnMute.addEventListener('click', () => {
   audio.unlock();
@@ -1561,13 +1646,6 @@ function updateSpiritSwords(dt) {
 function update(dt, nowMs) {
   elapsedTime += dt;
 
-  if (scaler.view.cssW !== bgW || scaler.view.cssH !== bgH) {
-    bgW = scaler.view.cssW;
-    bgH = scaler.view.cssH;
-    bgSkyDay = bakeCelestialBackdrop(bgW, bgH, false);
-    bgSkyStorm = bakeCelestialBackdrop(bgW, bgH, true);
-  }
-
   for (let i = 0; i < spiritMotes.length; i++) {
     const m = spiritMotes[i];
     m.y -= m.vy * dt;
@@ -1648,6 +1726,18 @@ function update(dt, nowMs) {
     }
   }
   syncHUD();
+
+  // 指引第 3 步：若当前没有在飞魔弹，温和生成 1 枚演示魔煞火球供玩家练习弹反！
+  if (!guideState.done && guideState.step === 2) {
+    const hasOrb = fireballs.some((f) => !f.reflected);
+    if (!hasOrb) {
+      guideState.orbPromptTimer -= dt;
+      if (guideState.orbPromptTimer <= 0) {
+        guideState.orbPromptTimer = 3.2;
+        spawnFireball(DESIGN_W * 0.5, HORIZON_Y - 12, false, 0.72);
+      }
+    }
+  }
 
   const worldDt = dt * (slowMoTimer > 0 ? 0.36 : 1.0);
 
@@ -1789,16 +1879,9 @@ function update(dt, nowMs) {
 function render() {
   const ctx = scaler.ctx;
 
-  // 1. 全屏九霄青冥云海 / 紫霄天劫底图 + 实时流动云海
+  // 1. 全屏预烘焙厚涂九霄青冥云海 / 紫霄天劫底图 + 轻量流动仙雾
   scaler.beginFullBleed();
-  ctx.drawImage(bgSkyDay, 0, 0, scaler.view.cssW, scaler.view.cssH);
-  if (stormBlend > 0.01) {
-    ctx.save();
-    ctx.globalAlpha = stormBlend;
-    ctx.drawImage(bgSkyStorm, 0, 0, scaler.view.cssW, scaler.view.cssH);
-    ctx.restore();
-  }
-  drawDriftingClouds(ctx, scaler.view.cssW, scaler.view.cssH, elapsedTime, stormBlend);
+  drawPaintedBackdrop(ctx, scaler.view.cssW, scaler.view.cssH, assets, stormBlend, elapsedTime, scaler.view.dpr);
 
   if (slowMoTimer > 0) {
     ctx.fillStyle = `rgba(94, 240, 218, ${Math.min(0.16, slowMoTimer * 0.04)})`;
@@ -1825,8 +1908,8 @@ function render() {
   ctx.restore();
 
   if (mode === 'title') {
-    // 首屏：青玉周天星盘 + 七星环绕灵剑（100% 仙侠云海图腾！）
-    drawTitleStarCompass(ctx, DESIGN_W * 0.5, 336, elapsedTime, glowCyan, glowGold);
+    // 首屏：青玉周天星盘 + 七柄厚涂仙剑环绕游弋
+    drawTitleStarCompass(ctx, DESIGN_W * 0.5, 336, elapsedTime, glowCyan, glowGold, assets);
     ctx.restore();
     return;
   }
@@ -1839,20 +1922,20 @@ function render() {
     drawLotusBurstWave(ctx, lotusWaves[i], glowCyan, glowGold);
   }
 
-  // 4. 景深排序绘制妖邪与仙缘奇物
+  // 4. 景深排序绘制 AAA 厚涂妖邪与仙缘奇物
   const sorted = enemies.slice().sort((a, b) => a.z - b.z);
   for (let i = 0; i < sorted.length; i++) {
     const e = sorted[i];
     const scale = 0.48 + e.z * 0.78;
     if (e.type === 'boss') {
-      drawSwordDemonBoss(ctx, e, glowGold, glowViolet, glowCrimson);
+      drawSwordDemonBoss(ctx, e, glowGold, glowViolet, glowCrimson, assets);
     } else if (e.type === 'crow') {
-      drawDemonCrow(ctx, e.x, e.y, scale, e.phase, e.hitFlash, glowCrimson);
+      drawDemonCrow(ctx, e.x, e.y, scale, e.phase, e.hitFlash, glowCrimson, assets);
     } else if (e.type === 'fox') {
-      drawSpiritFox(ctx, e.x, e.y, scale, e.phase, e.hitFlash, glowViolet);
+      drawSpiritFox(ctx, e.x, e.y, scale, e.phase, e.hitFlash, glowViolet, assets);
     } else if (e.type === 'cauldron') {
       const chargeRatio = e.fireballTimer < 1.1 ? (1 - e.fireballTimer / 1.1) : 0;
-      drawDemonCauldron(ctx, e.x, e.y, scale, e.phase, e.hp, e.hitFlash, chargeRatio, glowViolet, glowCrimson);
+      drawDemonCauldron(ctx, e.x, e.y, scale, e.phase, e.hp, e.hitFlash, chargeRatio, glowViolet, glowCrimson, assets);
     } else if (e.type === 'thunder') {
       drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'thunder', glowGold);
     } else if (e.type === 'frost') {
@@ -1895,10 +1978,10 @@ function render() {
       '#FFFFFF',
       0.94
     );
-    drawSpiritSword(ctx, cx, cy, ang, 0.85, b.golden, b.golden ? glowGold : glowCyan);
+    drawSpiritSword(ctx, cx, cy, ang, 0.85, b.golden, b.golden ? glowGold : glowCyan, assets);
   }
 
-  // 8. 实时游龙本命飞剑群（1 -> 3 -> 5 -> 7 柄拖着长长青金仙气星轨游弋云海！）
+  // 8. 实时游龙本命飞剑群（厚涂仙剑 + 二次样条丝滑星轨尾焰！）
   const activeCount = getActiveSwordCount();
   const isGoldArray = aim.swordSealBonus || activeCount >= 5 || ultCharge >= 100;
   for (let i = activeCount - 1; i >= 0; i--) {
@@ -1916,11 +1999,14 @@ function render() {
         isMain ? 0.94 : 0.78
       );
     }
-    drawSpiritSword(ctx, sw.x, sw.y, sw.angle, isMain ? 0.96 : 0.74, gold, gold ? glowGold : glowCyan);
+    drawSpiritSword(ctx, sw.x, sw.y, sw.angle, isMain ? 0.96 : 0.76, gold, gold ? glowGold : glowCyan, assets);
   }
 
   // 9. 青莲剑盾护体光莲
   drawLotusShield(ctx, lotusShield, elapsedTime, glowCyan, glowGold);
+
+  // 9.5 实时空间视觉指引（御剑光轨 / 鬼鼎碎甲靶环 / 魔弹弹反环 / 前摄手影引导）
+  drawSpatialGuides(ctx, guideState, enemies, fireballs, gesture.isActive(), gesture.isHandVisible(), elapsedTime, glowCyan, glowGold);
 
   // 10. 星尘与花瓣粒子（additive 熠熠生辉）
   ctx.save();

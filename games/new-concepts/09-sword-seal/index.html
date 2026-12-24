@@ -50,6 +50,18 @@
     <div class="act-sub" id="act-banner-sub">指尖御剑游龙穿云斩煞，连斩满阵可化七星！</div>
   </div>
 
+  <!-- 4步交互式实时剑诀指引条（非阻塞、随招式自动推进、随时一键跳过） -->
+  <aside id="guide-panel" class="guide-panel hidden" aria-label="剑诀实时指引">
+    <div class="guide-main">
+      <div class="guide-head">
+        <span id="guide-step-tag" class="guide-tag">指引 1/4</span>
+        <div id="guide-pips" class="guide-pips" aria-hidden="true"></div>
+        <button id="btn-skip-guide" class="guide-skip-btn" type="button">跳过指引</button>
+      </div>
+      <div id="guide-text" class="guide-text">滑屏或举手移动剑指，御剑穿斩前方赤煞妖鸦</div>
+    </div>
+  </aside>
+
   <!-- 轻提示吐司 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
