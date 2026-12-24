@@ -19,6 +19,12 @@ import {
   drawBossPuppet,
   drawFireball,
   drawFlyingSword,
+  drawTaperedRibbon,
+  drawCrescentSlash,
+  drawInkShockwave,
+  drawForkedLightning,
+  drawFrostMandala,
+  drawCalloutCutIn,
   drawSpiritHand,
   drawLockChain,
   drawSwordFormation,
@@ -286,13 +292,16 @@ const enemies = [];
 const fireballs = [];
 const bolts = [];
 const slashes = [];
+const shockwaves = [];
+const frostMandalas = [];
 const brushMarks = [];
 const lightningArcs = [];
 const halves = [];
 const stamps = [];
 const floaters = [];
+const cursorTrail = []; // 实时滑屏/剑指水墨流光拖尾
 
-const PARTICLE_POOL_SIZE = 200;
+const PARTICLE_POOL_SIZE = 220;
 const particles = Array.from({ length: PARTICLE_POOL_SIZE }, () => ({
   active: false, x: 0, y: 0, vx: 0, vy: 0, size: 4, rot: 0, vrot: 0,
   life: 0, maxLife: 0.6, color: '#B82B20', shape: 'paper',
@@ -377,15 +386,57 @@ function spawnParticle(x, y, vx, vy, size, color, shape = 'paper', maxLife = 0.5
   }
 }
 
+function spawnShockwave(x, y, { kind = 'red', angle = 0, scale = 1, maxR = 64, ringColor = null } = {}) {
+  shockwaves.push({
+    x, y, kind, angle, scale, maxR,
+    ringColor: ringColor || (nightBlend > 0.5 ? '#FCE18D' : '#1E1712'),
+    seed: Math.random() * Math.PI * 2,
+    life: 0.38,
+    maxLife: 0.38,
+  });
+  if (shockwaves.length > 22) shockwaves.shift();
+}
+
+function buildJaggedSegment(x0, y0, x1, y1, steps = 7, jitter = 24) {
+  const pts = [{ x: x0, y: y0 }];
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  for (let i = 1; i < steps; i++) {
+    const u = i / steps;
+    const off = (Math.random() - 0.5) * 2 * jitter * Math.sin(u * Math.PI);
+    pts.push({ x: x0 + dx * u + nx * off, y: y0 + dy * u + ny * off });
+  }
+  pts.push({ x: x1, y: y1 });
+  return pts;
+}
+
+function spawnLightningBolt(x0, y0, x1, y1) {
+  const pts = buildJaggedSegment(x0, y0, x1, y1, 8, 26);
+  const branches = [];
+  for (let b = 0; b < 2; b++) {
+    const anchor = pts[2 + b * 3];
+    if (anchor) {
+      const a = Math.random() * Math.PI * 2;
+      const blen = 28 + Math.random() * 34;
+      branches.push(buildJaggedSegment(anchor.x, anchor.y, anchor.x + Math.cos(a) * blen, anchor.y + Math.sin(a) * blen, 4, 12));
+    }
+  }
+  lightningArcs.push({ pts, branches, life: 0.44, maxLife: 0.44 });
+  if (lightningArcs.length > 16) lightningArcs.shift();
+}
+
 function spawnStamp(x, y, char, color = '#B82B20') {
   stamps.push({
     x, y, char, color,
-    rot: (Math.random() - 0.5) * 0.28,
-    life: 0.9,
-    maxLife: 0.9,
-    scale: 1.4,
+    rot: (Math.random() - 0.5) * 0.24,
+    life: 0.85,
+    maxLife: 0.85,
+    scale: 1.48,
   });
-  if (stamps.length > 10) stamps.shift();
+  if (stamps.length > 8) stamps.shift();
 }
 
 function spawnBrushMark(x0, y0, x1, y1, color = '#221C16') {
@@ -647,7 +698,19 @@ const gesture = createSwordGestureController({
   },
 });
 
-function renderHeartsHUD() {
+// HUD 脏检查缓存（零每帧 DOM innerHTML 重建，杜绝卡顿与重排）
+const hudCache = {
+  score: -1,
+  hearts: -1,
+  ammo: -1,
+  ultPct: -1,
+  combo: -1,
+  waveText: '',
+};
+
+function renderHeartsHUD(force = false) {
+  if (!force && hudCache.hearts === hearts) return;
+  hudCache.hearts = hearts;
   let html = '';
   for (let i = 0; i < MAX_HEARTS; i++) {
     html += `<span class="heart-dot${i >= hearts ? ' lost' : ''}"></span>`;
@@ -655,7 +718,9 @@ function renderHeartsHUD() {
   heartsRow.innerHTML = html;
 }
 
-function renderAmmoHUD() {
+function renderAmmoHUD(force = false) {
+  if (!force && hudCache.ammo === ammo) return;
+  hudCache.ammo = ammo;
   let html = '';
   for (let i = 0; i < MAX_AMMO; i++) {
     html += `<span class="ammo-slip${i >= ammo ? ' spent' : ''}"></span>`;
@@ -664,8 +729,10 @@ function renderAmmoHUD() {
   btnReload.classList.toggle('low', ammo <= 1);
 }
 
-function renderUltHUD() {
+function renderUltHUD(force = false) {
   const pct = Math.min(100, Math.floor(ultCharge));
+  if (!force && hudCache.ultPct === pct) return;
+  hudCache.ultPct = pct;
   ultRing.style.height = pct + '%';
   ultPct.textContent = pct >= 100 ? '可放' : `${pct}%`;
   const ready = pct >= 100;
@@ -673,24 +740,31 @@ function renderUltHUD() {
   btnUlt.classList.toggle('ready', ready);
 }
 
-function syncHUD() {
-  scoreVal.textContent = String(score);
+function syncHUD(force = false) {
+  if (force || hudCache.score !== score) {
+    hudCache.score = score;
+    scoreVal.textContent = String(score);
+  }
   const act = ACTS[Math.min(actIdx, ACTS.length - 1)];
-  if (actIdx < 2) {
-    const remain = Math.max(0, Math.ceil(act.duration - actTimer));
-    wavePill.textContent = `${act.name} · ${remain}s`;
-  } else {
-    wavePill.textContent = act.name;
+  const nextWaveText = actIdx < 2
+    ? `${act.name} · ${Math.max(0, Math.ceil(act.duration - actTimer))}s`
+    : act.name;
+  if (force || hudCache.waveText !== nextWaveText) {
+    hudCache.waveText = nextWaveText;
+    wavePill.textContent = nextWaveText;
   }
-  if (combo >= 2) {
-    comboBadge.textContent = `连破 x${combo}`;
-    comboBadge.classList.remove('hidden');
-  } else {
-    comboBadge.classList.add('hidden');
+  if (force || hudCache.combo !== combo) {
+    hudCache.combo = combo;
+    if (combo >= 2) {
+      comboBadge.textContent = `连破 x${combo}`;
+      comboBadge.classList.remove('hidden');
+    } else {
+      comboBadge.classList.add('hidden');
+    }
   }
-  renderHeartsHUD();
-  renderAmmoHUD();
-  renderUltHUD();
+  renderHeartsHUD(force);
+  renderAmmoHUD(force);
+  renderUltHUD(force);
 }
 
 function resetRun() {
@@ -731,17 +805,21 @@ function resetRun() {
   fireballs.length = 0;
   bolts.length = 0;
   slashes.length = 0;
+  shockwaves.length = 0;
+  frostMandalas.length = 0;
   brushMarks.length = 0;
   lightningArcs.length = 0;
   halves.length = 0;
   stamps.length = 0;
   floaters.length = 0;
+  cursorTrail.length = 0;
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) particles[i].active = false;
   audio.setNightMode(false);
-  syncHUD();
+  syncHUD(true);
 }
 
 function startPlay(enableCamera = false) {
+  lifecycle.wake();
   audio.unlock();
   audio.startMusic();
   resetRun();
@@ -757,11 +835,12 @@ function startPlay(enableCamera = false) {
     gestureHint.classList.remove('hidden');
   }
   if (enableCamera && !gesture.isActive() && !gesture.isStarting()) {
-    gesture.start();
+    gesture.start().finally(() => lifecycle.wake());
   }
 }
 
 function continueEndless() {
+  lifecycle.wake();
   audio.unlock();
   audio.startMusic();
   audio.setNightMode(true);
@@ -1058,12 +1137,21 @@ function splitEnemy(enemy, slashAngle) {
   }
 }
 
-function burstPaperFX(x, y, primaryColor, count = 15) {
+function burstPaperFX(x, y, primaryColor, count = 18) {
   for (let i = 0; i < count; i++) {
     const ang = Math.random() * Math.PI * 2;
-    const spd = 75 + Math.random() * 195;
-    const c = i % 3 === 0 ? '#1E1712' : (i % 4 === 0 ? '#F0C24B' : primaryColor);
-    spawnParticle(x, y, Math.cos(ang) * spd, Math.sin(ang) * spd - 35, 3.5 + Math.random() * 5, c, 'paper', 0.48 + Math.random() * 0.24);
+    const spd = 85 + Math.random() * 230;
+    const mod = i % 5;
+    if (mod === 0 || mod === 1) {
+      // 炽金流萤火星（lighter 发光粒子）
+      spawnParticle(x, y, Math.cos(ang) * spd * 1.15, Math.sin(ang) * spd - 45, 2.8 + Math.random() * 3.8, '#FCE18D', 'ember', 0.42 + Math.random() * 0.28);
+    } else if (mod === 2) {
+      // 泼墨飞溅墨滴
+      spawnParticle(x, y, Math.cos(ang) * spd * 0.9, Math.sin(ang) * spd - 20, 3.2 + Math.random() * 4.5, '#1D1510', 'inkdrop', 0.40 + Math.random() * 0.24);
+    } else {
+      // 剪纸菱形花瓣碎片
+      spawnParticle(x, y, Math.cos(ang) * spd * 0.85, Math.sin(ang) * spd - 55, 4.2 + Math.random() * 5.2, primaryColor, 'paper', 0.56 + Math.random() * 0.26);
+    }
   }
 }
 
@@ -1071,18 +1159,23 @@ function triggerLightningChain(originX, originY) {
   audio.playThunderChain();
   flashColor = '#FDE7A2';
   flashAlpha = 0.34;
-  shakeTime = 0.26;
-  shakeAmp = 8;
-  hitstopTime = 0.055;
+  shakeTime = 0.28;
+  shakeAmp = 8.5;
+  hitstopTime = 0.05;
   showCallout('九霄引雷！', '雷法', '#C88D22', 1.0);
+  spawnShockwave(originX, originY, { kind: 'gold', scale: 1.35, maxR: 88, angle: -0.4 });
 
+  // 使用快照安全遍历，彻底杜绝数组中途变更导致的 undefined 崩溃卡死
+  const snapshot = enemies.slice();
   let prevX = originX;
   let prevY = originY;
   let cleared = 0;
-  for (let i = enemies.length - 1; i >= 0; i--) {
-    const e = enemies[i];
+  for (let i = snapshot.length - 1; i >= 0; i--) {
+    const e = snapshot[i];
+    if (!e || enemies.indexOf(e) === -1) continue;
     if (e.type === 'blessing' || e.type === 'thunder' || e.type === 'frost') continue;
-    lightningArcs.push({ x0: prevX, y0: prevY, x1: e.x, y1: e.y, life: 0.4, maxLife: 0.4 });
+    spawnLightningBolt(prevX, prevY, e.x, e.y);
+    spawnShockwave(e.x, e.y, { kind: 'gold', scale: 0.95, maxR: 54, angle: Math.atan2(e.y - prevY, e.x - prevX) });
     prevX = e.x;
     prevY = e.y;
     if (e.type === 'boss') {
@@ -1095,9 +1188,10 @@ function triggerLightningChain(originX, originY) {
       }
       cleared += 1;
     } else {
+      const curIdx = enemies.indexOf(e);
+      if (curIdx !== -1) enemies.splice(curIdx, 1);
       splitEnemy(e, -0.5);
-      burstPaperFX(e.x, e.y, '#F0C24B', 14);
-      enemies.splice(i, 1);
+      burstPaperFX(e.x, e.y, '#F0C24B', 16);
       kills += 1;
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
@@ -1115,11 +1209,14 @@ function triggerFrostSlow(x, y) {
   audio.playFrostSlow();
   slowMoTimer = 4.6;
   flashColor = '#C9F0EE';
-  flashAlpha = 0.22;
+  flashAlpha = 0.24;
   showCallout('寒霜凝神！', '缓时', '#235E55', 0.95);
+  frostMandalas.push({ x, y, life: 0.85, maxLife: 0.85 });
+  if (frostMandalas.length > 4) frostMandalas.shift();
+  spawnShockwave(x, y, { kind: 'deflect', scale: 1.3, maxR: 92, ringColor: '#6CD3C9' });
   spawnStamp(x, y, '霜', '#1E6E66');
   spawnFloater(x, y - 24, '时缓 4.6s · 趁机扫锁！', '#1E6E66');
-  burstPaperFX(x, y, '#6CD3C9', 18);
+  burstPaperFX(x, y, '#6CD3C9', 20);
   ultCharge = Math.min(100, ultCharge + 14);
   syncHUD();
 }
@@ -1137,7 +1234,8 @@ function damageBoss(boss, amount, label, pts) {
   ultCharge = Math.min(100, ultCharge + 16);
   spawnStamp(boss.x, boss.y - 12, '破', '#B82B20');
   spawnFloater(boss.x, boss.y - 44, label, '#F0C24B');
-  burstPaperFX(boss.x, boss.y, '#B82B20', 22);
+  spawnShockwave(boss.x, boss.y, { kind: 'gold', scale: 1.4, maxR: 86, angle: -0.6 });
+  burstPaperFX(boss.x, boss.y, '#B82B20', 24);
 
   if (boss.hp <= 0) {
     const idx = enemies.indexOf(boss);
@@ -1176,6 +1274,7 @@ function reflectFireball(fb) {
   flashColor = '#FCE6A4';
   flashAlpha = 0.2;
   showCallout('铜钟弹反！', '弹反', '#235E55', 0.9);
+  spawnShockwave(fb.x, fb.y, { kind: 'deflect', scale: 1.35, maxR: 82, ringColor: '#4BA898', angle: -0.5 });
   spawnStamp(fb.x, fb.y, '反', '#235E55');
   spawnFloater(fb.x, fb.y - 26, '煞弹逆返 +180', '#235E55');
   burstPaperFX(fb.x, fb.y, '#F0C24B', 16);
@@ -1251,8 +1350,9 @@ function hitEnemy(idx, hitAngle, damage = 1, chainMult = 1.0, bonusSeal = false)
     audio.playArmorCrack();
     shakeTime = 0.1;
     shakeAmp = 3.5;
+    spawnShockwave(e.x, e.y, { kind: 'gold', scale: 0.72, maxR: 42, angle: hitAngle });
     spawnFloater(e.x, e.y - 22, '破甲！', '#D8A334');
-    burstPaperFX(e.x, e.y, '#D8A334', 10);
+    burstPaperFX(e.x, e.y, '#D8A334', 12);
     return;
   }
 
@@ -1269,11 +1369,30 @@ function hitEnemy(idx, hitAngle, damage = 1, chainMult = 1.0, bonusSeal = false)
   ultCharge = Math.min(100, ultCharge + (e.type === 'lantern' ? 15 : 10));
 
   audio.playPaperSlice(combo);
-  hitstopTime = Math.max(hitstopTime, 0.026);
+  hitstopTime = Math.max(hitstopTime, 0.024);
   shakeTime = 0.12;
-  shakeAmp = e.type === 'lantern' ? 5.5 : 3.5;
+  shakeAmp = e.type === 'lantern' ? 5.5 : 3.6;
   splitEnemy(e, hitAngle);
-  burstPaperFX(e.x, e.y, e.type === 'lantern' ? '#2A2623' : '#C93524', 16);
+  // 十字剑芒 + 泼墨震荡波 + 小弧月牙刀光
+  const isGoldenHit = bonusSeal || chainMult > 1.1;
+  spawnShockwave(e.x, e.y, {
+    kind: isGoldenHit ? 'gold' : 'red',
+    angle: hitAngle,
+    scale: e.type === 'lantern' ? 1.25 : (isGoldenHit ? 1.08 : 0.92),
+    maxR: isGoldenHit ? 68 : 54,
+  });
+  slashes.push({
+    x0: e.x - Math.cos(hitAngle) * 44,
+    y0: e.y - Math.sin(hitAngle) * 44,
+    x1: e.x + Math.cos(hitAngle) * 44,
+    y1: e.y + Math.sin(hitAngle) * 44,
+    curveDir: (combo % 2 === 0 ? 1 : -1),
+    width: isGoldenHit ? 20 : 14,
+    life: 0.24,
+    maxLife: 0.24,
+    golden: isGoldenHit,
+  });
+  burstPaperFX(e.x, e.y, e.type === 'lantern' ? '#2A2623' : '#C93524', 18);
 
   if (chainMult > 1.25) {
     spawnStamp(e.x, e.y, '贯', '#B82B20');
@@ -1368,33 +1487,43 @@ function fireSwordAt(tx, ty) {
   }
 }
 
-// 青锋剑气横斩（高速手势横划或触控快滑，不耗剑筹！）
+// 青锋剑气横斩（高速手势横划或触控快滑，不耗剑筹！使用快照遍历彻底杜绝雷符清屏引发崩溃卡死）
 function performSwordSlash(x0, y0, x1, y1) {
   if (mode !== 'playing' || actTransitionTimer > 0) return;
   audio.playSwordSlash();
   const ang = Math.atan2(y1 - y0, x1 - x0);
-  slashes.push({ x0, y0, x1, y1, life: 0.34, maxLife: 0.34, golden: aim.swordSealBonus || slowMoTimer > 0 });
-  spawnBrushMark(x0, y0, x1, y1, aim.swordSealBonus ? '#C89028' : '#235E55');
+  slashes.push({
+    x0, y0, x1, y1,
+    curveDir: x1 >= x0 ? 1 : -1,
+    width: 28,
+    life: 0.36,
+    maxLife: 0.36,
+    golden: aim.swordSealBonus || slowMoTimer > 0,
+  });
 
-  // 弹反沿线火球
-  for (let i = fireballs.length - 1; i >= 0; i--) {
-    const fb = fireballs[i];
-    if (fb.reflected) continue;
-    if (distPointToSegment(fb.x, fb.y, x0, y0, x1, y1) <= 44) {
+  // 弹反沿线火球（快照遍历）
+  const fbSnap = fireballs.slice();
+  for (let i = fbSnap.length - 1; i >= 0; i--) {
+    const fb = fbSnap[i];
+    if (!fb || fb.reflected || fireballs.indexOf(fb) === -1) continue;
+    if (distPointToSegment(fb.x, fb.y, x0, y0, x1, y1) <= 46) {
       reflectFireball(fb);
     }
   }
 
-  // 斩裂沿线所有妖邪（跳过福符防误伤）
+  // 斩裂沿线所有妖邪（快照遍历 + 实时校验下标，跳过福符防误伤）
+  const enemySnap = enemies.slice();
   let slashKills = 0;
-  for (let i = enemies.length - 1; i >= 0; i--) {
-    const e = enemies[i];
-    if (e.type === 'blessing') continue;
+  for (let i = enemySnap.length - 1; i >= 0; i--) {
+    const e = enemySnap[i];
+    if (!e || e.type === 'blessing') continue;
+    const curIdx = enemies.indexOf(e);
+    if (curIdx === -1) continue;
     if (e.type === 'boss') {
       for (let n = 0; n < e.nodes.length; n++) {
         if (!e.nodes[n].alive) continue;
         const pos = getBossNodePos(e, n);
-        if (distPointToSegment(pos.x, pos.y, x0, y0, x1, y1) <= pos.r + 22) {
+        if (distPointToSegment(pos.x, pos.y, x0, y0, x1, y1) <= pos.r + 24) {
           e.nodes[n].alive = false;
           damageBoss(e, 1, '剑气斩眼 +240', 240);
           slashKills += 1;
@@ -1403,9 +1532,9 @@ function performSwordSlash(x0, y0, x1, y1) {
       continue;
     }
     const scale = 0.48 + e.z * 0.78;
-    const hitR = e.radius * scale + 26;
+    const hitR = e.radius * scale + 28;
     if (distPointToSegment(e.x, e.y, x0, y0, x1, y1) <= hitR) {
-      hitEnemy(i, ang, 1, 1.1, true);
+      hitEnemy(curIdx, ang, 1, 1.1, true);
       slashKills += 1;
     }
   }
@@ -1414,42 +1543,56 @@ function performSwordSlash(x0, y0, x1, y1) {
   }
 }
 
-// 万剑归宗大招
+// 万剑归宗大招（天穹剑雨 + 满屏金虹连斩，使用安全快照遍历）
 function triggerUltimate() {
   if (mode !== 'playing' || ultCharge < 100) return;
   ultCharge = 0;
   lockQueue.length = 0;
   audio.playUltimate();
   flashColor = '#FCE6A4';
-  flashAlpha = 0.46;
+  flashAlpha = 0.44;
   shakeTime = 0.36;
   shakeAmp = 10;
-  hitstopTime = 0.06;
+  hitstopTime = 0.055;
   showCallout('万剑归宗！', '奥义', '#B82B20', 1.25);
 
-  // 弹反全场火球
-  for (let i = 0; i < fireballs.length; i++) {
-    if (!fireballs[i].reflected) reflectFireball(fireballs[i]);
+  // 14 道天穹金虹斜斩背景视觉奇观
+  for (let k = 0; k < 14; k++) {
+    const sx = 24 + (k / 13) * (DESIGN_W - 48);
+    const sy = 105 + (k % 3) * 28;
+    const ex = sx + (k % 2 === 0 ? 55 : -55);
+    const ey = 520 + (k % 4) * 45;
+    bolts.push({ x0: sx, y0: sy, x1: ex, y1: ey, t: -k * 0.04, dur: 0.28, golden: true });
   }
 
-  // 斩杀全场妖邪（安全跳过福符）
+  // 弹反全场火球
+  const fbSnap = fireballs.slice();
+  for (let i = 0; i < fbSnap.length; i++) {
+    if (fbSnap[i] && !fbSnap[i].reflected) reflectFireball(fbSnap[i]);
+  }
+
+  // 斩杀全场妖邪（安全快照遍历，跳过福符）
+  const enemySnap = enemies.slice();
   let swept = 0;
-  for (let i = enemies.length - 1; i >= 0; i--) {
-    const e = enemies[i];
-    if (e.type === 'blessing') continue;
+  for (let i = enemySnap.length - 1; i >= 0; i--) {
+    const e = enemySnap[i];
+    if (!e || e.type === 'blessing') continue;
+    const curIdx = enemies.indexOf(e);
+    if (curIdx === -1) continue;
     bolts.push({
       x0: DESIGN_W * 0.5 + (Math.random() - 0.5) * 240,
-      y0: DESIGN_H - 95,
+      y0: 110,
       x1: e.x, y1: e.y, t: 0, dur: 0.24, golden: true,
     });
+    spawnShockwave(e.x, e.y, { kind: 'gold', scale: 1.15, maxR: 72, angle: -0.7 });
     if (e.type === 'boss') {
       for (let n = 0; n < e.nodes.length; n++) e.nodes[n].alive = false;
       damageBoss(e, 2, '万剑镇魔 +420', 420);
       swept += 1;
     } else {
+      enemies.splice(curIdx, 1);
       splitEnemy(e, -0.7);
-      burstPaperFX(e.x, e.y, '#F0C24B', 16);
-      enemies.splice(i, 1);
+      burstPaperFX(e.x, e.y, '#F0C24B', 18);
       kills += 1;
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
@@ -1647,11 +1790,13 @@ btnMute.addEventListener('click', () => {
 });
 
 async function toggleCameraMode() {
+  lifecycle.wake();
   audio.unlock();
   if (gesture.isActive() || gesture.isStarting()) {
     gesture.stop();
   } else {
     await gesture.start();
+    lifecycle.wake();
   }
 }
 
@@ -1705,11 +1850,24 @@ function update(dt, nowMs) {
   const hasIncomingThreat = fireballs.some((fb) => !fb.reflected && fb.z > 0.36);
   gesture.update(nowMs, ultCharge >= 100, hasIncomingThreat);
 
-  // 准星跟手平滑
+  // 准星跟手平滑 + 流光剑指拖尾采样
+  const prevAimX = aim.x;
+  const prevAimY = aim.y;
   const lerpK = Math.min(1, dt * 22);
   aim.x += (aim.tx - aim.x) * lerpK;
   aim.y += (aim.ty - aim.y) * lerpK;
   aim.recoil = Math.max(0, aim.recoil - dt * 5.2);
+
+  if (activePointerId !== null || gesture.isActive()) {
+    if (Math.hypot(aim.x - prevAimX, aim.y - prevAimY) > 2.2) {
+      cursorTrail.push({ x: aim.x, y: aim.y, life: 0.24, maxLife: 0.24 });
+      if (cursorTrail.length > 14) cursorTrail.shift();
+    }
+  }
+  for (let i = cursorTrail.length - 1; i >= 0; i--) {
+    cursorTrail[i].life -= dt;
+    if (cursorTrail[i].life <= 0) cursorTrail.splice(i, 1);
+  }
 
   if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
   if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.55);
@@ -1767,27 +1925,37 @@ function update(dt, nowMs) {
       const targetPos = job.item.kind === 'bossNode'
         ? getBossNodePos(job.item.ref, job.item.nodeIdx)
         : { x: job.item.ref.x, y: job.item.ref.y };
-      const mx = (job.fromX + targetPos.x) * 0.5 + (job.seqIdx % 2 === 0 ? -42 : 42);
-      const my = (job.fromY + targetPos.y) * 0.5 - 32;
+      const mx = (job.fromX + targetPos.x) * 0.5 + (job.seqIdx % 2 === 0 ? -48 : 48);
+      const my = (job.fromY + targetPos.y) * 0.5 - 36;
+      const trailPts = [];
+      for (let s = 0; s <= 12; s++) {
+        const u = s / 12;
+        const inv = 1 - u;
+        trailPts.push({
+          x: inv * inv * job.fromX + 2 * inv * u * mx + u * u * targetPos.x,
+          y: inv * inv * job.fromY + 2 * inv * u * my + u * u * targetPos.y,
+        });
+      }
       dragonBolts.push({
         item: job.item,
         x0: job.fromX, y0: job.fromY,
         cx: mx, cy: my,
         x1: targetPos.x, y1: targetPos.y,
-        t: 0, dur: 0.13,
+        t: 0, dur: 0.14,
         seqIdx: job.seqIdx,
         totalCount: job.totalCount,
         isSwordSeal: job.isSwordSeal,
+        history: [{ x: job.fromX, y: job.fromY }],
       });
       ribbonTrails.push({
-        x0: job.fromX, y0: job.fromY, cx: mx, cy: my, x1: targetPos.x, y1: targetPos.y,
-        life: 0.42, maxLife: 0.42, golden: job.totalCount >= 3,
+        pts: trailPts,
+        life: 0.48, maxLife: 0.48, golden: job.totalCount >= 3 || job.isSwordSeal,
       });
       audio.playSwordFire();
     }
   }
 
-  // 更新飞行中的剑龙
+  // 更新飞行中的剑龙（记录实迹飘带与沿途迸发流金火星）
   for (let i = dragonBolts.length - 1; i >= 0; i--) {
     const db = dragonBolts[i];
     db.t += dt / db.dur;
@@ -1800,6 +1968,15 @@ function update(dt, nowMs) {
         db.x1 = db.item.ref.x;
         db.y1 = db.item.ref.y;
       }
+    }
+    const u = Math.min(1, Math.max(0, db.t));
+    const inv = 1 - u;
+    const px = inv * inv * db.x0 + 2 * inv * u * db.cx + u * u * db.x1;
+    const py = inv * inv * db.y0 + 2 * inv * u * db.cy + u * u * db.y1;
+    db.history.push({ x: px, y: py });
+    if (db.history.length > 10) db.history.shift();
+    if (Math.random() < 0.65) {
+      spawnParticle(px, py, (Math.random() - 0.5) * 45, (Math.random() - 0.5) * 45 - 20, 2.4 + Math.random() * 2.2, '#FCE18D', 'ember', 0.28);
     }
     if (db.t >= 1) {
       dragonBolts.splice(i, 1);
@@ -1901,6 +2078,7 @@ function update(dt, nowMs) {
         syncHUD();
       } else if (type !== 'thunder' && type !== 'frost') {
         loseHeart('煞气逼近，失一灵心！', lx, true);
+        if (mode !== 'playing') break;
       }
     }
   }
@@ -1932,6 +2110,7 @@ function update(dt, nowMs) {
       if (fb.z >= 1.0) {
         fireballs.splice(i, 1);
         loseHeart('遭墨煞火球击中！', fb.x, false);
+        if (mode !== 'playing') break;
       }
     }
   }
@@ -1948,6 +2127,14 @@ function update(dt, nowMs) {
   for (let i = slashes.length - 1; i >= 0; i--) {
     slashes[i].life -= dt;
     if (slashes[i].life <= 0) slashes.splice(i, 1);
+  }
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    shockwaves[i].life -= dt;
+    if (shockwaves[i].life <= 0) shockwaves.splice(i, 1);
+  }
+  for (let i = frostMandalas.length - 1; i >= 0; i--) {
+    frostMandalas[i].life -= dt;
+    if (frostMandalas[i].life <= 0) frostMandalas.splice(i, 1);
   }
   for (let i = brushMarks.length - 1; i >= 0; i--) {
     brushMarks[i].life -= dt;
@@ -2011,58 +2198,6 @@ function drawFoxTauntPeek(ctx) {
     ctx.textBaseline = 'middle';
     ctx.fillText('嘻嘻~', 51, -32);
   }
-  ctx.restore();
-}
-
-// 渲染辅助：电影级挥毫连穿横幅
-function drawCalloutBanner(ctx) {
-  if (!calloutBanner.active) return;
-  const prog = 1 - calloutBanner.timer / calloutBanner.maxTimer;
-  const enter = Math.min(1, prog / 0.16);
-  const fade = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1;
-  const cy = DESIGN_H * 0.205;
-
-  ctx.save();
-  ctx.globalAlpha = fade * 0.94;
-  ctx.translate(DESIGN_W * 0.5, cy);
-  const scale = 1.18 - enter * 0.18;
-  ctx.scale(scale, scale);
-
-  // 水墨宣纸拖尾横带
-  const grad = ctx.createLinearGradient(-180, 0, 180, 0);
-  grad.addColorStop(0, 'rgba(26, 18, 14, 0)');
-  grad.addColorStop(0.18, 'rgba(26, 18, 14, 0.82)');
-  grad.addColorStop(0.82, 'rgba(26, 18, 14, 0.82)');
-  grad.addColorStop(1, 'rgba(26, 18, 14, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(-185, -24, 370, 48);
-
-  // 上下金线
-  ctx.strokeStyle = 'rgba(240, 194, 75, 0.72)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(-140, -23); ctx.lineTo(140, -23);
-  ctx.moveTo(-140, 23); ctx.lineTo(140, 23);
-  ctx.stroke();
-
-  // 朱砂小印
-  ctx.fillStyle = calloutBanner.color;
-  ctx.fillRect(-124, -13, 36, 26);
-  ctx.strokeStyle = '#FCE18D';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(-124, -13, 36, 26);
-  ctx.fillStyle = '#FFF6E2';
-  ctx.font = 'bold 12px "Songti SC", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(calloutBanner.seal, -106, 0);
-
-  // 鎏金大字
-  ctx.fillStyle = '#FCE6A4';
-  ctx.font = 'bold 24px "Songti SC", "Noto Serif SC", serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(calloutBanner.text, -76, 1);
-
   ctx.restore();
 }
 
@@ -2149,24 +2284,40 @@ function render() {
     ctx.restore();
   }
 
-  // 4. 剑龙连穿金红游丝轨迹
+  // 4. 剑龙连穿矿物彩流光飘带 + 实时剑指滑屏流光拖尾（浅纸高对比、夜幕耀流光）
+  const isNight = nightBlend > 0.5;
   for (let i = 0; i < ribbonTrails.length; i++) {
     const rt = ribbonTrails[i];
     const alpha = Math.max(0, rt.life / rt.maxLife);
-    ctx.save();
-    ctx.globalAlpha = alpha * 0.88;
-    ctx.strokeStyle = rt.golden ? '#F0C24B' : '#4BA898';
-    ctx.lineWidth = 5 * alpha;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(rt.x0, rt.y0);
-    ctx.quadraticCurveTo(rt.cx, rt.cy, rt.x1, rt.y1);
-    ctx.stroke();
+    drawTaperedRibbon(
+      ctx,
+      rt.pts,
+      (rt.golden ? 16 : 12) * alpha,
+      rt.golden ? '#B82B20' : '#145850',
+      rt.golden ? '#E89E1E' : '#27A693',
+      '#FFF8DF',
+      alpha * 0.92,
+      isNight
+    );
+  }
 
-    ctx.strokeStyle = '#FFF7DE';
-    ctx.lineWidth = 1.8 * alpha;
-    ctx.stroke();
-    ctx.restore();
+  if (cursorTrail.length >= 2) {
+    const isHot = lockQueue.length > 0 || aim.swordSealBonus;
+    drawTaperedRibbon(
+      ctx,
+      cursorTrail,
+      isHot ? 12 : 8.5,
+      isHot ? '#B82B20' : '#145850',
+      isHot ? '#E89E1E' : '#27A693',
+      '#FFF8DF',
+      0.78,
+      isNight
+    );
+  }
+
+  // 寒霜六瓣道纹法阵
+  for (let i = 0; i < frostMandalas.length; i++) {
+    drawFrostMandala(ctx, frostMandalas[i], glowFrost);
   }
 
   // 5. 按景深排序绘制妖邪与道符
@@ -2216,68 +2367,53 @@ function render() {
     ctx.restore();
   }
 
-  // 8. 连锁引雷电弧
+  // 8. 连锁引雷多段分叉电弧
   for (let i = 0; i < lightningArcs.length; i++) {
-    const la = lightningArcs[i];
-    const alpha = Math.max(0, la.life / la.maxLife);
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = '#FCE18D';
-    ctx.lineWidth = 4.2;
-    ctx.beginPath();
-    ctx.moveTo(la.x0, la.y0);
-    const mx = (la.x0 + la.x1) * 0.5 + (Math.random() - 0.5) * 26;
-    const my = (la.y0 + la.y1) * 0.5 + (Math.random() - 0.5) * 26;
-    ctx.lineTo(mx, my);
-    ctx.lineTo(la.x1, la.y1);
-    ctx.stroke();
-    ctx.strokeStyle = '#FFFDF5';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.restore();
+    drawForkedLightning(ctx, lightningArcs[i], glowGold);
   }
 
-  // 9. 横划剑气弧光
+  // 9. 月牙飞白青锋剑气斩
   for (let i = 0; i < slashes.length; i++) {
-    const sl = slashes[i];
-    const alpha = Math.max(0, sl.life / sl.maxLife);
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = sl.golden ? '#F0C24B' : '#3E9E8E';
-    ctx.lineWidth = 11 * alpha;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sl.x0, sl.y0);
-    ctx.lineTo(sl.x1, sl.y1);
-    ctx.stroke();
-    ctx.strokeStyle = '#FFF8E2';
-    ctx.lineWidth = 3.5 * alpha;
-    ctx.stroke();
-    ctx.restore();
+    drawCrescentSlash(ctx, slashes[i], glowGold, glowJade, nightBlend);
   }
 
-  // 10. 直线飞剑 & 曲线七星剑龙
+  // 9.5 十字剑芒 + 泼墨有机震荡波
+  for (let i = 0; i < shockwaves.length; i++) {
+    drawInkShockwave(ctx, shockwaves[i], glowGold, glowJade, glowRed, nightBlend);
+  }
+
+  // 10. 直线飞剑 & 曲线七星游龙剑（带石青/赤金矿物彩彗尾！）
   for (let i = 0; i < bolts.length; i++) {
     const b = bolts[i];
+    if (b.t < 0) continue;
     const u = Math.min(1, b.t);
+    const tailU = Math.max(0, u - 0.55);
+    const tx0 = b.x0 + (b.x1 - b.x0) * tailU;
+    const ty0 = b.y0 + (b.y1 - b.y0) * tailU;
     const cx = b.x0 + (b.x1 - b.x0) * u;
     const cy = b.y0 + (b.y1 - b.y0) * u;
     const ang = Math.atan2(b.y1 - b.y0, b.x1 - b.x0);
-    ctx.save();
-    ctx.strokeStyle = b.golden ? 'rgba(240, 194, 75, 0.82)' : 'rgba(62, 168, 148, 0.78)';
-    ctx.lineWidth = 4.2 * (1 - u * 0.4);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(b.x0, b.y0);
-    ctx.lineTo(cx, cy);
-    ctx.stroke();
-    drawFlyingSword(ctx, cx, cy, ang, 0.85, b.golden, b.golden ? glowGold : glowJade);
-    ctx.restore();
+    const bPts = [
+      { x: tx0, y: ty0 },
+      { x: (tx0 + cx) * 0.5, y: (ty0 + cy) * 0.5 },
+      { x: cx, y: cy },
+    ];
+    drawTaperedRibbon(
+      ctx,
+      bPts,
+      b.golden ? 13 : 10,
+      b.golden ? '#B82B20' : '#145850',
+      b.golden ? '#E89E1E' : '#27A693',
+      '#FFF8DF',
+      0.92,
+      isNight
+    );
+    drawFlyingSword(ctx, cx, cy, ang, 0.86, b.golden, b.golden ? glowGold : glowJade);
   }
 
   for (let i = 0; i < dragonBolts.length; i++) {
     const db = dragonBolts[i];
-    const u = Math.min(1, db.t);
+    const u = Math.min(1, Math.max(0, db.t));
     const inv = 1 - u;
     const px = inv * inv * db.x0 + 2 * inv * u * db.cx + u * u * db.x1;
     const py = inv * inv * db.y0 + 2 * inv * u * db.cy + u * u * db.y1;
@@ -2285,43 +2421,79 @@ function render() {
     const dy = 2 * inv * (db.cy - db.y0) + 2 * u * (db.y1 - db.cy);
     const ang = Math.atan2(dy, dx);
     const golden = db.totalCount >= 3 || db.isSwordSeal;
+    if (db.history && db.history.length >= 2) {
+      drawTaperedRibbon(
+        ctx,
+        db.history,
+        16,
+        golden ? '#B82B20' : '#145850',
+        golden ? '#E89E1E' : '#27A693',
+        '#FFF8DF',
+        0.95,
+        isNight
+      );
+    }
     drawFlyingSword(ctx, px, py, ang, 0.96, golden, golden ? glowGold : glowJade);
   }
 
-  // 11. 粒子特效
+  // 11. 混合材质粒子特效（炽金流萤火星 + 泼墨飞溅滴 + 菱形剪纸花瓣）
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
     const p = particles[i];
     if (!p.active) continue;
+    const a = Math.max(0, p.life / p.maxLife);
     ctx.save();
-    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
     ctx.translate(p.x, p.y);
     ctx.rotate(p.rot);
-    ctx.fillStyle = p.color;
-    if (p.shape === 'paper') {
-      ctx.fillRect(-p.size * 0.6, -p.size * 0.4, p.size * 1.2, p.size * 0.8);
-    } else {
+    if (p.shape === 'ember') {
+      if (isNight) ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = a;
+      ctx.fillStyle = isNight ? p.color : '#E09218';
       ctx.beginPath();
-      ctx.arc(0, 0, p.size * 0.5, 0, Math.PI * 2);
+      ctx.moveTo(-p.size * 1.4, 0);
+      ctx.lineTo(0, -p.size * 0.45);
+      ctx.lineTo(p.size * 1.4, 0);
+      ctx.lineTo(0, p.size * 0.45);
+      ctx.closePath();
+      ctx.fill();
+    } else if (p.shape === 'paper') {
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(0, -p.size * 0.85);
+      ctx.lineTo(p.size * 0.55, 0);
+      ctx.lineTo(0, p.size * 0.85);
+      ctx.lineTo(-p.size * 0.55, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // 泼墨飞溅墨滴
+      ctx.globalAlpha = a * 0.82;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.size * 0.65, p.size * 0.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // 12. 朱砂印章与飘字
+  // 12. 圆形雕纹朱砂印章与描边飘字
   for (let i = 0; i < stamps.length; i++) {
     const s = stamps[i];
+    const a = Math.max(0, s.life / s.maxLife);
     ctx.save();
-    ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
+    ctx.globalAlpha = a * 0.86;
     ctx.translate(s.x, s.y);
     ctx.rotate(s.rot);
     ctx.scale(s.scale, s.scale);
     ctx.strokeStyle = s.color;
-    ctx.lineWidth = 2.4;
-    ctx.strokeRect(-16, -16, 32, 32);
-    ctx.fillStyle = 'rgba(252, 245, 228, 0.88)';
-    ctx.fillRect(-14, -14, 28, 28);
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(252, 245, 228, 0.72)';
+    ctx.fill();
     ctx.fillStyle = s.color;
-    ctx.font = 'bold 20px "Songti SC", "Noto Serif SC", serif';
+    ctx.font = 'bold 18px "Songti SC", "Noto Serif SC", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(s.char, 0, 1);
@@ -2332,15 +2504,18 @@ function render() {
     const f = floaters[i];
     ctx.save();
     ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
-    ctx.font = 'bold 14px "Songti SC", "Noto Serif SC", serif';
+    ctx.font = 'bold 15px "Songti SC", "Noto Serif SC", serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = nightBlend > 0.5 && f.color === '#1E1712' ? '#F8EBD0' : f.color;
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = nightBlend > 0.5 ? 'rgba(14, 9, 8, 0.85)' : 'rgba(252, 244, 226, 0.9)';
+    ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = nightBlend > 0.5 && f.color === '#1E1712' ? '#FCE6A4' : f.color;
     ctx.fillText(f.text, f.x, f.y);
     ctx.restore();
   }
 
-  // 13. 点卯锁敌红金丝线与朱砂序数锁印
-  drawLockChain(ctx, lockQueue, aim.x, aim.y, elapsedTime, glowGold);
+  // 13. 点卯锁敌流光曲线丝带与八卦双环锁印
+  drawLockChain(ctx, lockQueue, aim.x, aim.y, elapsedTime, glowGold, glowRed);
 
   // 14. 主舞台「青金水墨灵手」（开启摄像头隔空手势时直接融入画面施法）
   if (gesture.isActive()) {
@@ -2350,15 +2525,15 @@ function render() {
     }
   }
 
-  // 15. 准星与七星盘旋青锋剑阵（1柄 -> 随锁敌分化至 7 柄！）
+  // 15. 准星与七星流光飞剑阵
   drawSwordFormation(
     ctx, aim, lockQueue.length, ultCharge >= 100, slowMoTimer > 0,
     elapsedTime, nightBlend, glowJade, glowGold
   );
 
-  // 16. 漏怪狐面探头嘲讽 & 挥毫连穿横幅
+  // 16. 漏怪狐面探头嘲讽 & 泼墨飞白挥毫剑招破空字
   drawFoxTauntPeek(ctx);
-  drawCalloutBanner(ctx);
+  drawCalloutCutIn(ctx, calloutBanner, DESIGN_W, DESIGN_H, glowGold);
 
   ctx.restore();
 
@@ -2373,7 +2548,7 @@ function render() {
   }
 }
 
-// 主动画循环 + S5 生命周期严谨托管
+// 主动画循环 + S5 生命周期严谨托管（try/finally 保底，单帧异常永不锁死主循环）
 let rafId = 0;
 let lastFrameMs = 0;
 let lifecyclePaused = false;
@@ -2385,18 +2560,27 @@ function loop(nowMs) {
   }
   const dt = lastFrameMs ? Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001)) : 0.016;
   lastFrameMs = nowMs;
-  update(dt, nowMs);
-  render();
-  rafId = window.requestAnimationFrame(loop);
+  try {
+    update(dt, nowMs);
+    render();
+  } catch (_) {
+    // 防御单帧意外异常导致 rAF 断链卡死
+  } finally {
+    if (!lifecyclePaused) {
+      rafId = window.requestAnimationFrame(loop);
+    } else {
+      rafId = 0;
+    }
+  }
 }
 
 function startLoop() {
   if (rafId) return;
-  lastFrameMs = performance.now();
+  lastFrameMs = 0;
   rafId = window.requestAnimationFrame(loop);
 }
 
-bindS5Lifecycle({
+const lifecycle = bindS5Lifecycle({
   onPause() {
     lifecyclePaused = true;
     if (rafId) {
@@ -2417,5 +2601,5 @@ bindS5Lifecycle({
 });
 
 updateBestChip();
-syncHUD();
+syncHUD(true);
 startLoop();

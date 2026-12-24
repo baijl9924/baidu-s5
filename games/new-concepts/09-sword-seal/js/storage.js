@@ -1,5 +1,5 @@
 /**
- * 百度 S5 权限降级存储与三重后台生命周期管理
+ * 百度 S5 权限降级存储与三重后台生命周期管理（防权限弹窗/失焦永久卡死增强版）
  */
 
 export function getSafeStorage() {
@@ -63,4 +63,14 @@ export function bindS5Lifecycle({ onPause, onResume }) {
   window.addEventListener('blur', handlePause);
   window.addEventListener('pageshow', handleResume);
   window.addEventListener('focus', handleResume);
+
+  // 防止浏览器摄像头权限弹窗/通知栏触发 blur 后未补发 focus 导致游戏循环永久挂起
+  const wakeIfVisible = () => {
+    if (isBackground && !document.hidden) handleResume();
+  };
+  window.addEventListener('pointerdown', wakeIfVisible, { passive: true });
+  window.addEventListener('touchstart', wakeIfVisible, { passive: true });
+  window.addEventListener('keydown', wakeIfVisible);
+
+  return { wake: wakeIfVisible };
 }

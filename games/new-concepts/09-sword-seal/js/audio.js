@@ -129,12 +129,18 @@ export function createSwordAudio() {
     nextNoteTime = ac.currentTime + 0.08;
     schedulerId = window.setInterval(() => {
       if (!ctx || muted || !playingMusic || document.hidden || ctx.state !== 'running') return;
+      // 防止窗口限频恢复后 nextNoteTime 落后过久引发 while 爆发调度数百节点卡死
+      if (nextNoteTime < ctx.currentTime - 0.15) {
+        nextNoteTime = ctx.currentTime + 0.05;
+      }
       const horizon = ctx.currentTime + 0.12;
-      while (nextNoteTime < horizon) {
+      let scheduled = 0;
+      while (nextNoteTime < horizon && scheduled < 2) {
         const seq = nightMode ? GUQIN_NIGHT : GUQIN_DAY;
         scheduleGuqinNote(nextNoteTime, seq[stepIdx % seq.length]);
         stepIdx += 1;
         nextNoteTime += nightMode ? 0.48 : 0.62;
+        scheduled += 1;
       }
     }, 25);
   }

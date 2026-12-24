@@ -155,8 +155,12 @@ export function createSwordGestureController({
   let visionMod = null;
   let delegate = 'GPU';
   let gpuFailCount = 0;
+  let gpuSlowCount = 0;
+  let switchingDelegate = false;
 
   let lastDetectMs = 0;
+  let lastInferTs = 0;
+  let adaptiveIntervalMs = 52;
   let lastVideoTime = -1;
   let handVisible = false;
   let latestLandmarks = null;
@@ -293,6 +297,10 @@ export function createSwordGestureController({
       palmStartMs = 0;
       palmTriggered = false;
       lastVideoTime = -1;
+      lastDetectMs = 0;
+      adaptiveIntervalMs = 52;
+      gpuFailCount = 0;
+      gpuSlowCount = 0;
       active = true;
       paused = false;
       starting = false;
@@ -398,30 +406,62 @@ export function createSwordGestureController({
     pipCtx.restore();
   }
 
+  function fallbackToCpu(reasonTag = '稳态兼容模式') {
+    if (switchingDelegate || delegate === 'CPU') return;
+    switchingDelegate = true;
+    setTag('切换稳态识别…');
+    initLandmarker('CPU').then((lm) => {
+      try { landmarker?.close(); } catch (__) {}
+      landmarker = lm;
+      gpuFailCount = 0;
+      gpuSlowCount = 0;
+      adaptiveIntervalMs = 68;
+      switchingDelegate = false;
+      setTag(reasonTag);
+    }).catch(() => {
+      switchingDelegate = false;
+    });
+  }
+
   function update(nowMs, canUlt, hasIncomingThreat = false) {
-    if (!active || paused || !landmarker || !videoEl) return;
-    if (videoEl.readyState < 2) return;
-    if (nowMs - lastDetectMs < DETECT_INTERVAL_MS) return;
+    if (!active || paused || switchingDelegate || !landmarker || !videoEl) return;
+    if (videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.paused || videoEl.ended) return;
+    if (nowMs - lastDetectMs < adaptiveIntervalMs) return;
     if (videoEl.currentTime === lastVideoTime) return;
 
     lastDetectMs = nowMs;
     lastVideoTime = videoEl.currentTime;
 
+    // 严格单调递增整数时间戳，避免 MediaPipe C++ 图因浮点/回退时间戳异常卡死
+    const inferTs = Math.max(lastInferTs + 1, Math.round(nowMs));
+    lastInferTs = inferTs;
+
     let res = null;
+    const t0 = performance.now();
     try {
-      res = landmarker.detectForVideo(videoEl, nowMs);
+      res = landmarker.detectForVideo(videoEl, inferTs);
       gpuFailCount = 0;
     } catch (_) {
       gpuFailCount += 1;
-      if (gpuFailCount >= 3 && delegate === 'GPU') {
-        gpuFailCount = 0;
-        initLandmarker('CPU').then((lm) => {
-          try { landmarker?.close(); } catch (__) {}
-          landmarker = lm;
-          setTag('兼容模式运行');
-        }).catch(() => {});
+      if (gpuFailCount >= 2 && delegate === 'GPU') {
+        fallbackToCpu('稳态兼容模式');
       }
       return;
+    }
+
+    // 自适应推理节流：根据单帧推理耗时动态留足主线程渲染余量，彻底杜绝 GPU 卡顿/卡死
+    const inferCost = performance.now() - t0;
+    adaptiveIntervalMs = Math.max(48, Math.min(130, inferCost * 2.0 + 18));
+    if (delegate === 'GPU') {
+      if (inferCost > 135) {
+        gpuSlowCount += 1;
+        if (gpuSlowCount >= 3) {
+          fallbackToCpu('防卡顿稳态模式');
+          return;
+        }
+      } else {
+        gpuSlowCount = 0;
+      }
     }
 
     const hands = res && res.landmarks;

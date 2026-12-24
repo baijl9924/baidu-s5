@@ -769,17 +769,455 @@ export function drawFlyingSword(ctx, x, y, angle, scale = 1, golden = false, glo
   ctx.restore();
 }
 
-// 主舞台「青金水墨灵手」叠层（让摄像头手势直接在游戏世界施法，零割裂感）
-export function drawSpiritHand(ctx, pts, swordSeal, tension, nightBlend, glowJade, glowGold) {
-  if (!pts || pts.length !== 21) return;
+// 通用：沿点列绘制「两头尖锐、中腹饱满」的国画矿物彩/水墨流光飘带（浅宣纸永不发白过曝！）
+export function drawTaperedRibbon(ctx, pts, maxWidth, rimColor, midColor, coreColor, alpha = 1, additive = false) {
+  const n = pts ? pts.length : 0;
+  if (n < 2 || alpha <= 0.01) return;
+
+  const leftX = new Array(n);
+  const leftY = new Array(n);
+  const rightX = new Array(n);
+  const rightY = new Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(n - 1, i + 1)];
+    let dx = next.x - prev.x;
+    let dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const nx = -dy;
+    const ny = dx;
+
+    // 尾部(0)极细收毫 -> 靠近前端(0.76)饱满意劲 -> 剑锋尖端(1.0)锐利收尖
+    const u = i / (n - 1);
+    const profile = Math.pow(Math.sin(Math.pow(u, 0.72) * Math.PI), 0.72);
+    const halfW = maxWidth * 0.5 * profile;
+    leftX[i] = p.x + nx * halfW;
+    leftY[i] = p.y + ny * halfW;
+    rightX[i] = p.x - nx * halfW;
+    rightY[i] = p.y - ny * halfW;
+  }
+
+  const buildPath = (scaleW) => {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const cx = (leftX[i] + rightX[i]) * 0.5;
+      const cy = (leftY[i] + rightY[i]) * 0.5;
+      const lx = cx + (leftX[i] - cx) * scaleW;
+      const ly = cy + (leftY[i] - cy) * scaleW;
+      if (i === 0) ctx.moveTo(lx, ly);
+      else ctx.lineTo(lx, ly);
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      const cx = (leftX[i] + rightX[i]) * 0.5;
+      const cy = (leftY[i] + rightY[i]) * 0.5;
+      const rx = cx + (rightX[i] - cx) * scaleW;
+      const ry = cy + (rightY[i] - cy) * scaleW;
+      ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+  };
+
   ctx.save();
-  ctx.globalAlpha = nightBlend > 0.5 ? 0.52 : 0.42;
+  if (additive) ctx.globalCompositeOperation = 'lighter';
+  // 1. 外层浓墨/石青/朱砂勾边（在浅色宣纸上立出极高对比度！）
+  ctx.globalAlpha = alpha * 0.78;
+  ctx.fillStyle = rimColor;
+  buildPath(1.18);
+  ctx.fill();
+
+  // 2. 中层高饱和石绿/赤金/朱红锋体
+  ctx.globalAlpha = alpha * 0.94;
+  ctx.fillStyle = midColor;
+  buildPath(0.72);
+  ctx.fill();
+
+  // 3. 纤细炽白剑脊高光丝
+  ctx.globalAlpha = alpha * 0.95;
+  ctx.fillStyle = coreColor;
+  buildPath(0.24);
+  ctx.fill();
+  ctx.restore();
+}
+
+// 弧形月牙青锋剑气斩（飞白浓墨背弧 + 石青/赤金剑刃 + 飞溅墨星，拒绝过曝白块）
+export function drawCrescentSlash(ctx, sl, glowGold, glowJade, nightBlend = 0) {
+  const prog = 1 - sl.life / sl.maxLife;
+  const alpha = Math.max(0, 1 - Math.pow(prog, 1.35));
+  if (alpha <= 0.01) return;
+
+  const dx = sl.x1 - sl.x0;
+  const dy = sl.y1 - sl.y0;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const bow = Math.min(54, len * 0.22) * (sl.curveDir || 1);
+  const cx = (sl.x0 + sl.x1) * 0.5 + nx * bow;
+  const cy = (sl.y0 + sl.y1) * 0.5 + ny * bow;
+
+  const pts = [];
+  const outerInkPts = [];
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const inv = 1 - u;
+    const px = inv * inv * sl.x0 + 2 * inv * u * cx + u * u * sl.x1;
+    const py = inv * inv * sl.y0 + 2 * inv * u * cy + u * u * sl.y1;
+    pts.push({ x: px, y: py });
+    const spread = Math.sin(u * Math.PI) * 5.5 * (sl.curveDir || 1);
+    outerInkPts.push({ x: px + nx * spread, y: py + ny * spread });
+  }
+
+  // 1. 厚重飞白水墨背弧（外扩一点，像真毛笔横扫劈开宣纸）
+  drawTaperedRibbon(
+    ctx,
+    outerInkPts,
+    (sl.width || 24) * 1.08 * (0.68 + 0.4 * alpha),
+    nightBlend > 0.5 ? '#7A1C14' : '#1E1612',
+    nightBlend > 0.5 ? '#C83222' : '#2C211B',
+    nightBlend > 0.5 ? '#F2B838' : '#7A241A',
+    alpha * 0.85,
+    false
+  );
+
+  // 2. 高饱和石青 / 赤金月牙剑气主锋
+  const rim = sl.golden ? '#B82B20' : '#145850';
+  const mid = sl.golden ? '#E89E1E' : '#27A693';
+  const core = '#FFF7DE';
+  drawTaperedRibbon(
+    ctx,
+    pts,
+    (sl.width || 22) * 0.78 * (0.65 + 0.45 * alpha),
+    rim,
+    mid,
+    core,
+    alpha,
+    nightBlend > 0.5
+  );
+
+  // 3. 沿弧腹飞出的 6 颗干笔墨星与金屑
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.82;
+  for (let k = 1; k <= 6; k++) {
+    const idx = Math.min(steps - 1, Math.floor((k / 7) * steps));
+    const p = pts[idx];
+    const drift = (prog * 22 + k * 3.5) * (k % 2 === 0 ? 1 : -0.8);
+    ctx.fillStyle = k % 2 === 0 ? (sl.golden ? '#C83222' : '#1B5E54') : '#1E1612';
+    ctx.beginPath();
+    ctx.ellipse(p.x + nx * drift, p.y + ny * drift, 3.6 - prog * 2, 1.8 - prog, Math.atan2(dy, dx), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 4. 仅在夜幕叠加微弱柔光，日景保持国画通透度
+  const sp = sl.golden ? glowGold : glowJade;
+  if (sp) {
+    ctx.save();
+    if (nightBlend > 0.5) ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * (nightBlend > 0.5 ? 0.5 : 0.25);
+    const midPt = pts[Math.floor(steps * 0.52)];
+    ctx.drawImage(sp, midPt.x - 52, midPt.y - 52, 104, 104);
+    ctx.restore();
+  }
+}
+
+// 打击爆发：浓墨泼洒飞溅环 + 朱金十字剑芒星闪 + 放射墨滴（日景深对比、夜景耀流光）
+export function drawInkShockwave(ctx, sw, glowGold, glowJade, glowRed, nightBlend = 0) {
+  const prog = 1 - sw.life / sw.maxLife;
+  const ease = 1 - Math.pow(1 - prog, 3);
+  const alpha = Math.max(0, 1 - Math.pow(prog, 1.3));
+  if (alpha <= 0.01) return;
+
+  ctx.save();
+  ctx.translate(sw.x, sw.y);
+
+  // 1. 彩色矿物晕染底光（不再用 lighter 洗白宣纸）
+  const sp = sw.kind === 'deflect' ? glowJade : (sw.kind === 'gold' ? glowGold : glowRed);
+  if (sp) {
+    ctx.save();
+    if (nightBlend > 0.5) ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * (nightBlend > 0.5 ? 0.72 : 0.42);
+    const gs = (64 + ease * 68) * (sw.scale || 1);
+    ctx.drawImage(sp, -gs * 0.5, -gs * 0.5, gs, gs);
+    ctx.restore();
+  }
+
+  // 2. 飞白泼墨不规则断环（两段毛笔弧，更有留白呼吸感，而非闭合黑圈）
+  const r = (14 + ease * (sw.maxR || 64)) * (sw.scale || 1);
+  ctx.save();
+  ctx.rotate(sw.seed);
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.strokeStyle = sw.ringColor || (sw.kind === 'deflect' ? '#165850' : '#1E1612');
+  ctx.lineWidth = Math.max(1.2, (5.2 - prog * 4.2) * (sw.scale || 1));
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0.2, Math.PI * 1.12);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.96, Math.PI * 1.36, Math.PI * 1.94);
+  ctx.stroke();
+
+  // 朱砂/石青内韵细弧
+  ctx.strokeStyle = sw.kind === 'deflect' ? '#27A693' : (sw.kind === 'gold' ? '#D9921A' : '#C83222');
+  ctx.lineWidth = Math.max(1, 2.5 * alpha * (sw.scale || 1));
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.74, 0.5, Math.PI * 1.75);
+  ctx.stroke();
+
+  // 放射飞溅 6 枚水墨与赤金墨滴
+  for (let k = 0; k < 6; k++) {
+    const a = (k * Math.PI) / 3 + 0.35;
+    const dr = r * (0.88 + (k % 2) * 0.26);
+    ctx.fillStyle = k % 2 === 0 ? '#1E1612' : (sw.kind === 'deflect' ? '#1E7A6E' : '#C83222');
+    ctx.beginPath();
+    ctx.ellipse(Math.cos(a) * dr, Math.sin(a) * dr, 3.8 * alpha, 1.7 * alpha, a, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 3. 高对比十字剑芒（深朱/石青外锋 + 鎏金中锋 + 炽白针芯，浅底也极锐利！）
+  if (prog < 0.62) {
+    const flareA = Math.max(0, 1 - prog / 0.62);
+    const mainLen = (52 + ease * 40) * (sw.scale || 1);
+    const crossLen = mainLen * 0.4;
+    const thin = (5.4 * flareA + 1.2) * (sw.scale || 1);
+    const outerCol = sw.kind === 'deflect' ? '#1A7B6E' : (sw.kind === 'gold' ? '#C83222' : '#B82B20');
+    const innerCol = sw.kind === 'deflect' ? '#D4FFF6' : '#FFF4CC';
+
+    ctx.save();
+    ctx.rotate(sw.angle || 0);
+    ctx.globalAlpha = flareA * 0.92;
+    ctx.fillStyle = outerCol;
+    ctx.beginPath();
+    ctx.moveTo(-mainLen, 0); ctx.quadraticCurveTo(0, -thin * 1.35, mainLen, 0);
+    ctx.quadraticCurveTo(0, thin * 1.35, -mainLen, 0);
+    ctx.moveTo(0, -crossLen); ctx.quadraticCurveTo(thin, 0, 0, crossLen);
+    ctx.quadraticCurveTo(-thin, 0, 0, -crossLen);
+    ctx.fill();
+
+    ctx.fillStyle = innerCol;
+    ctx.beginPath();
+    ctx.moveTo(-mainLen * 0.82, 0); ctx.quadraticCurveTo(0, -thin * 0.55, mainLen * 0.82, 0);
+    ctx.quadraticCurveTo(0, thin * 0.55, -mainLen * 0.82, 0);
+    ctx.moveTo(0, -crossLen * 0.78); ctx.quadraticCurveTo(thin * 0.45, 0, 0, crossLen * 0.78);
+    ctx.quadraticCurveTo(-thin * 0.45, 0, 0, -crossLen * 0.78);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+// 九霄引雷：多段锯齿分叉天雷电弧（深紫墨外轮廓 + 鎏金雷霆 + 炽白电芯，浅纸同样惊艳！）
+export function drawForkedLightning(ctx, la, glowGold) {
+  const alpha = Math.max(0, la.life / la.maxLife);
+  if (alpha <= 0.01 || !la.pts || la.pts.length < 2) return;
+
+  ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // 外层淡金/青灵气轮廓
-  ctx.strokeStyle = swordSeal ? '#E8B33C' : '#3C9E8E';
-  ctx.lineWidth = 5.5;
+  const strokeChain = (pts, w, col, a) => {
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+  };
+
+  // 深墨紫描边 -> 炽金雷体 -> 亮白电芯
+  strokeChain(la.pts, 9.5 * alpha, '#4C1A32', alpha * 0.55);
+  strokeChain(la.pts, 5.2 * alpha, '#E89E1E', alpha * 0.92);
+  strokeChain(la.pts, 2.0 * alpha, '#FFFDF2', alpha);
+
+  if (la.branches) {
+    for (let b = 0; b < la.branches.length; b++) {
+      strokeChain(la.branches[b], 4.2 * alpha, '#6B2330', alpha * 0.48);
+      strokeChain(la.branches[b], 2.2 * alpha, '#F5C448', alpha * 0.88);
+      strokeChain(la.branches[b], 1.0 * alpha, '#FFFDF2', alpha);
+    }
+  }
+
+  if (glowGold) {
+    const end = la.pts[la.pts.length - 1];
+    ctx.globalAlpha = alpha * 0.58;
+    ctx.drawImage(glowGold, end.x - 42, end.y - 42, 84, 84);
+  }
+  ctx.restore();
+}
+
+// 寒霜凝神：六瓣石青冰晶道纹法阵绽放
+export function drawFrostMandala(ctx, fm, glowFrost) {
+  const prog = 1 - fm.life / fm.maxLife;
+  const ease = 1 - Math.pow(1 - prog, 3);
+  const alpha = Math.max(0, 1 - Math.pow(prog, 1.3));
+  if (alpha <= 0.01) return;
+
+  const r = 24 + ease * 155;
+  ctx.save();
+  ctx.translate(fm.x, fm.y);
+
+  if (glowFrost) {
+    ctx.globalAlpha = alpha * 0.42;
+    ctx.drawImage(glowFrost, -r * 1.1, -r * 1.1, r * 2.2, r * 2.2);
+  }
+
+  ctx.rotate(prog * 0.9);
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.strokeStyle = '#186B64';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#6CE6D8';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+  ctx.stroke();
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const x1 = Math.cos(a) * r;
+    const y1 = Math.sin(a) * r;
+    ctx.strokeStyle = '#1B7B72';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(x1, y1);
+    const bx = Math.cos(a) * r * 0.68;
+    const by = Math.sin(a) * r * 0.68;
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + Math.cos(a + 0.55) * r * 0.22, by + Math.sin(a + 0.55) * r * 0.22);
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + Math.cos(a - 0.55) * r * 0.22, by + Math.sin(a - 0.55) * r * 0.22);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 挥毫破空大字（一笔水墨飞白横扫 + 鎏金剑芒穿心 + 朱砂印章，彻底告别灰底矩形条！）
+export function drawCalloutCutIn(ctx, banner, designW, designH, glowGold) {
+  if (!banner || !banner.active) return;
+  const prog = 1 - banner.timer / banner.maxTimer;
+  const enter = Math.min(1, prog / 0.14);
+  const fade = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1;
+  const cy = designH * 0.205;
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.translate(designW * 0.5, cy);
+
+  // 1. 动态甩出的泼墨飞白大笔刷（左右收尖的真墨迹形态）
+  const sweepW = (130 + enter * 46);
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 14, 11, 0.84)';
+  ctx.beginPath();
+  ctx.moveTo(-sweepW - 22, 4);
+  ctx.quadraticCurveTo(-sweepW * 0.5, -26, 0, -22);
+  ctx.quadraticCurveTo(sweepW * 0.55, -18, sweepW + 24, -6);
+  ctx.quadraticCurveTo(sweepW * 0.7, 14, sweepW - 8, 22);
+  ctx.quadraticCurveTo(0, 26, -sweepW + 10, 18);
+  ctx.closePath();
+  ctx.fill();
+
+  // 干笔飞白细丝
+  ctx.strokeStyle = 'rgba(28, 20, 15, 0.45)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-sweepW - 34, -8); ctx.lineTo(-sweepW + 30, -14);
+  ctx.moveTo(sweepW - 25, 16); ctx.lineTo(sweepW + 36, 10);
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. 贯穿墨痕的炽金剑光丝
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const streakGrad = ctx.createLinearGradient(-sweepW - 20, 0, sweepW + 20, 0);
+  streakGrad.addColorStop(0, 'rgba(240, 194, 75, 0)');
+  streakGrad.addColorStop(0.25, 'rgba(248, 206, 94, 0.75)');
+  streakGrad.addColorStop(0.5, 'rgba(255, 250, 228, 0.95)');
+  streakGrad.addColorStop(0.75, 'rgba(248, 206, 94, 0.75)');
+  streakGrad.addColorStop(1, 'rgba(240, 194, 75, 0)');
+  ctx.strokeStyle = streakGrad;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-sweepW - 18, 13);
+  ctx.quadraticCurveTo(0, -10, sweepW + 24, -12);
+  ctx.stroke();
+
+  if (glowGold) {
+    ctx.globalAlpha = fade * 0.4;
+    ctx.drawImage(glowGold, -90, -48, 180, 96);
+  }
+  ctx.restore();
+
+  // 3. 朱砂圆形印章 + 鎏金大字（带深墨勾边锐利耐看）
+  const txtScale = 1.15 - enter * 0.15;
+  ctx.save();
+  ctx.scale(txtScale, txtScale);
+
+  ctx.save();
+  ctx.translate(-108, 0);
+  ctx.rotate(-0.08);
+  ctx.fillStyle = banner.color;
+  ctx.beginPath();
+  ctx.arc(0, 0, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#FCE49A';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.fillStyle = '#FFF7E4';
+  ctx.font = 'bold 11px "Songti SC", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(banner.seal, 0, 1);
+  ctx.restore();
+
+  ctx.font = 'bold 25px "Songti SC", "Noto Serif SC", serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(18, 11, 7, 0.9)';
+  ctx.strokeText(banner.text, -80, 1);
+  ctx.fillStyle = '#FCE6A4';
+  ctx.fillText(banner.text, -80, 1);
+
+  ctx.restore();
+  ctx.restore();
+}
+
+// 主舞台「青金水墨灵手」叠层（仙气流光骨架 + 指尖星芒 + 蓄力红金弓丝）
+export function drawSpiritHand(ctx, pts, swordSeal, tension, nightBlend, glowJade, glowGold) {
+  if (!pts || pts.length !== 21) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // 1. 柔光仙气灵骨（additive）
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = nightBlend > 0.5 ? 0.55 : 0.42;
+  ctx.strokeStyle = swordSeal ? '#F2BE42' : '#45C4AE';
+  ctx.lineWidth = 6.2;
+  ctx.beginPath();
+  for (let i = 0; i < HAND_BONES.length; i++) {
+    const [a, b] = HAND_BONES[i];
+    ctx.moveTo(pts[a].x, pts[a].y);
+    ctx.lineTo(pts[b].x, pts[b].y);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. 精瘦水墨骨线与关节点
+  ctx.globalAlpha = nightBlend > 0.5 ? 0.62 : 0.46;
+  ctx.strokeStyle = nightBlend > 0.5 ? '#FAF0DC' : '#1E1712';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   for (let i = 0; i < HAND_BONES.length; i++) {
     const [a, b] = HAND_BONES[i];
@@ -788,144 +1226,276 @@ export function drawSpiritHand(ctx, pts, swordSeal, tension, nightBlend, glowJad
   }
   ctx.stroke();
 
-  // 内层精瘦水墨骨线
-  ctx.strokeStyle = nightBlend > 0.5 ? '#FAF0DC' : '#1E1712';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-
-  // 拇指-食指蓄力灵丝（扣指时紧绷发红光）
+  // 3. 拇指-食指蓄力灵丝（扣指时紧绷化赤金弧弦）
   if (tension > 0.12) {
-    ctx.globalAlpha = Math.min(0.9, tension * 0.95);
-    ctx.strokeStyle = tension > 0.6 ? '#E83A28' : '#F0C24B';
-    ctx.lineWidth = 2 + tension * 2.5;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.min(0.95, tension);
+    ctx.strokeStyle = tension > 0.6 ? '#FF5E3A' : '#FCE18D';
+    ctx.lineWidth = 2 + tension * 3;
     ctx.beginPath();
     ctx.moveTo(pts[4].x, pts[4].y);
     ctx.lineTo(pts[8].x, pts[8].y);
     ctx.stroke();
+    ctx.restore();
   }
 
-  // 指尖剑气微光
+  // 4. 食指剑尖星芒柔光
   const tip = pts[8];
   const sp = swordSeal ? glowGold : glowJade;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
   if (sp) {
-    ctx.globalAlpha = 0.65;
-    ctx.drawImage(sp, tip.x - 28, tip.y - 28, 56, 56);
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(sp, tip.x - 34, tip.y - 34, 68, 68);
   }
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = '#FFFDF0';
+  ctx.beginPath();
+  ctx.moveTo(tip.x - 14, tip.y); ctx.quadraticCurveTo(tip.x, tip.y - 2, tip.x + 14, tip.y);
+  ctx.quadraticCurveTo(tip.x, tip.y + 2, tip.x - 14, tip.y);
+  ctx.moveTo(tip.x, tip.y - 14); ctx.quadraticCurveTo(tip.x + 2, tip.y, tip.x, tip.y + 14);
+  ctx.quadraticCurveTo(tip.x - 2, tip.y, tip.x, tip.y - 14);
+  ctx.fill();
+  ctx.restore();
+
   ctx.restore();
 }
 
-// 点卯锁敌红金灵丝与朱砂数字锁印（Rez / 铁甲飞龙式连锁视觉高潮）
-export function drawLockChain(ctx, lockQueue, aimX, aimY, elapsedTime, glowGold) {
+// 点卯锁敌：流光曲线赤金灵丝 + 流动灵珠 + 旋转双环八卦印（彻底告别虚线与方框！）
+export function drawLockChain(ctx, lockQueue, aimX, aimY, elapsedTime, glowGold, glowRed) {
   if (!lockQueue || lockQueue.length === 0) return;
   ctx.save();
 
-  // 1. 串联红金灵丝
-  ctx.strokeStyle = 'rgba(200, 44, 30, 0.78)';
-  ctx.lineWidth = 3.2;
-  ctx.setLineDash([7, 5]);
-  ctx.lineDashOffset = -elapsedTime * 48;
-  ctx.beginPath();
-  ctx.moveTo(aimX, aimY);
-  for (let i = 0; i < lockQueue.length; i++) {
-    const t = lockQueue[i];
-    ctx.lineTo(t.x, t.y);
-  }
-  ctx.stroke();
-  ctx.setLineDash([]);
+  // 1. 流畅弯曲的赤金灵气丝带（从准星依次串联至每名锁敌目标）
+  const nodes = [{ x: aimX, y: aimY }, ...lockQueue];
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const bend = Math.min(34, len * 0.16) * (i % 2 === 0 ? 1 : -1);
+    const cx = (a.x + b.x) * 0.5 + nx * bend;
+    const cy = (a.y + b.y) * 0.5 + ny * bend;
 
-  // 2. 每个锁敌目标上的旋转朱砂八卦锁印与汉字序数
+    ctx.save();
+    ctx.lineCap = 'round';
+    // 外朱砂赤金暗晕（浅宣纸清晰锐利不发白）
+    ctx.strokeStyle = 'rgba(184, 43, 32, 0.72)';
+    ctx.lineWidth = 5.4;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+    ctx.stroke();
+
+    // 中鎏金丝带
+    ctx.strokeStyle = '#F2B838';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // 炽白内丝
+    ctx.strokeStyle = '#FFFDF0';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+
+    // 沿曲线持续流淌的赤金灵珠
+    const beadU = (elapsedTime * 2.2 + i * 0.27) % 1;
+    const inv = 1 - beadU;
+    const bx = inv * inv * a.x + 2 * inv * beadU * cx + beadU * beadU * b.x;
+    const by = inv * inv * a.y + 2 * inv * beadU * cy + beadU * beadU * b.y;
+    ctx.fillStyle = '#B82B20';
+    ctx.beginPath();
+    ctx.arc(bx, by, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFF7D6';
+    ctx.beginPath();
+    ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 2. 每个锁敌目标上的旋转双环朱金灵印与圆形古币序数（壹..柒）
   for (let i = 0; i < lockQueue.length; i++) {
     const t = lockQueue[i];
+    const pulse = 1 + Math.sin(elapsedTime * 7 + i) * 0.06;
     ctx.save();
     ctx.translate(t.x, t.y);
+
     if (glowGold) {
-      ctx.globalAlpha = 0.52;
-      ctx.drawImage(glowGold, -42, -42, 84, 84);
-      ctx.globalAlpha = 1;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.58;
+      ctx.drawImage(glowGold, -48 * pulse, -48 * pulse, 96 * pulse, 96 * pulse);
+      ctx.restore();
     }
-    ctx.rotate(elapsedTime * 2.6 + i);
-    ctx.strokeStyle = '#C83222';
-    ctx.lineWidth = 2.4;
+
+    // 外朱砂八卦断环（顺旋）
+    ctx.save();
+    ctx.rotate(elapsedTime * 2.4 + i);
+    ctx.strokeStyle = '#D93B29';
+    ctx.lineWidth = 2.6;
     for (let k = 0; k < 4; k++) {
-      const a0 = k * (Math.PI * 0.5) + 0.2;
+      const a0 = k * (Math.PI * 0.5) + 0.24;
       ctx.beginPath();
-      ctx.arc(0, 0, 28, a0, a0 + 0.85);
+      ctx.arc(0, 0, 31 * pulse, a0, a0 + 0.84);
       ctx.stroke();
     }
-    ctx.rotate(-(elapsedTime * 2.6 + i));
+    ctx.restore();
 
-    // 右上角朱砂序数小方印（壹/贰/叁...）
+    // 内鎏金细环（逆旋 + 4 菱星点）
+    ctx.save();
+    ctx.rotate(-elapsedTime * 3.1 - i);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#FCE18D';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 23 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#FFF8DC';
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI * 0.5;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 23 * pulse, Math.sin(a) * 23 * pulse, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 右上角圆朱砂金边序数印（壹..柒）
+    ctx.save();
+    ctx.translate(23, -23);
+    if (glowRed) {
+      ctx.globalAlpha = 0.5;
+      ctx.drawImage(glowRed, -18, -18, 36, 36);
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = '#B82B20';
     ctx.strokeStyle = '#FCE18D';
-    ctx.lineWidth = 1.4;
-    ctx.fillRect(14, -30, 20, 20);
-    ctx.strokeRect(14, -30, 20, 20);
-    ctx.fillStyle = '#FFF6E2';
-    ctx.font = 'bold 12px "Songti SC", serif';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFF7E4';
+    ctx.font = 'bold 11px "Songti SC", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(CN_NUM[i] || String(i + 1), 24, -19);
+    ctx.fillText(CN_NUM[i] || String(i + 1), 0, 0.5);
+    ctx.restore();
+
     ctx.restore();
   }
   ctx.restore();
 }
 
-// 环绕准星的「七星盘旋剑阵」（锁定目标越多，环绕飞剑越多，从 1 柄分化到 7 柄！）
+// 环绕准星的「七星流光剑阵」（空灵八卦灵环 + 带弧光尾流的悬空青锋，彻底告别僵硬贴图六边形！）
 export function drawSwordFormation(ctx, aim, lockCount, ultReady, slowMo, elapsedTime, nightBlend, glowJade, glowGold) {
   const x = aim.x;
   const y = aim.y;
-  const r = aim.swordSealBonus || lockCount > 0 ? 23 : 19;
-  const rot = elapsedTime * (lockCount > 0 ? 3.2 : 1.3);
+  const golden = aim.swordSealBonus || ultReady || slowMo || lockCount >= 2;
+  const sp = golden ? glowGold : glowJade;
 
-  // 准星外卦环
+  // 1. 中心柔光与旋转八卦灵环
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.strokeStyle = lockCount > 0 || aim.swordSealBonus ? '#F0C24B' : (nightBlend > 0.5 ? '#7CE0CD' : '#2B6E64');
-  ctx.lineWidth = lockCount > 0 ? 2.6 : 2;
+  if (sp) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = lockCount > 0 ? 0.52 : 0.28;
+    const gs = lockCount > 0 ? 112 : 72;
+    ctx.drawImage(sp, -gs * 0.5, -gs * 0.5, gs, gs);
+    ctx.restore();
+  }
+
+  const r = lockCount > 0 || aim.swordSealBonus ? 24 : 18;
+  ctx.save();
+  ctx.rotate(elapsedTime * (lockCount > 0 ? 2.6 : 1.1));
+  ctx.strokeStyle = golden ? '#F0C24B' : (nightBlend > 0.5 ? '#7CE0CD' : '#235E55');
+  ctx.lineWidth = lockCount > 0 ? 2.2 : 1.7;
   for (let i = 0; i < 4; i++) {
-    const a0 = i * (Math.PI * 0.5) + 0.22;
+    const a0 = i * (Math.PI * 0.5) + 0.26;
     ctx.beginPath();
-    ctx.arc(0, 0, r, a0, a0 + 0.92);
+    ctx.arc(0, 0, r, a0, a0 + 0.85);
     ctx.stroke();
   }
   ctx.restore();
+
+  // 八卦细刻度外晕（锁敌时浮现）
+  if (lockCount > 0) {
+    ctx.save();
+    ctx.rotate(-elapsedTime * 1.4);
+    ctx.globalAlpha = 0.58;
+    ctx.strokeStyle = '#FCE18D';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (r + 5), Math.sin(a) * (r + 5));
+      ctx.lineTo(Math.cos(a) * (r + 10), Math.sin(a) * (r + 10));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // 实时扣指张力收缩环
   if (aim.tension > 0.08) {
     const tr = Math.max(5, r * (1 - aim.tension * 0.68));
     ctx.save();
-    ctx.strokeStyle = aim.tension > 0.62 ? '#E83A28' : '#E8B33C';
-    ctx.lineWidth = 2.4;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = aim.tension > 0.62 ? '#FF5838' : '#FCE18D';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(x, y, tr, 0, Math.PI * 2);
+    ctx.arc(0, 0, tr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  ctx.fillStyle = '#B82B20';
+  // 准星朱砂心点
+  ctx.fillStyle = '#C83222';
   ctx.beginPath();
-  ctx.arc(x, y, 3.4, 0, Math.PI * 2);
+  ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
-  // 盘旋飞剑数：基础 1 柄（剑指合一 2 柄），每锁 1 敌多召 1 柄，最高七星剑阵！
+  // 2. 盘旋流光飞剑阵（1柄轻灵悬剑 -> 锁敌越多化出带流光彗尾的 2~7 柄灵剑！）
   const swordCount = Math.min(7, Math.max(aim.swordSealBonus ? 2 : 1, lockCount + 1));
-  const golden = aim.swordSealBonus || ultReady || slowMo || lockCount >= 3;
-  const sp = golden ? glowGold : glowJade;
 
   if (swordCount === 1) {
     const sx = x + 36 + aim.recoil * 12;
     const sy = y + 48 + aim.recoil * 18;
     const ang = Math.atan2(y - sy, x - sx);
-    drawFlyingSword(ctx, sx, sy, ang, 0.95, golden, sp);
+    drawFlyingSword(ctx, sx, sy, ang, 0.88, golden, sp);
   } else {
-    const orbitR = 46 + aim.recoil * 12;
+    const baseR = 54 + lockCount * 3 + aim.recoil * 10;
+    const speed = 2.4 + lockCount * 0.16;
     for (let i = 0; i < swordCount; i++) {
-      const a = elapsedTime * 2.8 + (i * Math.PI * 2) / swordCount;
+      const a = elapsedTime * speed + (i * Math.PI * 2) / swordCount;
+      const radialBreath = Math.sin(elapsedTime * 4 + i * 1.7) * 5;
+      const orbitR = baseR + radialBreath;
       const sx = x + Math.cos(a) * orbitR;
       const sy = y + Math.sin(a) * orbitR;
       const tangent = a + Math.PI * 0.5;
-      drawFlyingSword(ctx, sx, sy, tangent, 0.78, golden, sp);
+
+      // 每柄飞剑身后的弧形国画流光彗尾（石青/赤金勾边，浅宣纸绝不过曝发白！）
+      const wakePts = [];
+      for (let k = 0; k <= 6; k++) {
+        const wa = a - (1 - k / 6) * 0.65;
+        wakePts.push({ x: x + Math.cos(wa) * orbitR, y: y + Math.sin(wa) * orbitR });
+      }
+      drawTaperedRibbon(
+        ctx,
+        wakePts,
+        7.8,
+        golden ? '#B82B20' : '#145850',
+        golden ? '#E89E1E' : '#29A894',
+        '#FFF8DF',
+        0.78,
+        nightBlend > 0.5
+      );
+
+      drawFlyingSword(ctx, sx, sy, tangent, 0.66, golden, sp);
     }
   }
 }
