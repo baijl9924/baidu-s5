@@ -1,8 +1,11 @@
 /**
- * 离线 MediaPipe 隔空剑指识别引擎 v3（借鉴 open-source-hands 3D World Landmarks 关节弯曲角算法）
- * - 使用 3D worldLandmarks 计算旋转不变的 5 指弯曲度 curl[0..4]、thumbOut、pinch 与 PinchLatch 滞回
- * - 向主舞台输出实时映射后的 21 点灵手坐标，在主画面直接渲染「青金水墨灵手」消除割裂感
- * - 零外链、无后台线程、不枚举设备，仅用户主动点击开启时懒加载
+ * 离线 MediaPipe 隔空仙侠四式法诀引擎 v5
+ * 四式道家手印：
+ * 1. 剑指（食指/双指剑指）-> 实时御剑游龙巡航
+ * 2. 扣拇 / 捏指（PinchLatch ON=0.62 / OFF=0.36）-> 青莲破云（聚剑穿云爆发）
+ * 3. 五指展掌 -> 青莲剑盾（弹反魔弹）
+ * 4. 握拳一收 -> 满灵气施放「万剑归宗」，未满则剑阵收拢震荡
+ * - 3D worldLandmarks 旋转不变关节角 + 严格单调整数时间戳 + GPU 慢帧自动切换 CPU 稳态防卡死
  */
 
 const HAND_CONNECTIONS = [
@@ -60,19 +63,15 @@ function compute3DFeatures(lm, world) {
     }
   }
 
-  // 拇指张开度（旋转不变，手背/侧手也稳）
   const tOutRaw = Math.min(dist3(P[4], P[5]), dist3(P[4], P[9]) * 1.15) / palmLen;
   const thumbOut = smooth(0.32, 0.62, tOutRaw) * (1 - 0.45 * smooth(0.65, 1, curl[0]));
 
-  // 食指-拇指捏合度（0=张开，1=捏紧）
   const pinchGap = dist3(P[4], P[8]) / palmLen;
   const pinch = 1 - smooth(0.20, 0.46, pinchGap);
 
-  // 拇指扣向食指中节的扳机感（0=抬起，1=扣下）
   const cockGap = dist3(P[4], P[6]) / palmLen;
   const cock = 1 - smooth(0.24, 0.54, cockGap);
 
-  // 食指与中指是否并拢为道家剑指
   const idxMidGap = dist3(P[8], P[12]) / palmLen;
   const idxExt = curl[1] < 0.38;
   const midExt = curl[2] < 0.42;
@@ -101,7 +100,7 @@ class LowPass {
 }
 
 class OneEuroFilter {
-  constructor(minCutoff = 1.6, beta = 0.045, dCutoff = 1.0) {
+  constructor(minCutoff = 1.6, beta = 0.048, dCutoff = 1.0) {
     this.minCutoff = minCutoff;
     this.beta = beta;
     this.dCutoff = dCutoff;
@@ -136,16 +135,15 @@ export function createSwordGestureController({
   designW = 390,
   designH = 844,
   onAim,
-  onTrigger,
-  onSlash,
-  onPalmDeflect,
-  onReload,
+  onLotusBurst,
+  onPalmShield,
+  onFistGather,
   onUltimate,
   onStatus,
 }) {
   const pipCtx = pipCanvas ? pipCanvas.getContext('2d') : null;
-  const filterX = new OneEuroFilter(1.5, 0.045, 1.0);
-  const filterY = new OneEuroFilter(1.5, 0.045, 1.0);
+  const filterX = new OneEuroFilter(1.6, 0.048, 1.0);
+  const filterY = new OneEuroFilter(1.6, 0.048, 1.0);
 
   let active = false;
   let starting = false;
@@ -160,27 +158,22 @@ export function createSwordGestureController({
 
   let lastDetectMs = 0;
   let lastInferTs = 0;
-  let adaptiveIntervalMs = 52;
+  let adaptiveIntervalMs = 50;
   let lastVideoTime = -1;
   let handVisible = false;
   let latestLandmarks = null;
-  let stageHandPoints = null; // 映射到主舞台逻辑坐标的 21 个点（供主画布画水墨金丝灵手）
+  let stageHandPoints = null;
   let currentLabel = '未见手影';
 
-  // 120ms 坐标回溯队列 & 滞回扳机锁存（PinchLatch）
   const aimHistory = [];
   let triggerLatched = false;
-  let lastFireMs = 0;
-  let lastSlashMs = 0;
-  let lastPalmDeflectMs = 0;
+  let lastBurstMs = 0;
+  let lastShieldMs = 0;
   let fistStartMs = 0;
   let fistTriggered = false;
-  let palmStartMs = 0;
-  let palmTriggered = false;
 
-  const DETECT_INTERVAL_MS = 48;
-  const FIRE_COOLDOWN_MS = 220;
-  const SLASH_COOLDOWN_MS = 280;
+  const BURST_COOLDOWN_MS = 380;
+  const SHIELD_COOLDOWN_MS = 520;
 
   function setTag(text) {
     currentLabel = text;
@@ -196,11 +189,11 @@ export function createSwordGestureController({
 
   function recordAim(nowMs, x, y) {
     aimHistory.push({ t: nowMs, x, y });
-    if (aimHistory.length > 16) aimHistory.shift();
+    if (aimHistory.length > 14) aimHistory.shift();
   }
 
   function getLookbackAim(nowMs, fallbackX, fallbackY) {
-    const targetT = nowMs - 110;
+    const targetT = nowMs - 95;
     let best = null;
     for (let i = aimHistory.length - 1; i >= 0; i--) {
       best = aimHistory[i];
@@ -222,12 +215,29 @@ export function createSwordGestureController({
       },
       runningMode: 'VIDEO',
       numHands: 1,
-      minHandDetectionConfidence: 0.52,
-      minHandPresenceConfidence: 0.48,
-      minTrackingConfidence: 0.48,
+      minHandDetectionConfidence: 0.50,
+      minHandPresenceConfidence: 0.46,
+      minTrackingConfidence: 0.46,
     });
     delegate = preferredDelegate;
     return lm;
+  }
+
+  function fallbackToCpu(reasonTag = '稳态灵瞳') {
+    if (switchingDelegate || delegate === 'CPU') return;
+    switchingDelegate = true;
+    setTag('切换稳态灵瞳…');
+    initLandmarker('CPU').then((lm) => {
+      try { landmarker?.close(); } catch (__) {}
+      landmarker = lm;
+      gpuFailCount = 0;
+      gpuSlowCount = 0;
+      adaptiveIntervalMs = 66;
+      switchingDelegate = false;
+      setTag(reasonTag);
+    }).catch(() => {
+      switchingDelegate = false;
+    });
   }
 
   async function start() {
@@ -278,7 +288,7 @@ export function createSwordGestureController({
       });
 
       await videoEl.play();
-      setTag('载入剑指灵阵…');
+      setTag('载入青冥灵阵…');
 
       if (!landmarker) {
         try {
@@ -294,18 +304,16 @@ export function createSwordGestureController({
       triggerLatched = false;
       fistStartMs = 0;
       fistTriggered = false;
-      palmStartMs = 0;
-      palmTriggered = false;
       lastVideoTime = -1;
       lastDetectMs = 0;
-      adaptiveIntervalMs = 52;
+      adaptiveIntervalMs = 50;
       gpuFailCount = 0;
       gpuSlowCount = 0;
       active = true;
       paused = false;
       starting = false;
-      setTag('举手成剑指');
-      onStatus?.('ready', `隔空剑指已就绪（${delegate === 'GPU' ? '3D端侧加速' : '3D兼容模式'}）`);
+      setTag('举手御剑游龙');
+      onStatus?.('ready', `青冥灵手已就绪（${delegate === 'GPU' ? '3D端侧加速' : '稳态模式'}）`);
       return true;
     } catch (err) {
       starting = false;
@@ -313,9 +321,9 @@ export function createSwordGestureController({
       const name = err && err.name ? err.name : '';
       let msg = '未启用前摄，已切回触控/鼠标御剑';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        msg = '前摄权限未开启，按住滑屏同样可连锁七星贯杀';
+        msg = '前摄权限未开启，滑屏同样可实时御剑游龙';
       } else if (name === 'NotFoundError') {
-        msg = '未检测到摄像头，按住滑屏同样可连锁七星贯杀';
+        msg = '未检测到摄像头，滑屏同样可实时御剑游龙';
       }
       onStatus?.('fallback', msg);
       return false;
@@ -368,17 +376,17 @@ export function createSwordGestureController({
       pipCtx.scale(-1, 1);
       pipCtx.drawImage(videoEl, 0, 0, w, h);
       pipCtx.setTransform(1, 0, 0, 1, 0, 0);
-      pipCtx.fillStyle = 'rgba(28, 20, 14, 0.36)';
+      pipCtx.fillStyle = 'rgba(7, 22, 32, 0.44)';
       pipCtx.fillRect(0, 0, w, h);
     } else {
-      pipCtx.fillStyle = '#1E1712';
+      pipCtx.fillStyle = '#071520';
       pipCtx.fillRect(0, 0, w, h);
     }
 
     if (latestLandmarks) {
       const lm = latestLandmarks;
       pipCtx.lineWidth = 1.5;
-      pipCtx.strokeStyle = swordSealBonus ? '#F4CA5A' : '#5FD0BA';
+      pipCtx.strokeStyle = swordSealBonus ? '#FFF0B8' : '#5EF0DA';
       pipCtx.beginPath();
       for (let i = 0; i < HAND_CONNECTIONS.length; i++) {
         const [a, b] = HAND_CONNECTIONS[i];
@@ -392,38 +400,21 @@ export function createSwordGestureController({
         const py = lm[i].y * h;
         pipCtx.beginPath();
         pipCtx.arc(px, py, i === 8 || i === 4 ? 2.8 : 1.5, 0, Math.PI * 2);
-        pipCtx.fillStyle = i === 8 ? '#FF5E4A' : (i === 4 ? '#F5CE62' : '#E9DEC5');
+        pipCtx.fillStyle = i === 8 ? '#5EF0DA' : (i === 4 ? '#FFF0B8' : '#CBECE8');
         pipCtx.fill();
       }
 
       if (tension > 0.05) {
-        pipCtx.fillStyle = 'rgba(18, 12, 8, 0.6)';
+        pipCtx.fillStyle = 'rgba(7, 18, 26, 0.7)';
         pipCtx.fillRect(6, h - 7, w - 12, 4);
-        pipCtx.fillStyle = tension > 0.62 ? '#FF5E4A' : '#F4CA5A';
+        pipCtx.fillStyle = tension > 0.62 ? '#FFF0B8' : '#5EF0DA';
         pipCtx.fillRect(6, h - 7, (w - 12) * Math.min(1, tension), 4);
       }
     }
     pipCtx.restore();
   }
 
-  function fallbackToCpu(reasonTag = '稳态兼容模式') {
-    if (switchingDelegate || delegate === 'CPU') return;
-    switchingDelegate = true;
-    setTag('切换稳态识别…');
-    initLandmarker('CPU').then((lm) => {
-      try { landmarker?.close(); } catch (__) {}
-      landmarker = lm;
-      gpuFailCount = 0;
-      gpuSlowCount = 0;
-      adaptiveIntervalMs = 68;
-      switchingDelegate = false;
-      setTag(reasonTag);
-    }).catch(() => {
-      switchingDelegate = false;
-    });
-  }
-
-  function update(nowMs, canUlt, hasIncomingThreat = false) {
+  function update(nowMs, canUlt) {
     if (!active || paused || switchingDelegate || !landmarker || !videoEl) return;
     if (videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.paused || videoEl.ended) return;
     if (nowMs - lastDetectMs < adaptiveIntervalMs) return;
@@ -432,7 +423,6 @@ export function createSwordGestureController({
     lastDetectMs = nowMs;
     lastVideoTime = videoEl.currentTime;
 
-    // 严格单调递增整数时间戳，避免 MediaPipe C++ 图因浮点/回退时间戳异常卡死
     const inferTs = Math.max(lastInferTs + 1, Math.round(nowMs));
     lastInferTs = inferTs;
 
@@ -444,19 +434,18 @@ export function createSwordGestureController({
     } catch (_) {
       gpuFailCount += 1;
       if (gpuFailCount >= 2 && delegate === 'GPU') {
-        fallbackToCpu('稳态兼容模式');
+        fallbackToCpu('稳态灵瞳');
       }
       return;
     }
 
-    // 自适应推理节流：根据单帧推理耗时动态留足主线程渲染余量，彻底杜绝 GPU 卡顿/卡死
     const inferCost = performance.now() - t0;
-    adaptiveIntervalMs = Math.max(48, Math.min(130, inferCost * 2.0 + 18));
+    adaptiveIntervalMs = Math.max(46, Math.min(125, inferCost * 1.9 + 18));
     if (delegate === 'GPU') {
       if (inferCost > 135) {
         gpuSlowCount += 1;
         if (gpuSlowCount >= 3) {
-          fallbackToCpu('防卡顿稳态模式');
+          fallbackToCpu('防卡顿稳态');
           return;
         }
       } else {
@@ -471,8 +460,6 @@ export function createSwordGestureController({
       stageHandPoints = null;
       fistStartMs = 0;
       fistTriggered = false;
-      palmStartMs = 0;
-      palmTriggered = false;
       setTag('请抬手入镜');
       drawPiP(false, 0);
       return;
@@ -482,54 +469,47 @@ export function createSwordGestureController({
     const world = res.worldLandmarks && res.worldLandmarks[0];
     latestLandmarks = lm;
     handVisible = true;
-
-    // 映射 21 点到主舞台逻辑坐标（主画布实时绘制半透明「水墨金丝灵手」）
     stageHandPoints = lm.map((p) => mapToLogical(p.x, p.y));
     const feat = compute3DFeatures(lm, world);
 
-    // 1. 握拳回气
+    // 法诀四：握拳一收 -> 满灵气施放「万剑归宗」，否则「剑阵归心震荡」
     if (feat.isFist) {
-      palmStartMs = 0;
-      palmTriggered = false;
       if (!fistStartMs) fistStartMs = nowMs;
-      if (!fistTriggered && nowMs - fistStartMs > 150) {
+      if (!fistTriggered && nowMs - fistStartMs > 160) {
         fistTriggered = true;
-        onReload?.();
+        if (canUlt) {
+          onUltimate?.();
+          setTag('握拳 · 万剑归宗！');
+        } else {
+          const c = stageHandPoints[9];
+          onFistGather?.(c.x, c.y);
+          setTag('握拳 · 剑阵归心');
+        }
       }
       onAim?.(null, null, false, 0, stageHandPoints);
-      setTag('握拳 · 掐诀回气');
-      drawPiP(false, 0);
+      drawPiP(canUlt, 1);
       return;
     } else {
       fistStartMs = 0;
       fistTriggered = false;
     }
 
-    // 2. 五指张掌：遇火球瞬弹反；满灵气放万剑归宗
+    // 法诀三：五指展掌 -> 「青莲剑盾」弹反漫天魔弹！
     if (feat.isOpenPalm) {
       const palmPt = stageHandPoints[9];
-      if (hasIncomingThreat && nowMs - lastPalmDeflectMs > 300) {
-        lastPalmDeflectMs = nowMs;
-        onPalmDeflect?.(palmPt.x, palmPt.y);
-        setTag('掌推 · 弹反煞弹！');
-        drawPiP(true, 1);
-        return;
+      onAim?.(palmPt.x, palmPt.y, true, 0, stageHandPoints);
+      if (nowMs - lastShieldMs > SHIELD_COOLDOWN_MS) {
+        lastShieldMs = nowMs;
+        onPalmShield?.(palmPt.x, palmPt.y);
+        setTag('展掌 · 青莲剑盾！');
+      } else {
+        setTag('展掌 · 莲盾护体');
       }
-      if (!palmStartMs) palmStartMs = nowMs;
-      if (canUlt && !palmTriggered && nowMs - palmStartMs > 190) {
-        palmTriggered = true;
-        onUltimate?.();
-        setTag('展掌 · 万剑归宗！');
-        drawPiP(true, 1);
-        return;
-      }
-      setTag(canUlt ? '展掌蓄满放万剑' : (hasIncomingThreat ? '展掌弹反！' : '展掌待命'));
-    } else {
-      palmStartMs = 0;
-      palmTriggered = false;
+      drawPiP(true, 0);
+      return;
     }
 
-    // 3. 瞄准点：单指或双指剑指合一全兼容
+    // 法诀一：剑指御龙实时巡航
     const rawPt = feat.isSwordSeal
       ? { x: (lm[8].x + lm[12].x) * 0.5, y: (lm[8].y + lm[12].y) * 0.5 }
       : lm[8];
@@ -538,35 +518,21 @@ export function createSwordGestureController({
     const sx = filterX.filter(mapped.x, tSec);
     const sy = filterY.filter(mapped.y, tSec);
 
-    // 4. 旋转不变 3D 扣指/捏指张力（0..1），PinchLatch ON=0.62 / OFF=0.36
     const tension = feat.idxExt ? Math.max(feat.pinch, feat.cock) : feat.pinch;
-
-    // 5. 高速横划触发青锋剑气斩
-    if (feat.idxExt && aimHistory.length >= 2 && nowMs - lastSlashMs > SLASH_COOLDOWN_MS) {
-      const prev = aimHistory[Math.max(0, aimHistory.length - 3)];
-      const dtSlash = Math.max(0.025, (nowMs - prev.t) * 0.001);
-      const distSlash = Math.hypot(sx - prev.x, sy - prev.y);
-      if (distSlash >= 82 && distSlash / dtSlash >= 880 && tension < 0.65) {
-        lastSlashMs = nowMs;
-        onSlash?.(prev.x, prev.y, sx, sy, feat.isSwordSeal);
-        setTag('横划 · 青锋剑气斩！');
-      }
-    }
-
     recordAim(nowMs, sx, sy);
     onAim?.(sx, sy, feat.isSwordSeal, tension, stageHandPoints);
 
-    // 6. 滞回扳机击发（触发点卯连穿爆发 OR 单发射剑）
-    if (!triggerLatched && tension >= 0.62 && nowMs - lastFireMs > FIRE_COOLDOWN_MS) {
+    // 法诀二：扣拇 / 捏指 -> 「青莲破云」聚剑穿云爆发！
+    if (!triggerLatched && tension >= 0.62 && nowMs - lastBurstMs > BURST_COOLDOWN_MS) {
       triggerLatched = true;
-      lastFireMs = nowMs;
+      lastBurstMs = nowMs;
       const aimAtFire = getLookbackAim(nowMs, sx, sy);
-      onTrigger?.(aimAtFire.x, aimAtFire.y, feat.isSwordSeal);
-      setTag(feat.isSwordSeal ? '剑指破煞！' : '一指贯杀！');
+      onLotusBurst?.(aimAtFire.x, aimAtFire.y, feat.isSwordSeal);
+      setTag('捏诀 · 青莲破云！');
     } else if (triggerLatched && tension <= 0.36) {
       triggerLatched = false;
-    } else if (!feat.isOpenPalm && nowMs - lastSlashMs > 240) {
-      setTag(feat.isSwordSeal ? '剑指扫锁 · 扣指贯杀' : '扫怪锁敌 · 扣指贯杀');
+    } else {
+      setTag(feat.isSwordSeal ? '双指金剑 · 御龙穿云' : '一指御剑 · 捏指破云');
     }
 
     drawPiP(feat.isSwordSeal, tension);

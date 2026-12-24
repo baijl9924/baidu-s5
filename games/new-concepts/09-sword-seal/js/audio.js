@@ -1,13 +1,13 @@
 /**
- * 纯离线 Web Audio 程序化拟音与五声音阶配乐（v3 旗舰版）
- * 新增：点卯锁敌古筝阶梯拨弦（1~8阶）、七星贯杀剑龙齐鸣、居合弹反铜钟、日夜双调配乐
- * 拓扑：sfxBus / musicBus -> masterComp -> masterGain -> destination（零外部音频、零 AnalyserNode）
+ * 纯离线 Web Audio 仙侠青冥声景引擎（v5）
+ * - 洞箫长音 + 五声古琴云海配乐（青冥仙境 / 紫霄天劫双调）
+ * - 连续御剑拐弯清越剑吟、青莲破云玉钟炸响、青莲剑盾回响、七星剑阵升阶玉磬
+ * - 拓扑：sfxBus / musicBus -> masterComp -> masterGain -> destination（零外部音频、零 AnalyserNode）
  */
 
 const PENTA_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
-const LOCK_HZ = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-const GUQIN_DAY = [261.63, 329.63, 392.0, 329.63, 293.66, 392.0, 440.0, 392.0];
-const GUQIN_NIGHT = [220.0, 261.63, 329.63, 293.66, 220.0, 329.63, 392.0, 329.63];
+const XIAN_DAY = [329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 293.66, 329.63];
+const XIAN_STORM = [220.0, 261.63, 329.63, 293.66, 246.94, 329.63, 392.0, 293.66];
 
 export function createSwordAudio() {
   let ctx = null;
@@ -20,14 +20,12 @@ export function createSwordAudio() {
 
   let muted = false;
   let playingMusic = false;
-  let nightMode = false;
+  let stormMode = false;
   let schedulerId = 0;
   let nextNoteTime = 0;
   let stepIdx = 0;
-  let lastFireSfx = 0;
-  let lastHitSfx = 0;
-  let lastSlashSfx = 0;
-  let lastLockSfx = 0;
+  let lastGlideSfx = 0;
+  let lastSliceSfx = 0;
 
   function ensureContext() {
     if (ctx) return ctx;
@@ -49,7 +47,7 @@ export function createSwordAudio() {
       sfxBus.gain.value = 0.92;
 
       musicBus = ctx.createGain();
-      musicBus.gain.value = 0.32;
+      musicBus.gain.value = 0.30;
 
       sfxBus.connect(masterComp);
       musicBus.connect(masterComp);
@@ -93,10 +91,11 @@ export function createSwordAudio() {
     return muted;
   }
 
-  function setNightMode(isNight) { nightMode = !!isNight; }
+  function setNightMode(isStorm) { stormMode = !!isStorm; }
 
-  function scheduleGuqinNote(time, freq) {
+  function scheduleCelestialNote(time, freq, withXiao) {
     if (!ctx || !musicBus) return;
+    // 清越古琴拨弦
     const osc = ctx.createOscillator();
     const harm = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -106,20 +105,45 @@ export function createSwordAudio() {
     harm.type = 'sine';
     harm.frequency.setValueAtTime(freq * 2.002, time);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(nightMode ? 1120 : 1450, time);
-    filter.frequency.exponentialRampToValueAtTime(340, time + 0.85);
+    filter.frequency.setValueAtTime(stormMode ? 1200 : 1700, time);
+    filter.frequency.exponentialRampToValueAtTime(360, time + 0.9);
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(0.14, time + 0.014);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.92);
+    g.gain.linearRampToValueAtTime(0.13, time + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + 1.0);
     osc.connect(filter);
     harm.connect(filter);
     filter.connect(g);
     g.connect(musicBus);
     osc.start(time);
     harm.start(time);
-    osc.stop(time + 0.95);
-    harm.stop(time + 0.95);
+    osc.stop(time + 1.05);
+    harm.stop(time + 1.05);
     osc.onended = () => { osc.disconnect(); harm.disconnect(); filter.disconnect(); g.disconnect(); };
+
+    // 每 4 拍点缀一声空灵洞箫悠长气声
+    if (withXiao) {
+      const xiao = ctx.createOscillator();
+      const vib = ctx.createOscillator();
+      const vibG = ctx.createGain();
+      const xg = ctx.createGain();
+      xiao.type = 'sine';
+      xiao.frequency.setValueAtTime(freq * 2, time + 0.05);
+      vib.type = 'sine';
+      vib.frequency.setValueAtTime(5.2, time + 0.05);
+      vibG.gain.setValueAtTime(4.5, time + 0.05);
+      vib.connect(vibG);
+      vibG.connect(xiao.frequency);
+      xg.gain.setValueAtTime(0.0001, time + 0.05);
+      xg.gain.linearRampToValueAtTime(0.085, time + 0.32);
+      xg.gain.exponentialRampToValueAtTime(0.0001, time + 1.55);
+      xiao.connect(xg);
+      xg.connect(musicBus);
+      xiao.start(time + 0.05);
+      vib.start(time + 0.05);
+      xiao.stop(time + 1.6);
+      vib.stop(time + 1.6);
+      xiao.onended = () => { xiao.disconnect(); vib.disconnect(); vibG.disconnect(); xg.disconnect(); };
+    }
   }
 
   function startMusicScheduler() {
@@ -129,17 +153,16 @@ export function createSwordAudio() {
     nextNoteTime = ac.currentTime + 0.08;
     schedulerId = window.setInterval(() => {
       if (!ctx || muted || !playingMusic || document.hidden || ctx.state !== 'running') return;
-      // 防止窗口限频恢复后 nextNoteTime 落后过久引发 while 爆发调度数百节点卡死
       if (nextNoteTime < ctx.currentTime - 0.15) {
         nextNoteTime = ctx.currentTime + 0.05;
       }
       const horizon = ctx.currentTime + 0.12;
       let scheduled = 0;
       while (nextNoteTime < horizon && scheduled < 2) {
-        const seq = nightMode ? GUQIN_NIGHT : GUQIN_DAY;
-        scheduleGuqinNote(nextNoteTime, seq[stepIdx % seq.length]);
+        const seq = stormMode ? XIAN_STORM : XIAN_DAY;
+        scheduleCelestialNote(nextNoteTime, seq[stepIdx % seq.length], stepIdx % 4 === 0);
         stepIdx += 1;
-        nextNoteTime += nightMode ? 0.48 : 0.62;
+        nextNoteTime += stormMode ? 0.50 : 0.64;
         scheduled += 1;
       }
     }, 25);
@@ -166,193 +189,156 @@ export function createSwordAudio() {
     if (playingMusic) startMusicScheduler();
   }
 
-  // 点卯锁敌：清越古筝五声阶梯拨弦（1~8阶越锁越激昂）
-  function playLockNote(lockCount = 1) {
+  // 御剑游龙高速拐弯：清越金属剑吟呼啸
+  function playSwordGlide(speedRatio = 0.7) {
     if (muted) return;
     const nowMs = performance.now();
-    if (nowMs - lastLockSfx < 35) return;
-    lastLockSfx = nowMs;
+    if (nowMs - lastGlideSfx < 135) return;
+    lastGlideSfx = nowMs;
     const ac = ensureContext();
     if (!ac) return;
     if (ac.state === 'suspended') ac.resume().catch(() => {});
     const t = ac.currentTime;
-    const freq = LOCK_HZ[Math.min(Math.max(0, lockCount - 1), LOCK_HZ.length - 1)];
-
+    const base = 980 + Math.min(1, speedRatio) * 520;
     const osc = ac.createOscillator();
-    const over = ac.createOscillator();
-    const g = ac.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, t);
-    over.type = 'sine';
-    over.frequency.setValueAtTime(freq * 2.0, t);
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(base, t);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.72, t + 0.14);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.18, t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    g.gain.linearRampToValueAtTime(0.065, t + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     osc.connect(g);
-    over.connect(g);
     g.connect(sfxBus);
     osc.start(t);
-    over.start(t);
-    osc.stop(t + 0.3);
-    over.stop(t + 0.3);
-    osc.onended = () => { osc.disconnect(); over.disconnect(); g.disconnect(); };
+    osc.stop(t + 0.17);
+    osc.onended = () => { osc.disconnect(); g.disconnect(); };
   }
 
-  // 七星贯杀爆发：多剑齐鸣出鞘
-  function playChainBurst(count = 3) {
-    if (muted) return;
-    const ac = ensureContext();
-    if (!ac) return;
-    const t = ac.currentTime;
-    const n = Math.min(5, Math.max(2, count));
-    for (let i = 0; i < n; i++) {
-      const f = PENTA_HZ[Math.min(i + 2, PENTA_HZ.length - 1)];
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, t + i * 0.025);
-      osc.frequency.exponentialRampToValueAtTime(f * 1.18, t + i * 0.025 + 0.16);
-      g.gain.setValueAtTime(0.0001, t + i * 0.025);
-      g.gain.linearRampToValueAtTime(0.12, t + i * 0.025 + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.025 + 0.24);
-      osc.connect(g);
-      g.connect(sfxBus);
-      osc.start(t + i * 0.025);
-      osc.stop(t + i * 0.025 + 0.26);
-      osc.onended = () => { osc.disconnect(); g.disconnect(); };
-    }
-  }
-
-  function playSwordFire() {
+  // 飞剑穿斩妖邪：清脆灵剑切风 + 五声玉磬递升
+  function playSwordSlice(combo = 1) {
     if (muted) return;
     const nowMs = performance.now();
-    if (nowMs - lastFireSfx < 35) return;
-    lastFireSfx = nowMs;
+    if (nowMs - lastSliceSfx < 32) return;
+    lastSliceSfx = nowMs;
     const ac = ensureContext();
     if (!ac) return;
     if (ac.state === 'suspended') ac.resume().catch(() => {});
     const t = ac.currentTime;
-    const jitter = 0.95 + Math.random() * 0.1;
+
+    if (pinkBuf) {
+      const src = ac.createBufferSource();
+      src.buffer = pinkBuf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.4;
+      bp.frequency.setValueAtTime(2500, t);
+      bp.frequency.exponentialRampToValueAtTime(880, t + 0.11);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.24, t + 0.007);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      src.connect(bp); bp.connect(ng); ng.connect(sfxBus);
+      src.start(t); src.stop(t + 0.13);
+      src.onended = () => { src.disconnect(); bp.disconnect(); ng.disconnect(); };
+    }
+
+    const note = PENTA_HZ[Math.min(Math.max(0, combo - 1), PENTA_HZ.length - 1)];
+    const bell = ac.createOscillator();
+    const over = ac.createOscillator();
+    const bg = ac.createGain();
+    bell.type = 'triangle';
+    bell.frequency.setValueAtTime(note, t);
+    over.type = 'sine';
+    over.frequency.setValueAtTime(note * 2.0, t);
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.linearRampToValueAtTime(0.16, t + 0.008);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    bell.connect(bg); over.connect(bg); bg.connect(sfxBus);
+    bell.start(t); over.start(t);
+    bell.stop(t + 0.30); over.stop(t + 0.30);
+    bell.onended = () => { bell.disconnect(); over.disconnect(); bg.disconnect(); };
+  }
+
+  // 青莲破云（聚剑穿云爆发）：玉钟共振 + 高亮剑气轰鸣
+  function playLotusBurst() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const t = ac.currentTime;
+
+    [392.0, 587.33, 880.0, 1174.66].forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t + i * 0.02);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.12, t + i * 0.02 + 0.28);
+      g.gain.setValueAtTime(0.0001, t + i * 0.02);
+      g.gain.linearRampToValueAtTime(0.20 / (1 + i * 0.35), t + i * 0.02 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+      osc.connect(g); g.connect(sfxBus);
+      osc.start(t + i * 0.02); osc.stop(t + 0.46);
+      osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    });
 
     if (noiseBuf) {
       const src = ac.createBufferSource();
       src.buffer = noiseBuf;
       const bp = ac.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.Q.value = 3.2;
-      bp.frequency.setValueAtTime(2050 * jitter, t);
-      bp.frequency.exponentialRampToValueAtTime(580 * jitter, t + 0.14);
+      bp.Q.value = 2.0;
+      bp.frequency.setValueAtTime(2800, t);
+      bp.frequency.exponentialRampToValueAtTime(340, t + 0.28);
       const ng = ac.createGain();
       ng.gain.setValueAtTime(0.0001, t);
-      ng.gain.linearRampToValueAtTime(0.28, t + 0.008);
-      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      ng.gain.linearRampToValueAtTime(0.32, t + 0.01);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
       src.connect(bp); bp.connect(ng); ng.connect(sfxBus);
-      src.start(t); src.stop(t + 0.17);
+      src.start(t); src.stop(t + 0.32);
       src.onended = () => { src.disconnect(); bp.disconnect(); ng.disconnect(); };
     }
+  }
 
-    const base = 780 * jitter;
-    [1.0, 2.32, 3.87].forEach((m, i) => {
+  // 青莲剑盾弹反：清越仙钟回响
+  function playLotusShield() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const t = ac.currentTime;
+    [523.25, 1046.5, 1567.98, 2093.0].forEach((f, i) => {
       const osc = ac.createOscillator();
       const g = ac.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(base * m, t);
-      osc.frequency.exponentialRampToValueAtTime(base * m * 0.94, t + 0.18);
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime([0.11, 0.06, 0.03][i], t + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19 - i * 0.03);
+      g.gain.linearRampToValueAtTime(0.22 / (1 + i * 0.65), t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.48 - i * 0.06);
       osc.connect(g); g.connect(sfxBus);
-      osc.start(t); osc.stop(t + 0.2);
+      osc.start(t); osc.stop(t + 0.50);
       osc.onended = () => { osc.disconnect(); g.disconnect(); };
     });
   }
 
-  function playSwordSlash() {
+  // 剑阵升阶（1->3->5->7）：五声飞升玉磬
+  function playArrayLevelUp() {
     if (muted) return;
-    const nowMs = performance.now();
-    if (nowMs - lastSlashSfx < 85) return;
-    lastSlashSfx = nowMs;
     const ac = ensureContext();
     if (!ac) return;
     const t = ac.currentTime;
-    const jitter = 0.94 + Math.random() * 0.12;
-    if (pinkBuf) {
-      const src = ac.createBufferSource();
-      src.buffer = pinkBuf;
-      const bp = ac.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 1.9;
-      bp.frequency.setValueAtTime(2800 * jitter, t);
-      bp.frequency.exponentialRampToValueAtTime(420 * jitter, t + 0.22);
-      const ng = ac.createGain();
-      ng.gain.setValueAtTime(0.0001, t);
-      ng.gain.linearRampToValueAtTime(0.36, t + 0.012);
-      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-      src.connect(bp); bp.connect(ng); ng.connect(sfxBus);
-      src.start(t); src.stop(t + 0.25);
-      src.onended = () => { src.disconnect(); bp.disconnect(); ng.disconnect(); };
-    }
-    const osc = ac.createOscillator();
-    const g = ac.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(1180 * jitter, t);
-    osc.frequency.exponentialRampToValueAtTime(460 * jitter, t + 0.18);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.11, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-    osc.connect(g); g.connect(sfxBus);
-    osc.start(t); osc.stop(t + 0.21);
-    osc.onended = () => { osc.disconnect(); g.disconnect(); };
-  }
-
-  function playPaperSlice(combo = 1) {
-    if (muted) return;
-    const nowMs = performance.now();
-    if (nowMs - lastHitSfx < 28) return;
-    lastHitSfx = nowMs;
-    const ac = ensureContext();
-    if (!ac) return;
-    const t = ac.currentTime;
-
-    if (pinkBuf) {
-      const src = ac.createBufferSource();
-      src.buffer = pinkBuf;
-      const bp = ac.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 1.5;
-      bp.frequency.setValueAtTime(1950, t);
-      const ng = ac.createGain();
-      ng.gain.setValueAtTime(0.0001, t);
-      ng.gain.linearRampToValueAtTime(0.32, t + 0.007);
-      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-      src.connect(bp); bp.connect(ng); ng.connect(sfxBus);
-      src.start(t); src.stop(t + 0.1);
-      src.onended = () => { src.disconnect(); bp.disconnect(); ng.disconnect(); };
-    }
-
-    const thump = ac.createOscillator();
-    const tg = ac.createGain();
-    thump.type = 'sine';
-    thump.frequency.setValueAtTime(170, t);
-    thump.frequency.exponentialRampToValueAtTime(64, t + 0.085);
-    tg.gain.setValueAtTime(0.0001, t);
-    tg.gain.linearRampToValueAtTime(0.24, t + 0.005);
-    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
-    thump.connect(tg); tg.connect(sfxBus);
-    thump.start(t); thump.stop(t + 0.1);
-    thump.onended = () => { thump.disconnect(); tg.disconnect(); };
-
-    const note = PENTA_HZ[Math.min(Math.max(0, combo - 1), PENTA_HZ.length - 1)];
-    const bell = ac.createOscillator();
-    const bg = ac.createGain();
-    bell.type = 'triangle';
-    bell.frequency.setValueAtTime(note, t + 0.01);
-    bg.gain.setValueAtTime(0.0001, t + 0.01);
-    bg.gain.linearRampToValueAtTime(0.17, t + 0.02);
-    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
-    bell.connect(bg); bg.connect(sfxBus);
-    bell.start(t + 0.01); bell.stop(t + 0.3);
-    bell.onended = () => { bell.disconnect(); bg.disconnect(); };
+    [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t + i * 0.045);
+      g.gain.setValueAtTime(0.0001, t + i * 0.045);
+      g.gain.linearRampToValueAtTime(0.14, t + i * 0.045 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.045 + 0.32);
+      osc.connect(g); g.connect(sfxBus);
+      osc.start(t + i * 0.045); osc.stop(t + i * 0.045 + 0.34);
+      osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    });
   }
 
   function playThunderChain() {
@@ -366,11 +352,11 @@ export function createSwordAudio() {
       const lp = ac.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.setValueAtTime(3600, t);
-      lp.frequency.exponentialRampToValueAtTime(160, t + 0.56);
+      lp.frequency.exponentialRampToValueAtTime(150, t + 0.56);
       const ng = ac.createGain();
       ng.gain.setValueAtTime(0.0001, t);
-      ng.gain.linearRampToValueAtTime(0.42, t + 0.012);
-      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      ng.gain.linearRampToValueAtTime(0.40, t + 0.012);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.60);
       src.connect(lp); lp.connect(ng); ng.connect(sfxBus);
       src.start(t); src.stop(t + 0.62);
       src.onended = () => { src.disconnect(); lp.disconnect(); ng.disconnect(); };
@@ -378,10 +364,10 @@ export function createSwordAudio() {
     const boom = ac.createOscillator();
     const bg = ac.createGain();
     boom.type = 'triangle';
-    boom.frequency.setValueAtTime(132, t);
-    boom.frequency.exponentialRampToValueAtTime(40, t + 0.44);
+    boom.frequency.setValueAtTime(128, t);
+    boom.frequency.exponentialRampToValueAtTime(42, t + 0.44);
     bg.gain.setValueAtTime(0.0001, t);
-    bg.gain.linearRampToValueAtTime(0.32, t + 0.01);
+    bg.gain.linearRampToValueAtTime(0.30, t + 0.01);
     bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
     boom.connect(bg); bg.connect(sfxBus);
     boom.start(t); boom.stop(t + 0.48);
@@ -399,69 +385,10 @@ export function createSwordAudio() {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f, t + i * 0.055);
       g.gain.setValueAtTime(0.0001, t + i * 0.055);
-      g.gain.linearRampToValueAtTime(0.13, t + i * 0.055 + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.055 + 0.42);
+      g.gain.linearRampToValueAtTime(0.14, t + i * 0.055 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.055 + 0.44);
       osc.connect(g); g.connect(sfxBus);
-      osc.start(t + i * 0.055); osc.stop(t + i * 0.055 + 0.44);
-      osc.onended = () => { osc.disconnect(); g.disconnect(); };
-    });
-  }
-
-  function playDeflect() {
-    if (muted) return;
-    const ac = ensureContext();
-    if (!ac) return;
-    const t = ac.currentTime;
-    [520, 1206, 2012, 2816].forEach((f, i) => {
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
-      osc.type = i === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(f, t);
-      osc.frequency.exponentialRampToValueAtTime(f * 1.03, t + 0.28);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.24 / (1 + i * 0.8), t + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38 - i * 0.05);
-      osc.connect(g); g.connect(sfxBus);
-      osc.start(t); osc.stop(t + 0.4);
-      osc.onended = () => { osc.disconnect(); g.disconnect(); };
-    });
-  }
-
-  function playFoxTaunt() {
-    if (muted) return;
-    const ac = ensureContext();
-    if (!ac) return;
-    const t = ac.currentTime;
-    [680, 860].forEach((f, i) => {
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, t + i * 0.11);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.72, t + i * 0.11 + 0.06);
-      g.gain.setValueAtTime(0.0001, t + i * 0.11);
-      g.gain.linearRampToValueAtTime(0.18, t + i * 0.11 + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.075);
-      osc.connect(g); g.connect(sfxBus);
-      osc.start(t + i * 0.11); osc.stop(t + i * 0.11 + 0.085);
-      osc.onended = () => { osc.disconnect(); g.disconnect(); };
-    });
-  }
-
-  function playActBanner() {
-    if (muted) return;
-    const ac = ensureContext();
-    if (!ac) return;
-    const t = ac.currentTime;
-    [196, 293.66, 392, 587.33].forEach((f, i) => {
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
-      osc.type = i === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(f, t + i * 0.06);
-      g.gain.setValueAtTime(0.0001, t + i * 0.06);
-      g.gain.linearRampToValueAtTime(0.16 / (1 + i * 0.25), t + i * 0.06 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-      osc.connect(g); g.connect(sfxBus);
-      osc.start(t + i * 0.06); osc.stop(t + 0.84);
+      osc.start(t + i * 0.055); osc.stop(t + i * 0.055 + 0.46);
       osc.onended = () => { osc.disconnect(); g.disconnect(); };
     });
   }
@@ -474,55 +401,14 @@ export function createSwordAudio() {
     const osc = ac.createOscillator();
     const g = ac.createGain();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(320, t);
-    osc.frequency.exponentialRampToValueAtTime(140, t + 0.11);
+    osc.frequency.setValueAtTime(340, t);
+    osc.frequency.exponentialRampToValueAtTime(145, t + 0.11);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.14, t + 0.006);
+    g.gain.linearRampToValueAtTime(0.13, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     osc.connect(g); g.connect(sfxBus);
     osc.start(t); osc.stop(t + 0.13);
     osc.onended = () => { osc.disconnect(); g.disconnect(); };
-  }
-
-  function playBlessingHit() {
-    if (muted) return;
-    const ac = ensureContext();
-    if (!ac) return;
-    const t = ac.currentTime;
-    [240, 185].forEach((f, idx) => {
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, t + idx * 0.07);
-      const lp = ac.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 620;
-      g.gain.setValueAtTime(0.0001, t + idx * 0.07);
-      g.gain.linearRampToValueAtTime(0.15, t + idx * 0.07 + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.07 + 0.15);
-      osc.connect(lp); lp.connect(g); g.connect(sfxBus);
-      osc.start(t + idx * 0.07); osc.stop(t + idx * 0.07 + 0.16);
-      osc.onended = () => { osc.disconnect(); lp.disconnect(); g.disconnect(); };
-    });
-  }
-
-  function playReload() {
-    if (muted) return;
-    const ac = ensureContext();
-    if (!ac) return;
-    const t = ac.currentTime;
-    [523.25, 659.25, 783.99].forEach((f, i) => {
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, t + i * 0.045);
-      g.gain.setValueAtTime(0.0001, t + i * 0.045);
-      g.gain.linearRampToValueAtTime(0.13, t + i * 0.045 + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.045 + 0.18);
-      osc.connect(g); g.connect(sfxBus);
-      osc.start(t + i * 0.045); osc.stop(t + i * 0.045 + 0.2);
-      osc.onended = () => { osc.disconnect(); g.disconnect(); };
-    });
   }
 
   function playUltimate() {
@@ -530,16 +416,35 @@ export function createSwordAudio() {
     const ac = ensureContext();
     if (!ac) return;
     const t = ac.currentTime;
-    [196, 392, 587.33, 880, 1174.66].forEach((f, i) => {
+    [196, 392, 587.33, 880, 1174.66, 1567.98].forEach((f, i) => {
       const osc = ac.createOscillator();
       const g = ac.createGain();
       osc.type = i === 0 ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(f, t + i * 0.035);
       g.gain.setValueAtTime(0.0001, t + i * 0.035);
-      g.gain.linearRampToValueAtTime(0.18 / (1 + i * 0.3), t + i * 0.035 + 0.015);
+      g.gain.linearRampToValueAtTime(0.18 / (1 + i * 0.28), t + i * 0.035 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.90);
+      osc.connect(g); g.connect(sfxBus);
+      osc.start(t + i * 0.035); osc.stop(t + 0.95);
+      osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    });
+  }
+
+  function playActBanner() {
+    if (muted) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+    [261.63, 392.0, 523.25, 659.25].forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t + i * 0.06);
+      g.gain.setValueAtTime(0.0001, t + i * 0.06);
+      g.gain.linearRampToValueAtTime(0.14 / (1 + i * 0.25), t + i * 0.06 + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
       osc.connect(g); g.connect(sfxBus);
-      osc.start(t + i * 0.035); osc.stop(t + 0.9);
+      osc.start(t + i * 0.06); osc.stop(t + 0.88);
       osc.onended = () => { osc.disconnect(); g.disconnect(); };
     });
   }
@@ -552,10 +457,10 @@ export function createSwordAudio() {
     const osc = ac.createOscillator();
     const g = ac.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(135, t);
-    osc.frequency.exponentialRampToValueAtTime(48, t + 0.22);
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(46, t + 0.22);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.32, t + 0.01);
+    g.gain.linearRampToValueAtTime(0.30, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
     osc.connect(g); g.connect(sfxBus);
     osc.start(t); osc.stop(t + 0.25);
@@ -571,20 +476,16 @@ export function createSwordAudio() {
     stopMusic,
     suspendAll,
     resumeAll,
-    playLockNote,
-    playChainBurst,
-    playSwordFire,
-    playSwordSlash,
-    playPaperSlice,
+    playSwordGlide,
+    playSwordSlice,
+    playLotusBurst,
+    playLotusShield,
+    playArrayLevelUp,
     playThunderChain,
     playFrostSlow,
-    playDeflect,
-    playFoxTaunt,
-    playActBanner,
     playArmorCrack,
-    playBlessingHit,
-    playReload,
     playUltimate,
+    playActBanner,
     playDamage,
   };
 }

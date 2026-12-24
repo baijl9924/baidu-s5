@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-24T22:21:44+0800",
+ "checked_at": "2026-12-24T22:39:46+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 13,
-  "bytes": 27584154,
+  "bytes": 27559347,
   "digest": "330f96d17251f821c0be940d57110318"
  },
  "orientation": {
@@ -44,14 +44,14 @@
    {
     "api": "getUserMedia",
     "file": "js/gesture.js",
-    "line": 241,
+    "line": 251,
     "kind": "probe",
     "rights": []
    },
    {
     "api": "getUserMedia",
     "file": "js/gesture.js",
-    "line": 246,
+    "line": 256,
     "kind": "media",
     "rights": [
      1
@@ -97,8 +97,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 811770,
-   "md5": "376012def48115af7448c0c48bbedc65",
+   "bytes": 516706,
+   "md5": "918cfbde06e4bbd0e10892a0edf00e47",
    "source": "screenshot",
    "status": "ok"
   },
@@ -108,8 +108,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 20170,
-   "md5": "1ae30fafc99b4e49bbbdf8e646ea4aba",
+   "bytes": 24963,
+   "md5": "e2a68f32b250318e40187e29b1482b85",
    "source": "screenshot",
    "status": "ok"
   }

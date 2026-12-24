@@ -1,9 +1,8 @@
 /**
- * 《一指剑诀：七星点煞》v3 旗舰主循环与核心玩法引擎
- * - 核心循环升级为「点卯锁敌 · 七星贯杀」：扫过纸妖串起 1~7 枚朱砂锁印 -> 扣指/松手唤青锋剑龙连穿处决
- * - 借鉴 G01《一刃回响》水墨竹林宝塔绯日纵深构图 + open-source-hands 3D 关节灵手直绘主舞台
- * - 编排式国风民俗阵型波次（雁字五鹤阵、双狐戏雷阵、福煞错位阵、双墨灯夹击阵、子时百面纸傀大妖）
- * - 100% 纯离线、零外链、零 shadowBlur、零 GC 对象池、严格等比缩放与完整生命周期暂停
+ * 《一指剑诀：青冥御剑》v5 真·仙侠御剑游龙主循环引擎
+ * - 彻底去重 G01《一刃回响》：零弹匣、零按住慢镜，改为「实时御剑游龙巡航 + 1→3→5→7 七星剑阵成长 + 四式道家法诀」
+ * - 剑指/滑屏实时牵引本命飞剑群穿梭青冥云海斩妖；捏指/轻点「青莲破云」破甲斩劫眼；展掌「青莲剑盾」弹反魔弹；握拳「万剑归宗」天降剑雨
+ * - 全链路防卡死：快照安全遍历、HUD 脏检查缓存、rAF try/finally 保底、权限弹窗失焦自动唤醒
  */
 
 import { getSafeStorage, bindS5Lifecycle } from './storage.js';
@@ -11,80 +10,86 @@ import { createSwordAudio } from './audio.js';
 import { createSwordGestureController } from './gesture.js';
 import {
   createGlowSprite,
-  bakeStageBackdrop,
-  drawPaperCrane,
-  drawPaperFox,
-  drawInkLantern,
-  drawTalisman,
-  drawBossPuppet,
-  drawFireball,
-  drawFlyingSword,
+  bakeCelestialBackdrop,
+  drawDriftingClouds,
   drawTaperedRibbon,
-  drawCrescentSlash,
-  drawInkShockwave,
+  drawSpiritSword,
+  drawDemonCrow,
+  drawSpiritFox,
+  drawDemonCauldron,
+  drawCelestialRune,
+  drawSwordDemonBoss,
+  drawCelestialOrb,
+  drawLotusBurstWave,
+  drawLotusShield,
+  drawImpactStar,
   drawForkedLightning,
   drawFrostMandala,
-  drawCalloutCutIn,
-  drawSpiritHand,
-  drawLockChain,
-  drawSwordFormation,
-  drawTitleEmblem,
+  drawCutInCalligraphy,
+  drawCelestialHand,
+  drawGuideStar,
+  drawTitleStarCompass,
 } from './art.js';
 
 const DESIGN_W = 390;
 const DESIGN_H = 844;
 const HORIZON_X = 195;
-const HORIZON_Y = 278;
-const MAX_AMMO = 6;
+const HORIZON_Y = 276;
 const MAX_HEARTS = 3;
-const MAX_LOCK = 7;
-const STORAGE_BEST_KEY = 's5_sword_seal_best_v1';
+const STORAGE_BEST_KEY = 's5_sword_seal_xianxia_best_v5';
+
+const ARRAY_TIERS = [
+  { minExp: 0, count: 1, name: '一剑初鸣', short: '一剑' },
+  { minExp: 3, count: 3, name: '三清化剑', short: '三清' },
+  { minExp: 7, count: 5, name: '五行剑阵', short: '五行' },
+  { minExp: 12, count: 7, name: '七星凌霄', short: '七星' },
+];
 
 const ACTS = [
   {
-    seal: '第壹幕',
-    shortName: '竹林纸鸢',
-    name: '第壹幕 · 竹林纸鸢',
-    sub: '扫过纸妖串起七星锁印，扣指或松手唤剑龙连穿！',
-    duration: 21,
-    waveGap: 2.85,
-    speedMul: 0.92,
-    night: false,
-    formations: ['crane_arc', 'fox_thunder', 'bamboo_cross', 'crane_v'],
+    seal: '第壹境',
+    shortName: '青冥初试',
+    name: '壹境 · 青冥初试',
+    sub: '滑屏或剑指实时御龙穿斩，连斩自动觉醒三清、七星剑阵！',
+    duration: 22,
+    waveGap: 2.75,
+    speedMul: 0.90,
+    storm: false,
+    formations: ['crow_stream', 'fox_thunder', 'lotus_wing', 'crow_spiral'],
   },
   {
-    seal: '第贰幕',
-    shortName: '墨灯护福',
-    name: '第贰幕 · 墨灯护福',
-    sub: '垂手歇息片刻 · 墨灯会吐煞弹，展掌或连穿可铜钟弹反！',
-    duration: 24,
-    waveGap: 2.65,
-    speedMul: 1.05,
-    night: false,
-    formations: ['blessing_ring', 'twin_lanterns', 'fox_lantern_thunder', 'frost_swarm'],
+    seal: '第贰境',
+    shortName: '鬼鼎镇魔',
+    name: '贰境 · 鬼鼎镇魔',
+    sub: '轻点/捏指发「青莲破云」破鬼鼎重甲，展掌「莲盾」弹反魔弹！',
+    duration: 25,
+    waveGap: 2.55,
+    speedMul: 1.03,
+    storm: false,
+    formations: ['twin_cauldrons', 'fox_cauldron_frost', 'crow_cauldron_thunder', 'lotus_swarm'],
   },
   {
-    seal: '第叁幕',
-    shortName: '子时百面傀儡',
-    name: '第叁幕 · 子时傀儡',
-    sub: '子时血月启幕 · 一气扫锁三枚「破」眼，或弹反煞弹重创大妖！',
+    seal: '第叁境',
+    shortName: '紫霄天劫',
+    name: '叁境 · 紫霄天劫',
+    sub: '太古魔尊降世！游龙穿斩三枚「劫」眼，展掌弹反魔弹重创大妖！',
     duration: 999,
-    waveGap: 3.6,
+    waveGap: 3.65,
     speedMul: 1.08,
-    night: true,
+    storm: true,
     hasBoss: true,
     formations: ['boss_escort_a', 'boss_escort_b'],
   },
   {
-    seal: '无尽演武',
-    shortName: '万符除煞',
-    name: '无尽 · 万符除煞',
-    sub: '大妖伏诛，万煞再起，尽展七星剑仙风采！',
+    seal: '无尽问道',
+    shortName: '九霄剑海',
+    name: '无尽 · 九霄剑海',
+    sub: '魔尊伏诛，九霄再起群魔，尽展七星剑仙风采！',
     duration: 9999,
-    waveGap: 2.35,
-    speedMul: 1.2,
-    night: true,
-    formations: ['crane_arc', 'twin_lanterns', 'blessing_ring', 'fox_lantern_thunder', 'frost_swarm'],
+    waveGap: 2.30,
+    speedMul: 1.18,
+    storm: true,
+    formations: ['crow_stream', 'twin_cauldrons', 'fox_cauldron_frost', 'crow_cauldron_thunder', 'lotus_swarm'],
   },
 ];
 
@@ -144,16 +149,6 @@ function createStageScaler(canvas, designW, designH, maxDpr = 2) {
   };
 }
 
-function distPointToSegment(px, py, x1, y1, x2, y2) {
-  const vx = x2 - x1;
-  const vy = y2 - y1;
-  const lenSq = vx * vx + vy * vy;
-  if (lenSq < 0.001) return Math.hypot(px - x1, py - y1);
-  let t = ((px - x1) * vx + (py - y1) * vy) / lenSq;
-  t = Math.max(0, Math.min(1, t));
-  return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
-}
-
 // DOM 绑定
 const canvas = document.getElementById('game-canvas');
 const videoEl = document.getElementById('cam-video');
@@ -172,8 +167,10 @@ const heartsRow = document.getElementById('hearts-row');
 const wavePill = document.getElementById('wave-pill');
 const scoreVal = document.getElementById('score-val');
 const comboBadge = document.getElementById('combo-badge');
-const ammoRow = document.getElementById('ammo-row');
-const btnReload = document.getElementById('btn-reload');
+const arrayRankLabel = document.getElementById('array-rank-label');
+const starsRow = document.getElementById('stars-row');
+const btnLotus = document.getElementById('btn-lotus');
+const btnShield = document.getElementById('btn-shield');
 const btnUlt = document.getElementById('btn-ult');
 const ultRing = document.getElementById('ult-ring');
 const ultPct = document.getElementById('ult-pct');
@@ -201,7 +198,7 @@ const resultSubtitle = document.getElementById('result-subtitle');
 const resScore = document.getElementById('res-score');
 const resCombo = document.getElementById('res-combo');
 const resKills = document.getElementById('res-kills');
-const resChain = document.getElementById('res-chain');
+const resArray = document.getElementById('res-array');
 const resBest = document.getElementById('res-best');
 const btnContinueEndless = document.getElementById('btn-continue-endless');
 const btnReplay = document.getElementById('btn-replay');
@@ -211,130 +208,127 @@ const storage = getSafeStorage();
 const audio = createSwordAudio();
 const scaler = createStageScaler(canvas, DESIGN_W, DESIGN_H, 2);
 
-// 离屏预烘焙背景与软光晕精灵（零每帧 shadowBlur）
-let paperBgDay = bakeStageBackdrop(scaler.view.cssW, scaler.view.cssH, false);
-let paperBgNight = bakeStageBackdrop(scaler.view.cssW, scaler.view.cssH, true);
+// 离屏预烘焙青冥云海 / 紫霄天劫双底图与流光贴图
+let bgSkyDay = bakeCelestialBackdrop(scaler.view.cssW, scaler.view.cssH, false);
+let bgSkyStorm = bakeCelestialBackdrop(scaler.view.cssW, scaler.view.cssH, true);
 let bgW = scaler.view.cssW;
 let bgH = scaler.view.cssH;
 
-const glowGold = createGlowSprite(240, 194, 75);
-const glowJade = createGlowSprite(62, 168, 148);
-const glowRed = createGlowSprite(216, 56, 38);
-const glowFrost = createGlowSprite(86, 198, 210);
+const glowCyan = createGlowSprite(94, 240, 218);
+const glowGold = createGlowSprite(246, 206, 108);
+const glowViolet = createGlowSprite(194, 114, 255);
+const glowCrimson = createGlowSprite(255, 92, 112);
 
 // 核心战局状态
 let mode = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
 let score = 0;
 let bestScore = parseInt(storage.get(STORAGE_BEST_KEY, '0'), 10) || 0;
 let hearts = MAX_HEARTS;
-let ammo = MAX_AMMO;
 let ultCharge = 0;
 let combo = 0;
 let maxCombo = 0;
 let kills = 0;
-let maxChain = 0;
+let arrayExp = 0;
+let currentTierIdx = 0;
+let peakTierIdx = 0;
+
+let lotusCd = 0;
+let shieldCd = 0;
+const lotusShield = { timer: 0, x: DESIGN_W * 0.5, y: DESIGN_H * 0.5 };
 
 let actIdx = 0;
 let actTimer = 0;
-let actTransitionTimer = 0;
+let bannerTimer = 0; // 非阻塞云霓飘带计时（绝不禁用操作！）
 let bossSpawnedInAct = false;
 let endlessWaveCount = 0;
-let nightBlend = 0;
+let stormBlend = 0;
 let slowMoTimer = 0;
 
 let formationIdx = 0;
 let waveTimer = 0.55;
-let autoRegenTimer = 0;
 let shakeTime = 0;
 let shakeAmp = 0;
 let flashAlpha = 0;
-let flashColor = '#FFF3D1';
+let flashColor = '#9EF8EE';
 let hitstopTime = 0;
 let elapsedTime = 0;
 let toastTimer = 0;
 let nextEntityId = 1;
 
-// 点卯锁敌 & 七星贯杀剑龙队列
-const lockQueue = []; // { id, kind: 'enemy'|'bossNode'|'fireball', ref, nodeIdx, x, y }
-let lockIdleTimer = 0;
-let autoUnleashDelay = 0;
-const chainExecQueue = []; // 顺序出鞘队列 { item, fromX, fromY, seqIdx, totalCount, delay, isSwordSeal }
-const dragonBolts = []; // 正在穿梭连穿的青锋游龙剑
-const ribbonTrails = []; // 连穿留下的金红水墨丝带
-
-// 电影级大字挥毫横幅（连穿 >= 3 / 弹反 / 雷爆 / 霜凝 / 万剑）
-const calloutBanner = {
+// 剑诀破空字横幅
+const cutInBanner = {
   active: false,
   text: '',
   seal: '',
-  color: '#B82B20',
+  color: '#44CBB8',
+  golden: false,
   timer: 0,
-  maxTimer: 1.05,
+  maxTimer: 1.0,
 };
 
-// 漏怪纸狐探头坏笑嘲讽
-const foxTaunt = { active: false, timer: 0, maxTimer: 1.15, x: DESIGN_W * 0.5 };
-
-// 瞄准与剑阵状态
+// 灵指针星目标位置
 const aim = {
   x: DESIGN_W * 0.5,
-  y: DESIGN_H * 0.44,
+  y: DESIGN_H * 0.46,
   tx: DESIGN_W * 0.5,
-  ty: DESIGN_H * 0.44,
+  ty: DESIGN_H * 0.46,
   swordSealBonus: false,
   tension: 0,
-  recoil: 0,
   inputMode: 'touch',
 };
+
+// 实时游龙本命飞剑群（最多 7 柄，具备丝滑弹簧巡航与自动绕杀穿刺物理！）
+const spiritSwords = Array.from({ length: 7 }, (_, i) => ({
+  idx: i,
+  x: DESIGN_W * 0.5,
+  y: DESIGN_H * 0.62,
+  vx: 0,
+  vy: 0,
+  angle: -Math.PI * 0.5,
+  orbitPhase: (i * Math.PI * 2) / 7,
+  trail: [],
+}));
 
 // 实体列表与零 GC 粒子池
 const enemies = [];
 const fireballs = [];
-const bolts = [];
-const slashes = [];
+const rainBolts = [];
+const lotusWaves = [];
 const shockwaves = [];
 const frostMandalas = [];
-const brushMarks = [];
 const lightningArcs = [];
-const halves = [];
-const stamps = [];
 const floaters = [];
-const cursorTrail = []; // 实时滑屏/剑指水墨流光拖尾
 
 const PARTICLE_POOL_SIZE = 220;
 const particles = Array.from({ length: PARTICLE_POOL_SIZE }, () => ({
-  active: false, x: 0, y: 0, vx: 0, vy: 0, size: 4, rot: 0, vrot: 0,
-  life: 0, maxLife: 0.6, color: '#B82B20', shape: 'paper',
+  active: false, x: 0, y: 0, vx: 0, vy: 0, size: 3, rot: 0, vrot: 0,
+  life: 0, maxLife: 0.6, color: '#5EF0DA', shape: 'star',
 }));
 
-// 漂浮水墨竹叶与微光纸尘
-const bambooLeaves = Array.from({ length: 16 }, (_, i) => ({
-  x: ((i * 89) % DESIGN_W),
-  y: ((i * 113) % DESIGN_H),
-  vx: -12 - (i % 4) * 5,
-  vy: 16 + (i % 5) * 6,
-  rot: i * 0.7,
-  vrot: (i % 2 === 0 ? 1 : -1) * (0.6 + (i % 3) * 0.3),
-  len: 10 + (i % 4) * 4,
-  phase: i * 1.1,
+// 飘浮仙气灵尘
+const spiritMotes = Array.from({ length: 26 }, (_, i) => ({
+  x: (i * 67) % DESIGN_W,
+  y: (i * 109) % DESIGN_H,
+  vy: 9 + (i % 5) * 4.5,
+  phase: i * 0.85,
+  r: 1.0 + (i % 3) * 0.65,
+  gold: i % 4 === 0,
 }));
 
-const embers = Array.from({ length: 20 }, (_, i) => ({
-  x: ((i * 73) % DESIGN_W),
-  y: ((i * 127) % DESIGN_H),
-  vy: 7 + (i % 5) * 3.5,
-  phase: i * 0.9,
-  r: 1.1 + (i % 3) * 0.55,
-}));
+function getTierForExp(exp) {
+  let idx = 0;
+  for (let i = ARRAY_TIERS.length - 1; i >= 0; i--) {
+    if (exp >= ARRAY_TIERS[i].minExp) { idx = i; break; }
+  }
+  return idx;
+}
 
-const titleCranes = [
-  { x: 64, y: 224, phase: 0.2, scale: 0.60 },
-  { x: 326, y: 264, phase: 2.1, scale: 0.68 },
-  { x: 62, y: 374, phase: 4.0, scale: 0.50 },
-];
+function getActiveSwordCount() {
+  return ARRAY_TIERS[currentTierIdx].count;
+}
 
 function updateBestChip() {
-  bestChip.textContent = bestScore > 0 ? `最高功绩 · ${bestScore}` : '最高功绩 · 尚未出鞘';
+  bestChip.textContent = bestScore > 0 ? `剑仙道果 · ${bestScore}` : '剑仙道果 · 尚未御剑';
 }
 
 function showToast(msg, durationMs = 2400) {
@@ -347,17 +341,18 @@ function showToast(msg, durationMs = 2400) {
   }, durationMs);
 }
 
-function showCallout(text, seal = '剑诀', color = '#B82B20', duration = 1.0) {
-  calloutBanner.active = true;
-  calloutBanner.text = text;
-  calloutBanner.seal = seal;
-  calloutBanner.color = color;
-  calloutBanner.timer = duration;
-  calloutBanner.maxTimer = duration;
+function showCutIn(text, seal = '剑诀', golden = false, color = '#44CBB8', duration = 0.95) {
+  cutInBanner.active = true;
+  cutInBanner.text = text;
+  cutInBanner.seal = seal;
+  cutInBanner.golden = golden;
+  cutInBanner.color = color;
+  cutInBanner.timer = duration;
+  cutInBanner.maxTimer = duration;
 }
 
-function showActBanner(act, durationSec = 1.65) {
-  actTransitionTimer = durationSec;
+function showActBanner(act, durationSec = 2.1) {
+  bannerTimer = durationSec;
   actBannerSeal.textContent = act.seal;
   actBannerTitle.textContent = act.shortName;
   actBannerSub.textContent = act.sub;
@@ -365,7 +360,7 @@ function showActBanner(act, durationSec = 1.65) {
   audio.playActBanner();
 }
 
-function spawnParticle(x, y, vx, vy, size, color, shape = 'paper', maxLife = 0.55) {
+function spawnParticle(x, y, vx, vy, size, color, shape = 'star', maxLife = 0.55) {
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
     const p = particles[i];
     if (!p.active) {
@@ -376,7 +371,7 @@ function spawnParticle(x, y, vx, vy, size, color, shape = 'paper', maxLife = 0.5
       p.vy = vy;
       p.size = size;
       p.rot = Math.random() * Math.PI * 2;
-      p.vrot = (Math.random() - 0.5) * 12;
+      p.vrot = (Math.random() - 0.5) * 10;
       p.life = maxLife;
       p.maxLife = maxLife;
       p.color = color;
@@ -386,15 +381,24 @@ function spawnParticle(x, y, vx, vy, size, color, shape = 'paper', maxLife = 0.5
   }
 }
 
-function spawnShockwave(x, y, { kind = 'red', angle = 0, scale = 1, maxR = 64, ringColor = null } = {}) {
-  shockwaves.push({
-    x, y, kind, angle, scale, maxR,
-    ringColor: ringColor || (nightBlend > 0.5 ? '#FCE18D' : '#1E1712'),
-    seed: Math.random() * Math.PI * 2,
-    life: 0.38,
-    maxLife: 0.38,
-  });
-  if (shockwaves.length > 22) shockwaves.shift();
+function spawnImpact(x, y, { kind = 'cyan', angle = 0, scale = 1, maxR = 58 } = {}) {
+  shockwaves.push({ x, y, kind, angle, scale, maxR, life: 0.34, maxLife: 0.34 });
+  if (shockwaves.length > 24) shockwaves.shift();
+}
+
+function burstCelestialFX(x, y, primaryColor, count = 16) {
+  for (let i = 0; i < count; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 75 + Math.random() * 210;
+    const c = i % 3 === 0 ? '#FFF0B8' : (i % 4 === 0 ? '#5EF0DA' : primaryColor);
+    const shape = i % 2 === 0 ? 'star' : 'petal';
+    spawnParticle(x, y, Math.cos(ang) * spd, Math.sin(ang) * spd - 35, 3 + Math.random() * 4.2, c, shape, 0.44 + Math.random() * 0.28);
+  }
+}
+
+function spawnFloater(x, y, text, color = '#FFF0B8') {
+  floaters.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
+  if (floaters.length > 16) floaters.shift();
 }
 
 function buildJaggedSegment(x0, y0, x1, y1, steps = 7, jitter = 24) {
@@ -428,37 +432,9 @@ function spawnLightningBolt(x0, y0, x1, y1) {
   if (lightningArcs.length > 16) lightningArcs.shift();
 }
 
-function spawnStamp(x, y, char, color = '#B82B20') {
-  stamps.push({
-    x, y, char, color,
-    rot: (Math.random() - 0.5) * 0.24,
-    life: 0.85,
-    maxLife: 0.85,
-    scale: 1.48,
-  });
-  if (stamps.length > 8) stamps.shift();
-}
-
-function spawnBrushMark(x0, y0, x1, y1, color = '#221C16') {
-  brushMarks.push({ x0, y0, x1, y1, color, life: 0.62, maxLife: 0.62 });
-  if (brushMarks.length > 14) brushMarks.shift();
-}
-
-function spawnFloater(x, y, text, color = '#221C16') {
-  floaters.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
-  if (floaters.length > 16) floaters.shift();
-}
-
-function triggerFoxTaunt(x) {
-  foxTaunt.active = true;
-  foxTaunt.timer = foxTaunt.maxTimer;
-  foxTaunt.x = Math.max(95, Math.min(DESIGN_W - 95, x));
-  audio.playFoxTaunt();
-}
-
 function getBossNodePos(boss, nodeIdx) {
-  const scale = 0.48 + boss.z * 0.78;
-  const orbitR = 64 * scale;
+  const scale = 0.52 + boss.z * 0.72;
+  const orbitR = 68 * scale;
   const node = boss.nodes[nodeIdx];
   return {
     x: boss.x + Math.cos(node.ang) * orbitR,
@@ -467,245 +443,42 @@ function getBossNodePos(boss, nodeIdx) {
   };
 }
 
-function isLockItemAlive(item) {
-  if (!item || !item.ref) return false;
-  if (item.kind === 'enemy') {
-    return item.ref.hp > 0 && enemies.indexOf(item.ref) !== -1;
-  }
-  if (item.kind === 'bossNode') {
-    const boss = item.ref;
-    return boss.hp > 0 && enemies.indexOf(boss) !== -1 && boss.nodes[item.nodeIdx] && boss.nodes[item.nodeIdx].alive;
-  }
-  if (item.kind === 'fireball') {
-    return !item.ref.reflected && fireballs.indexOf(item.ref) !== -1;
-  }
-  return false;
-}
-
-function syncLockQueuePositions() {
-  for (let i = lockQueue.length - 1; i >= 0; i--) {
-    const item = lockQueue[i];
-    if (!isLockItemAlive(item)) {
-      lockQueue.splice(i, 1);
-      continue;
-    }
-    if (item.kind === 'bossNode') {
-      const pos = getBossNodePos(item.ref, item.nodeIdx);
-      item.x = pos.x;
-      item.y = pos.y;
-    } else {
-      item.x = item.ref.x;
-      item.y = item.ref.y;
-    }
-  }
-}
-
-function hasLocked(kind, ref, nodeIdx = -1) {
-  for (let i = 0; i < lockQueue.length; i++) {
-    const it = lockQueue[i];
-    if (it.kind === kind && it.ref === ref && it.nodeIdx === nodeIdx) return true;
-  }
-  return false;
-}
-
-function pushLockItem(kind, ref, x, y, nodeIdx = -1) {
-  if (lockQueue.length >= MAX_LOCK) return false;
-  if (hasLocked(kind, ref, nodeIdx)) return false;
-
-  lockQueue.push({ kind, ref, nodeIdx, x, y });
-  lockIdleTimer = 0;
-  audio.playLockNote(lockQueue.length);
-
-  // 锁敌瞬间朱砂涟漪火花
-  for (let k = 0; k < 6; k++) {
-    const a = (Math.PI * 2 * k) / 6;
-    spawnParticle(x, y, Math.cos(a) * 65, Math.sin(a) * 65, 3, '#F0C24B', 'spark', 0.25);
-  }
-
-  // 锁满七星时短促停顿后自动爆发「七星诛邪」
-  if (lockQueue.length >= MAX_LOCK) {
-    autoUnleashDelay = 0.16;
-  }
-  return true;
-}
-
-// 扫过目标即锁入「七星锁印」队列（自动跳过白「福」符，防误伤）
-function tryLockAt(x, y, radiusBonus = 22) {
-  if (mode !== 'playing' || actTransitionTimer > 0) return false;
-  if (lockQueue.length >= MAX_LOCK) return false;
-  let added = false;
-
-  // 1. 优先锁可弹反的墨煞火球
-  for (let i = fireballs.length - 1; i >= 0; i--) {
-    const fb = fireballs[i];
-    if (fb.reflected) continue;
-    const hitR = fb.radius * (0.55 + fb.z * 0.95) + radiusBonus;
-    if (Math.hypot(x - fb.x, y - fb.y) <= hitR) {
-      if (pushLockItem('fireball', fb, fb.x, fb.y)) added = true;
-    }
-  }
-
-  // 2. 扫锁 Boss 的三枚「破」字符眼与各类敌妖/彩蛋符（跳过 blessing 福符）
-  for (let i = enemies.length - 1; i >= 0; i--) {
-    const e = enemies[i];
-    if (e.type === 'blessing') continue;
-    if (e.type === 'boss') {
-      for (let n = 0; n < e.nodes.length; n++) {
-        if (!e.nodes[n].alive) continue;
-        const pos = getBossNodePos(e, n);
-        if (Math.hypot(x - pos.x, y - pos.y) <= pos.r + radiusBonus + 10) {
-          if (pushLockItem('bossNode', e, pos.x, pos.y, n)) added = true;
-        }
-      }
-      continue;
-    }
-    const scale = 0.48 + e.z * 0.78;
-    const hitR = e.radius * scale * 1.18 + radiusBonus;
-    if (Math.hypot(x - e.x, y - e.y) <= hitR) {
-      if (pushLockItem('enemy', e, e.x, e.y)) added = true;
-    }
-  }
-  return added;
-}
-
-// 释放「点卯锁敌 · 七星贯杀」青锋游龙连穿！
-function unleashLockChain(isSwordSeal = false) {
-  syncLockQueuePositions();
-  autoUnleashDelay = 0;
-  lockIdleTimer = 0;
-
-  if (lockQueue.length === 0) return false;
-
-  const targets = lockQueue.splice(0, lockQueue.length);
-  const count = targets.length;
-
-  // 消耗 1 枚剑筹（锁敌 >= 2 时即使剑筹空也能以聚灵余劲强发，鼓励扫锁节奏）
-  if (ammo > 0) {
-    ammo -= 1;
-    renderAmmoHUD();
-  } else if (count === 1) {
-    reloadAmmo(true);
-    return false;
-  }
-
-  aim.recoil = 1;
-  audio.playChainBurst(count);
-
-  if (count >= 6) {
-    showCallout('七星诛邪！', '七星', '#B82B20', 1.15);
-    flashColor = '#FCE6A4';
-    flashAlpha = 0.24;
-  } else if (count >= 4) {
-    showCallout('一剑贯长虹！', '贯杀', '#C88D22', 1.0);
-    flashColor = '#FFF3D1';
-    flashAlpha = 0.16;
-  } else if (count === 3) {
-    showCallout('三星连破', '连穿', '#235E55', 0.8);
-  }
-
-  if (count > maxChain) maxChain = count;
-
-  let prevX = aim.x;
-  let prevY = aim.y;
-  for (let i = 0; i < count; i++) {
-    const it = targets[i];
-    chainExecQueue.push({
-      item: it,
-      fromX: prevX,
-      fromY: prevY,
-      seqIdx: i,
-      totalCount: count,
-      delay: i * 0.058,
-      isSwordSeal: isSwordSeal || aim.swordSealBonus,
-    });
-    prevX = it.x;
-    prevY = it.y;
-  }
-  return true;
-}
-
-// 隔空手势控制器 v3（3D 关节角 + 主舞台灵手）
-const gesture = createSwordGestureController({
-  videoEl,
-  pipCanvas,
-  pipTagEl: pipTag,
-  designW: DESIGN_W,
-  designH: DESIGN_H,
-  onAim(x, y, isSwordSeal, tension = 0) {
-    aim.inputMode = 'gesture';
-    if (x !== null && y !== null) {
-      aim.tx = x;
-      aim.ty = y;
-      // 隔空手势悬空扫过即自动点卯锁敌！
-      if (mode === 'playing' && actTransitionTimer <= 0) {
-        tryLockAt(x, y, isSwordSeal ? 28 : 22);
+function addArrayExp(delta) {
+  const prevTier = currentTierIdx;
+  arrayExp = Math.max(0, Math.min(14, arrayExp + delta));
+  currentTierIdx = getTierForExp(arrayExp);
+  if (currentTierIdx > peakTierIdx) peakTierIdx = currentTierIdx;
+  if (currentTierIdx > prevTier) {
+    const tier = ARRAY_TIERS[currentTierIdx];
+    audio.playArrayLevelUp();
+    showCutIn(`${tier.name}！`, '剑阵', true, '#E6BE68', 1.05);
+    flashColor = '#7BF7EC';
+    flashAlpha = 0.22;
+    spawnImpact(aim.x, aim.y, { kind: 'gold', scale: 1.5, maxR: 86 });
+    // 新觉醒的飞剑立即从星标周围绚丽出鞘
+    for (let i = 0; i < tier.count; i++) {
+      const sw = spiritSwords[i];
+      if (sw.trail.length === 0) {
+        const a = (i * Math.PI * 2) / tier.count;
+        sw.x = aim.x + Math.cos(a) * 32;
+        sw.y = aim.y + Math.sin(a) * 32;
+        sw.vx = Math.cos(a) * 180;
+        sw.vy = Math.sin(a) * 180;
       }
     }
-    aim.swordSealBonus = isSwordSeal;
-    aim.tension = tension;
-  },
-  onTrigger(x, y, isSwordSeal) {
-    if (mode !== 'playing' || actTransitionTimer > 0) return;
-    aim.tx = x;
-    aim.ty = y;
-    aim.swordSealBonus = isSwordSeal;
-    if (lockQueue.length > 0) {
-      unleashLockChain(isSwordSeal);
-    } else {
-      fireSwordAt(x, y);
-    }
-  },
-  onSlash(x0, y0, x1, y1, isSwordSeal) {
-    if (mode !== 'playing' || actTransitionTimer > 0) return;
-    aim.swordSealBonus = isSwordSeal;
-    if (lockQueue.length >= 2) {
-      unleashLockChain(isSwordSeal);
-    }
-    performSwordSlash(x0, y0, x1, y1);
-  },
-  onPalmDeflect(px, py) {
-    if (mode !== 'playing') return;
-    deflectNearestFireball(px, py, true);
-  },
-  onReload() {
-    if (mode === 'playing') reloadAmmo(true);
-  },
-  onUltimate() {
-    if (mode === 'playing' && ultCharge >= 100) triggerUltimate();
-  },
-  onStatus(state, message) {
-    if (state === 'loading') {
-      pipWrap.classList.remove('hidden');
-      btnCamToggle.classList.add('active');
-      showToast(message, 2600);
-    } else if (state === 'ready') {
-      pipWrap.classList.remove('hidden');
-      gestureHint.classList.remove('hidden');
-      btnCamToggle.classList.add('active');
-      btnCamToggle.textContent = '手势中';
-      btnPauseCam.querySelector('span').textContent = '关闭隔空剑指';
-      pauseModeDesc.textContent = '当前模式：隔空剑指（3D 灵手本地识别）';
-      showToast(message, 2400);
-    } else {
-      pipWrap.classList.add('hidden');
-      gestureHint.classList.add('hidden');
-      btnCamToggle.classList.remove('active');
-      btnCamToggle.textContent = '隔空剑指';
-      btnPauseCam.querySelector('span').textContent = '开启隔空剑指';
-      pauseModeDesc.textContent = '当前模式：触控 / 鼠标御剑';
-      if (message) showToast(message, 2400);
-    }
-  },
-});
+  }
+}
 
-// HUD 脏检查缓存（零每帧 DOM innerHTML 重建，杜绝卡顿与重排）
+// HUD 脏检查缓存（零每帧 DOM innerHTML 重建）
 const hudCache = {
   score: -1,
   hearts: -1,
-  ammo: -1,
+  swordCount: -1,
   ultPct: -1,
   combo: -1,
   waveText: '',
+  lotusCool: false,
+  shieldCool: false,
 };
 
 function renderHeartsHUD(force = false) {
@@ -713,20 +486,21 @@ function renderHeartsHUD(force = false) {
   hudCache.hearts = hearts;
   let html = '';
   for (let i = 0; i < MAX_HEARTS; i++) {
-    html += `<span class="heart-dot${i >= hearts ? ' lost' : ''}"></span>`;
+    html += `<span class="heart-lotus${i >= hearts ? ' lost' : ''}"></span>`;
   }
   heartsRow.innerHTML = html;
 }
 
-function renderAmmoHUD(force = false) {
-  if (!force && hudCache.ammo === ammo) return;
-  hudCache.ammo = ammo;
+function renderStarsHUD(force = false) {
+  const cnt = getActiveSwordCount();
+  if (!force && hudCache.swordCount === cnt) return;
+  hudCache.swordCount = cnt;
+  arrayRankLabel.textContent = ARRAY_TIERS[currentTierIdx].name;
   let html = '';
-  for (let i = 0; i < MAX_AMMO; i++) {
-    html += `<span class="ammo-slip${i >= ammo ? ' spent' : ''}"></span>`;
+  for (let i = 0; i < 7; i++) {
+    html += `<span class="dipper-star${i < cnt ? ' lit' : ''}"></span>`;
   }
-  ammoRow.innerHTML = html;
-  btnReload.classList.toggle('low', ammo <= 1);
+  starsRow.innerHTML = html;
 }
 
 function renderUltHUD(force = false) {
@@ -756,63 +530,138 @@ function syncHUD(force = false) {
   if (force || hudCache.combo !== combo) {
     hudCache.combo = combo;
     if (combo >= 2) {
-      comboBadge.textContent = `连破 x${combo}`;
+      comboBadge.textContent = `连斩 x${combo}`;
       comboBadge.classList.remove('hidden');
     } else {
       comboBadge.classList.add('hidden');
     }
   }
+  const lc = lotusCd > 0;
+  if (force || hudCache.lotusCool !== lc) {
+    hudCache.lotusCool = lc;
+    btnLotus.classList.toggle('cooling', lc);
+  }
+  const sc = shieldCd > 0;
+  if (force || hudCache.shieldCool !== sc) {
+    hudCache.shieldCool = sc;
+    btnShield.classList.toggle('cooling', sc);
+  }
   renderHeartsHUD(force);
-  renderAmmoHUD(force);
+  renderStarsHUD(force);
   renderUltHUD(force);
 }
+
+// 隔空四式道家手印控制器
+const gesture = createSwordGestureController({
+  videoEl,
+  pipCanvas,
+  pipTagEl: pipTag,
+  designW: DESIGN_W,
+  designH: DESIGN_H,
+  onAim(x, y, isSwordSeal, tension = 0) {
+    aim.inputMode = 'gesture';
+    if (x !== null && y !== null) {
+      aim.tx = x;
+      aim.ty = y;
+    }
+    aim.swordSealBonus = isSwordSeal;
+    aim.tension = tension;
+  },
+  onLotusBurst(x, y, isSwordSeal) {
+    if (mode !== 'playing') return;
+    aim.tx = x;
+    aim.ty = y;
+    aim.swordSealBonus = isSwordSeal;
+    triggerLotusBurst(x, y, isSwordSeal);
+  },
+  onPalmShield(px, py) {
+    if (mode !== 'playing') return;
+    triggerLotusShield(px, py, true);
+  },
+  onFistGather(fx, fy) {
+    if (mode !== 'playing') return;
+    triggerFistGather(fx, fy);
+  },
+  onUltimate() {
+    if (mode === 'playing' && ultCharge >= 100) triggerUltimate();
+  },
+  onStatus(state, message) {
+    if (state === 'loading') {
+      pipWrap.classList.remove('hidden');
+      btnCamToggle.classList.add('active');
+      showToast(message, 2500);
+    } else if (state === 'ready') {
+      pipWrap.classList.remove('hidden');
+      gestureHint.classList.remove('hidden');
+      btnCamToggle.classList.add('active');
+      btnCamToggle.textContent = '灵手中';
+      btnPauseCam.querySelector('span').textContent = '关闭隔空剑指';
+      pauseModeDesc.textContent = '当前模式：隔空剑指（四式仙侠法诀）';
+      showToast(message, 2400);
+    } else {
+      pipWrap.classList.add('hidden');
+      gestureHint.classList.add('hidden');
+      btnCamToggle.classList.remove('active');
+      btnCamToggle.textContent = '隔空剑指';
+      btnPauseCam.querySelector('span').textContent = '开启隔空剑指';
+      pauseModeDesc.textContent = '当前模式：触控 / 鼠标御剑';
+      if (message) showToast(message, 2400);
+    }
+  },
+});
 
 function resetRun() {
   score = 0;
   hearts = MAX_HEARTS;
-  ammo = MAX_AMMO;
   ultCharge = 0;
   combo = 0;
   maxCombo = 0;
   kills = 0;
-  maxChain = 0;
+  arrayExp = 0;
+  currentTierIdx = 0;
+  peakTierIdx = 0;
+  lotusCd = 0;
+  shieldCd = 0;
+  lotusShield.timer = 0;
 
   actIdx = 0;
   actTimer = 0;
-  actTransitionTimer = 0;
+  bannerTimer = 0;
   bossSpawnedInAct = false;
   endlessWaveCount = 0;
-  nightBlend = 0;
+  stormBlend = 0;
   slowMoTimer = 0;
 
   formationIdx = 0;
   waveTimer = 0.45;
-  autoRegenTimer = 0;
   shakeTime = 0;
   flashAlpha = 0;
   hitstopTime = 0;
-  lockIdleTimer = 0;
-  autoUnleashDelay = 0;
-  calloutBanner.active = false;
-  foxTaunt.active = false;
+  cutInBanner.active = false;
+  aim.x = DESIGN_W * 0.5;
+  aim.y = DESIGN_H * 0.46;
+  aim.tx = DESIGN_W * 0.5;
+  aim.ty = DESIGN_H * 0.46;
   aim.tension = 0;
 
-  lockQueue.length = 0;
-  chainExecQueue.length = 0;
-  dragonBolts.length = 0;
-  ribbonTrails.length = 0;
+  for (let i = 0; i < spiritSwords.length; i++) {
+    const sw = spiritSwords[i];
+    sw.x = DESIGN_W * 0.5 + (i - 3) * 14;
+    sw.y = DESIGN_H * 0.62;
+    sw.vx = 0;
+    sw.vy = -120;
+    sw.angle = -Math.PI * 0.5;
+    sw.trail.length = 0;
+  }
+
   enemies.length = 0;
   fireballs.length = 0;
-  bolts.length = 0;
-  slashes.length = 0;
+  rainBolts.length = 0;
+  lotusWaves.length = 0;
   shockwaves.length = 0;
   frostMandalas.length = 0;
-  brushMarks.length = 0;
   lightningArcs.length = 0;
-  halves.length = 0;
-  stamps.length = 0;
   floaters.length = 0;
-  cursorTrail.length = 0;
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) particles[i].active = false;
   audio.setNightMode(false);
   syncHUD(true);
@@ -829,7 +678,7 @@ function startPlay(enableCamera = false) {
   resultOverlay.classList.add('hidden');
   hudTop.classList.remove('hidden');
   hudBottom.classList.remove('hidden');
-  showActBanner(ACTS[0], 1.4);
+  showActBanner(ACTS[0], 2.1); // 非阻塞，0秒即可自由御剑！
   if (gesture.isActive()) {
     pipWrap.classList.remove('hidden');
     gestureHint.classList.remove('hidden');
@@ -848,7 +697,6 @@ function continueEndless() {
   actTimer = 0;
   endlessWaveCount = 0;
   hearts = MAX_HEARTS;
-  ammo = MAX_AMMO;
   mode = 'playing';
   resultOverlay.classList.add('hidden');
   hudTop.classList.remove('hidden');
@@ -858,8 +706,8 @@ function continueEndless() {
     gestureHint.classList.remove('hidden');
     gesture.setPaused(false);
   }
-  showActBanner(ACTS[3], 1.4);
-  syncHUD();
+  showActBanner(ACTS[3], 2.0);
+  syncHUD(true);
 }
 
 function openPause() {
@@ -892,26 +740,26 @@ function finishGame(isVictory = false) {
   }
   updateBestChip();
 
-  let rank = '初入山门';
-  let sub = '再试一局，扫锁连穿可触发七星诛邪！';
-  if (isVictory || score >= 3600) {
-    rank = '七星剑仙';
-    sub = '子时伏妖，青锋游龙气贯长虹！';
-  } else if (score >= 1800) {
-    rank = '除煞天师';
-    sub = '剑阵成势，群煞望风披靡';
-  } else if (score >= 800) {
-    rank = '青锋校尉';
-    sub = '已谙点卯锁敌之道，连穿更盛';
+  let rank = '青冥剑童';
+  let sub = '再踏云海，连斩不断可觉醒七星凌霄剑阵！';
+  if (isVictory || score >= 4500) {
+    rank = '九霄剑尊';
+    sub = '紫霄伏魔，七星化龙气贯长虹！';
+  } else if (score >= 2200) {
+    rank = '青莲剑仙';
+    sub = '御剑游龙，群煞望风披靡';
+  } else if (score >= 950) {
+    rank = '御风剑修';
+    sub = '三清初成，已窥御剑大道';
   }
 
   resultRankSeal.textContent = rank;
-  resultTitle.textContent = isVictory ? '子时伏妖大捷' : '灵心耗尽';
+  resultTitle.textContent = isVictory ? '紫霄伏魔大捷' : '灵心耗尽';
   resultSubtitle.textContent = sub;
   resScore.textContent = String(score);
   resCombo.textContent = String(maxCombo);
   resKills.textContent = String(kills);
-  resChain.textContent = `${maxChain}连`;
+  resArray.textContent = ARRAY_TIERS[peakTierIdx].name;
   resBest.textContent = `历次最高：${bestScore}`;
   btnContinueEndless.classList.toggle('hidden', !isVictory);
   resultOverlay.classList.remove('hidden');
@@ -930,171 +778,148 @@ function backToTitle() {
   pauseOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   titleOverlay.classList.remove('hidden');
-  nightBlend = 0;
+  stormBlend = 0;
   updateBestChip();
 }
 
-function reloadAmmo(playSfx = true) {
-  if (ammo >= MAX_AMMO) return;
-  ammo = MAX_AMMO;
-  autoRegenTimer = 0;
-  renderAmmoHUD();
-  if (playSfx) {
-    audio.playReload();
-    spawnFloater(aim.x, Math.max(140, aim.y - 36), '回气圆满', '#235E55');
-  }
-}
-
-function createEnemyEntity(type, laneX, laneY, speedMul, zStart = 0.12, extra = {}) {
+// 敌妖与仙缘实体生成
+function createEnemyEntity(type, laneX, laneY, speedMul, zStart = 0.14, extra = {}) {
   const speedBase = type === 'fox'
-    ? 0.195
-    : (type === 'lantern' ? 0.115 : (type === 'thunder' || type === 'frost' ? 0.135 : 0.148));
-  const hp = type === 'lantern' ? 2 : 1;
+    ? 0.185
+    : (type === 'cauldron' ? 0.112 : (type === 'thunder' || type === 'frost' || type === 'lotus' ? 0.13 : 0.142));
+  const hp = type === 'cauldron' ? 2 : 1;
   return {
     id: nextEntityId++,
     type,
     laneX,
     laneY,
-    x: HORIZON_X + laneX * 0.18,
-    y: HORIZON_Y + laneY * 0.18,
+    x: HORIZON_X + laneX * 0.24,
+    y: HORIZON_Y + laneY * 0.24,
     z: zStart,
     vz: (extra.vzMul || 1) * speedBase * speedMul,
     phase: extra.phase !== undefined ? extra.phase : Math.random() * Math.PI * 2,
     hp,
     maxHp: hp,
-    radius: type === 'lantern' ? 35 : (type === 'blessing' || type === 'thunder' || type === 'frost' ? 30 : 32),
-    fireballTimer: type === 'lantern' ? (extra.fireDelay || (2.4 + Math.random() * 1.1)) : 99,
+    radius: type === 'cauldron' ? 36 : (type === 'thunder' || type === 'frost' || type === 'lotus' ? 30 : 32),
+    fireballTimer: type === 'cauldron' ? (extra.fireDelay || (2.4 + Math.random() * 1.0)) : 99,
     hitFlash: 0,
+    sliceCooldown: 0,
   };
 }
 
 function spawnBoss() {
   const nodes = [
-    { ang: -Math.PI * 0.5, alive: true, r: 19 },
-    { ang: -Math.PI * 0.5 + (Math.PI * 2) / 3, alive: true, r: 19 },
-    { ang: -Math.PI * 0.5 + (Math.PI * 4) / 3, alive: true, r: 19 },
+    { ang: -Math.PI * 0.5, alive: true, r: 20, cd: 0 },
+    { ang: -Math.PI * 0.5 + (Math.PI * 2) / 3, alive: true, r: 20, cd: 0 },
+    { ang: -Math.PI * 0.5 + (Math.PI * 4) / 3, alive: true, r: 20, cd: 0 },
   ];
   enemies.push({
     id: nextEntityId++,
     type: 'boss',
     laneX: 0,
-    laneY: -26,
+    laneY: -22,
     x: HORIZON_X,
     y: HORIZON_Y,
-    z: 0.16,
+    z: 0.18,
     targetZ: 0.62,
     vz: 0.16,
     phase: 0,
-    hp: 6,
-    maxHp: 6,
-    radius: 56,
+    hp: 8,
+    maxHp: 8,
+    radius: 58,
     nodes,
-    fireballTimer: 3.2,
+    fireballTimer: 2.8,
     hitFlash: 0,
     stunTimer: 0,
   });
-  showCallout('百面纸傀现世！', '大妖', '#B82B20', 1.25);
-  showToast('一气扫锁三枚「破」眼，或弹反墨煞火球重创大妖！', 3000);
+  showCutIn('太古魔尊降世！', '天劫', true, '#C77DFF', 1.25);
+  showToast('御剑穿斩三枚「劫」眼，或展掌「莲盾」弹反魔弹重创魔尊！', 3000);
 }
 
-// 编排式国风阵型生成（每波 3~6 个可读构图目标，天然适合扫锁七星连穿！）
 function spawnFormation(name, speedMul) {
-  // 限制同屏总数避免过载
-  if (enemies.length >= 11) return;
-
+  if (enemies.length >= 12) return;
   switch (name) {
-    case 'crane_arc': {
-      // 雁字五鹤阵：5 只朱砂纸鹤呈舒展大弧线展开，轮廓分明便于扫锁连穿
+    case 'crow_stream': {
       const flip = Math.random() > 0.5 ? 1 : -1;
       for (let i = 0; i < 5; i++) {
-        const u = (i - 2) / 2; // -1..1
-        const lx = flip * u * 165;
-        const ly = -82 + Math.abs(u) * 145;
-        enemies.push(createEnemyEntity('crane', lx, ly, speedMul, 0.22 + i * 0.03, { phase: i * 0.7 }));
+        const u = (i - 2) / 2;
+        enemies.push(createEnemyEntity('crow', flip * u * 160, -76 + Math.abs(u) * 140, speedMul, 0.20 + i * 0.03, { phase: i * 0.7 }));
       }
       break;
     }
-    case 'crane_v': {
-      // 飞燕倒阵：4 鹤 + 1 狡狐居中
-      const coords = [[-125, -70], [-65, 25], [65, 25], [125, -70]];
-      coords.forEach(([lx, ly], i) => {
-        enemies.push(createEnemyEntity('crane', lx, ly, speedMul, 0.13 + i * 0.02));
-      });
-      enemies.push(createEnemyEntity('fox', 0, -25, speedMul, 0.16));
+    case 'crow_spiral': {
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        enemies.push(createEnemyEntity('crow', Math.cos(a) * 125, Math.sin(a) * 85 - 10, speedMul, 0.16 + i * 0.02));
+      }
+      enemies.push(createEnemyEntity('fox', 0, -10, speedMul, 0.20));
       break;
     }
     case 'fox_thunder': {
-      // 双狐戏雷阵：中间一枚红雷符，两侧纸狐与双鹤环伺
-      enemies.push(createEnemyEntity('thunder', 0, -15, speedMul, 0.15));
-      enemies.push(createEnemyEntity('fox', -115, -55, speedMul, 0.13));
-      enemies.push(createEnemyEntity('fox', 115, -55, speedMul, 0.13));
-      enemies.push(createEnemyEntity('crane', -78, 70, speedMul, 0.12));
-      enemies.push(createEnemyEntity('crane', 78, 70, speedMul, 0.12));
+      enemies.push(createEnemyEntity('thunder', 0, -10, speedMul, 0.18));
+      enemies.push(createEnemyEntity('fox', -118, -56, speedMul, 0.15));
+      enemies.push(createEnemyEntity('fox', 118, -56, speedMul, 0.15));
+      enemies.push(createEnemyEntity('crow', -80, 74, speedMul, 0.14));
+      enemies.push(createEnemyEntity('crow', 80, 74, speedMul, 0.14));
       break;
     }
-    case 'bamboo_cross': {
-      // 翠竹穿林阵：两排交错纸鹤与纸狐
-      enemies.push(createEnemyEntity('crane', -120, -85, speedMul, 0.16));
-      enemies.push(createEnemyEntity('crane', -40, -20, speedMul, 0.14));
-      enemies.push(createEnemyEntity('crane', 40, 45, speedMul, 0.12));
-      enemies.push(createEnemyEntity('fox', 118, -35, speedMul, 0.15));
+    case 'lotus_wing': {
+      enemies.push(createEnemyEntity('lotus', 0, 12, speedMul, 0.16));
+      enemies.push(createEnemyEntity('crow', -126, -68, speedMul, 0.16));
+      enemies.push(createEnemyEntity('crow', 126, -68, speedMul, 0.16));
+      enemies.push(createEnemyEntity('fox', -96, 78, speedMul, 0.14));
+      enemies.push(createEnemyEntity('crow', 96, 78, speedMul, 0.14));
       break;
     }
-    case 'blessing_ring': {
-      // 福煞错位阵：中央白福符，四角纸煞环伺（测试扫锁避福）
-      enemies.push(createEnemyEntity('blessing', 0, 5, speedMul, 0.14));
-      enemies.push(createEnemyEntity('crane', -112, -75, speedMul, 0.13));
-      enemies.push(createEnemyEntity('crane', 112, -75, speedMul, 0.13));
-      enemies.push(createEnemyEntity('fox', -105, 82, speedMul, 0.12));
-      enemies.push(createEnemyEntity('crane', 105, 82, speedMul, 0.12));
+    case 'twin_cauldrons': {
+      enemies.push(createEnemyEntity('cauldron', -106, -30, speedMul, 0.16, { fireDelay: 2.2 }));
+      enemies.push(createEnemyEntity('cauldron', 106, -30, speedMul, 0.16, { fireDelay: 3.0 }));
+      enemies.push(createEnemyEntity('crow', -48, -94, speedMul, 0.14));
+      enemies.push(createEnemyEntity('crow', 48, -94, speedMul, 0.14));
+      enemies.push(createEnemyEntity('frost', 0, 62, speedMul, 0.15));
       break;
     }
-    case 'twin_lanterns': {
-      // 双墨灯夹击阵：左右宫灯鬼 + 中路霜符 + 双鹤
-      enemies.push(createEnemyEntity('lantern', -104, -35, speedMul, 0.14, { fireDelay: 2.3 }));
-      enemies.push(createEnemyEntity('lantern', 104, -35, speedMul, 0.14, { fireDelay: 3.1 }));
-      enemies.push(createEnemyEntity('frost', 0, 55, speedMul, 0.13));
-      enemies.push(createEnemyEntity('crane', -45, -90, speedMul, 0.12));
-      enemies.push(createEnemyEntity('crane', 45, -90, speedMul, 0.12));
+    case 'fox_cauldron_frost': {
+      enemies.push(createEnemyEntity('cauldron', 0, -64, speedMul, 0.16, { fireDelay: 2.4 }));
+      enemies.push(createEnemyEntity('fox', -120, 26, speedMul, 0.14));
+      enemies.push(createEnemyEntity('fox', 120, 26, speedMul, 0.14));
+      enemies.push(createEnemyEntity('frost', 0, 88, speedMul, 0.14));
       break;
     }
-    case 'fox_lantern_thunder': {
-      // 狐影灯阵
-      enemies.push(createEnemyEntity('lantern', 0, -68, speedMul, 0.14, { fireDelay: 2.5 }));
-      enemies.push(createEnemyEntity('fox', -115, 22, speedMul, 0.13));
-      enemies.push(createEnemyEntity('fox', 115, 22, speedMul, 0.13));
-      enemies.push(createEnemyEntity('thunder', 0, 82, speedMul, 0.12));
+    case 'crow_cauldron_thunder': {
+      enemies.push(createEnemyEntity('cauldron', -112, 34, speedMul, 0.16, { fireDelay: 2.5 }));
+      enemies.push(createEnemyEntity('cauldron', 112, 34, speedMul, 0.16, { fireDelay: 3.2 }));
+      enemies.push(createEnemyEntity('thunder', 0, -45, speedMul, 0.17));
+      enemies.push(createEnemyEntity('crow', -60, -88, speedMul, 0.14));
+      enemies.push(createEnemyEntity('crow', 60, -88, speedMul, 0.14));
       break;
     }
-    case 'frost_swarm': {
-      // 寒霜六鹤阵：先扫霜符缓时，再一气连穿全收
-      enemies.push(createEnemyEntity('frost', -110, -45, speedMul, 0.16));
+    case 'lotus_swarm': {
+      enemies.push(createEnemyEntity('lotus', -112, -38, speedMul, 0.18));
       for (let i = 0; i < 4; i++) {
-        enemies.push(createEnemyEntity('crane', -50 + i * 58, -80 + (i % 2) * 95, speedMul, 0.12 + i * 0.02));
+        enemies.push(createEnemyEntity('crow', -46 + i * 58, -82 + (i % 2) * 102, speedMul, 0.14 + i * 0.02));
       }
-      enemies.push(createEnemyEntity('fox', 88, 72, speedMul, 0.13));
+      enemies.push(createEnemyEntity('fox', 90, 74, speedMul, 0.15));
       break;
     }
     case 'boss_escort_a': {
-      // Boss 护卫阵 A：双鹤 + 引雷符
-      enemies.push(createEnemyEntity('crane', -124, 65, speedMul, 0.14));
-      enemies.push(createEnemyEntity('crane', 124, 65, speedMul, 0.14));
-      if (!enemies.some((e) => e.type === 'thunder' || e.type === 'frost')) {
-        enemies.push(createEnemyEntity('thunder', (Math.random() > 0.5 ? 1 : -1) * 98, -78, speedMul, 0.13));
+      enemies.push(createEnemyEntity('crow', -126, 68, speedMul, 0.16));
+      enemies.push(createEnemyEntity('crow', 126, 68, speedMul, 0.16));
+      if (!enemies.some((e) => e.type === 'thunder' || e.type === 'lotus')) {
+        enemies.push(createEnemyEntity('thunder', (Math.random() > 0.5 ? 1 : -1) * 102, -78, speedMul, 0.15));
       }
       break;
     }
     case 'boss_escort_b': {
-      // Boss 护卫阵 B：双狐 + 寒霜符
-      enemies.push(createEnemyEntity('fox', -118, 45, speedMul, 0.14));
-      enemies.push(createEnemyEntity('fox', 118, 45, speedMul, 0.14));
-      if (!enemies.some((e) => e.type === 'thunder' || e.type === 'frost')) {
-        enemies.push(createEnemyEntity('frost', 0, 95, speedMul, 0.13));
+      enemies.push(createEnemyEntity('fox', -122, 48, speedMul, 0.16));
+      enemies.push(createEnemyEntity('fox', 122, 48, speedMul, 0.16));
+      if (!enemies.some((e) => e.type === 'frost' || e.type === 'lotus')) {
+        enemies.push(createEnemyEntity('lotus', 0, 96, speedMul, 0.15));
       }
       break;
     }
     default: {
-      enemies.push(createEnemyEntity('crane', (Math.random() - 0.5) * 240, -60 + Math.random() * 140, speedMul));
+      enemies.push(createEnemyEntity('crow', (Math.random() - 0.5) * 240, -60 + Math.random() * 140, speedMul));
     }
   }
 }
@@ -1106,10 +931,10 @@ function spawnFireball(fromX, fromY, fromBoss = false) {
     y: fromY,
     sx: fromX,
     sy: fromY,
-    tx: DESIGN_W * 0.5 + (Math.random() - 0.5) * 120,
+    tx: DESIGN_W * 0.5 + (Math.random() - 0.5) * 130,
     ty: DESIGN_H * 0.58,
     z: 0.25,
-    vz: fromBoss ? 0.38 : 0.32,
+    vz: fromBoss ? 0.36 : 0.31,
     reflected: false,
     fromBoss,
     radius: 22,
@@ -1117,55 +942,16 @@ function spawnFireball(fromX, fromY, fromBoss = false) {
   });
 }
 
-function splitEnemy(enemy, slashAngle) {
-  const color = enemy.type === 'lantern' ? '#241E1C' : (enemy.type === 'fox' ? '#C93524' : '#D93C2A');
-  const scale = 0.48 + enemy.z * 0.78;
-  for (let side = -1; side <= 1; side += 2) {
-    halves.push({
-      x: enemy.x + side * 6,
-      y: enemy.y,
-      vx: side * (62 + Math.random() * 48),
-      vy: -74 - Math.random() * 45,
-      rot: slashAngle + side * 0.18,
-      vrot: side * (4.0 + Math.random() * 3.0),
-      scale,
-      color,
-      side,
-      life: 0.65,
-      maxLife: 0.65,
-    });
-  }
-}
-
-function burstPaperFX(x, y, primaryColor, count = 18) {
-  for (let i = 0; i < count; i++) {
-    const ang = Math.random() * Math.PI * 2;
-    const spd = 85 + Math.random() * 230;
-    const mod = i % 5;
-    if (mod === 0 || mod === 1) {
-      // 炽金流萤火星（lighter 发光粒子）
-      spawnParticle(x, y, Math.cos(ang) * spd * 1.15, Math.sin(ang) * spd - 45, 2.8 + Math.random() * 3.8, '#FCE18D', 'ember', 0.42 + Math.random() * 0.28);
-    } else if (mod === 2) {
-      // 泼墨飞溅墨滴
-      spawnParticle(x, y, Math.cos(ang) * spd * 0.9, Math.sin(ang) * spd - 20, 3.2 + Math.random() * 4.5, '#1D1510', 'inkdrop', 0.40 + Math.random() * 0.24);
-    } else {
-      // 剪纸菱形花瓣碎片
-      spawnParticle(x, y, Math.cos(ang) * spd * 0.85, Math.sin(ang) * spd - 55, 4.2 + Math.random() * 5.2, primaryColor, 'paper', 0.56 + Math.random() * 0.26);
-    }
-  }
-}
-
 function triggerLightningChain(originX, originY) {
   audio.playThunderChain();
-  flashColor = '#FDE7A2';
-  flashAlpha = 0.34;
-  shakeTime = 0.28;
-  shakeAmp = 8.5;
-  hitstopTime = 0.05;
-  showCallout('九霄引雷！', '雷法', '#C88D22', 1.0);
-  spawnShockwave(originX, originY, { kind: 'gold', scale: 1.35, maxR: 88, angle: -0.4 });
+  flashColor = '#D6A4FF';
+  flashAlpha = 0.30;
+  shakeTime = 0.26;
+  shakeAmp = 8;
+  hitstopTime = 0.045;
+  showCutIn('九霄神雷！', '雷诀', true, '#C77DFF', 1.0);
+  spawnImpact(originX, originY, { kind: 'gold', scale: 1.4, maxR: 92 });
 
-  // 使用快照安全遍历，彻底杜绝数组中途变更导致的 undefined 崩溃卡死
   const snapshot = enemies.slice();
   let prevX = originX;
   let prevY = originY;
@@ -1173,80 +959,93 @@ function triggerLightningChain(originX, originY) {
   for (let i = snapshot.length - 1; i >= 0; i--) {
     const e = snapshot[i];
     if (!e || enemies.indexOf(e) === -1) continue;
-    if (e.type === 'blessing' || e.type === 'thunder' || e.type === 'frost') continue;
+    if (e.type === 'lotus' || e.type === 'thunder' || e.type === 'frost') continue;
     spawnLightningBolt(prevX, prevY, e.x, e.y);
-    spawnShockwave(e.x, e.y, { kind: 'gold', scale: 0.95, maxR: 54, angle: Math.atan2(e.y - prevY, e.x - prevX) });
+    spawnImpact(e.x, e.y, { kind: 'gold', scale: 0.95, maxR: 54, angle: Math.atan2(e.y - prevY, e.x - prevX) });
     prevX = e.x;
     prevY = e.y;
     if (e.type === 'boss') {
       const aliveNode = e.nodes.find((n) => n.alive);
       if (aliveNode) {
         aliveNode.alive = false;
-        damageBoss(e, 1, '雷破符眼 +260', 260);
+        damageBoss(e, 1, '神雷碎劫眼 +280', 280);
       } else {
-        damageBoss(e, 1, '九霄雷创 +260', 260);
+        damageBoss(e, 1, '九霄雷创 +280', 280);
       }
       cleared += 1;
     } else {
       const curIdx = enemies.indexOf(e);
       if (curIdx !== -1) enemies.splice(curIdx, 1);
-      splitEnemy(e, -0.5);
-      burstPaperFX(e.x, e.y, '#F0C24B', 16);
+      burstCelestialFX(e.x, e.y, '#C77DFF', 16);
       kills += 1;
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
-      score += 150;
+      addArrayExp(1);
+      score += 160;
       cleared += 1;
     }
   }
   ultCharge = Math.min(100, ultCharge + 18);
-  spawnStamp(originX, originY, '雷', '#B82B20');
-  spawnFloater(originX, originY - 28, `连锁诛妖 x${Math.max(1, cleared)}`, '#B82B20');
+  spawnFloater(originX, originY - 26, `神雷诛魔 x${Math.max(1, cleared)}`, '#FFF0B8');
   syncHUD();
 }
 
 function triggerFrostSlow(x, y) {
   audio.playFrostSlow();
   slowMoTimer = 4.6;
-  flashColor = '#C9F0EE';
-  flashAlpha = 0.24;
-  showCallout('寒霜凝神！', '缓时', '#235E55', 0.95);
-  frostMandalas.push({ x, y, life: 0.85, maxLife: 0.85 });
+  flashColor = '#9BF9F0';
+  flashAlpha = 0.22;
+  showCutIn('玄冰剑境！', '霜诀', false, '#5EF0DA', 0.95);
+  frostMandalas.push({ x, y, life: 0.88, maxLife: 0.88 });
   if (frostMandalas.length > 4) frostMandalas.shift();
-  spawnShockwave(x, y, { kind: 'deflect', scale: 1.3, maxR: 92, ringColor: '#6CD3C9' });
-  spawnStamp(x, y, '霜', '#1E6E66');
-  spawnFloater(x, y - 24, '时缓 4.6s · 趁机扫锁！', '#1E6E66');
-  burstPaperFX(x, y, '#6CD3C9', 20);
+  spawnImpact(x, y, { kind: 'cyan', scale: 1.35, maxR: 92 });
+  burstCelestialFX(x, y, '#7BF7EC', 20);
+  spawnFloater(x, y - 24, '玄冰缓时 4.6s', '#9BF9F0');
   ultCharge = Math.min(100, ultCharge + 14);
+  syncHUD();
+}
+
+function triggerLotusBlessing(x, y) {
+  audio.playArrayLevelUp();
+  burstCelestialFX(x, y, '#7BF7EC', 22);
+  spawnImpact(x, y, { kind: 'cyan', scale: 1.25, maxR: 78 });
+  if (hearts < MAX_HEARTS) {
+    hearts += 1;
+    spawnFloater(x, y - 24, '仙莲护道 · 灵心 +1', '#7BF7EC');
+  } else {
+    addArrayExp(3);
+    score += 180;
+    spawnFloater(x, y - 24, '仙莲增阵 +180', '#FFF0B8');
+  }
+  ultCharge = Math.min(100, ultCharge + 15);
   syncHUD();
 }
 
 function damageBoss(boss, amount, label, pts) {
   boss.hp = Math.max(0, boss.hp - amount);
-  boss.hitFlash = 0.24;
-  boss.stunTimer = 0.45;
+  boss.hitFlash = 0.22;
+  boss.stunTimer = 0.42;
   shakeTime = 0.24;
   shakeAmp = 7.5;
-  hitstopTime = 0.05;
+  hitstopTime = 0.045;
   score += pts;
   combo += 1;
   if (combo > maxCombo) maxCombo = combo;
-  ultCharge = Math.min(100, ultCharge + 16);
-  spawnStamp(boss.x, boss.y - 12, '破', '#B82B20');
-  spawnFloater(boss.x, boss.y - 44, label, '#F0C24B');
-  spawnShockwave(boss.x, boss.y, { kind: 'gold', scale: 1.4, maxR: 86, angle: -0.6 });
-  burstPaperFX(boss.x, boss.y, '#B82B20', 24);
+  ultCharge = Math.min(100, ultCharge + 14);
+  spawnFloater(boss.x, boss.y - 46, label, '#FFF0B8');
+  spawnImpact(boss.x, boss.y, { kind: 'gold', scale: 1.45, maxR: 88, angle: -0.6 });
+  burstCelestialFX(boss.x, boss.y, '#C77DFF', 24);
 
   if (boss.hp <= 0) {
     const idx = enemies.indexOf(boss);
     if (idx !== -1) enemies.splice(idx, 1);
     kills += 1;
-    score += 700;
-    flashColor = '#FCE18D';
-    flashAlpha = 0.44;
-    showCallout('大妖伏诛！', '圆满', '#B82B20', 1.35);
+    score += 900;
+    flashColor = '#FFF0B8';
+    flashAlpha = 0.42;
+    showCutIn('魔尊伏诛！', '飞升', true, '#E6BE68', 1.35);
     audio.playUltimate();
-    burstPaperFX(boss.x, boss.y, '#F0C24B', 38);
+    burstCelestialFX(boss.x, boss.y, '#FFF0B8', 42);
     syncHUD();
     window.setTimeout(() => {
       if (mode === 'playing') finishGame(true);
@@ -1254,11 +1053,10 @@ function damageBoss(boss, amount, label, pts) {
     return;
   }
 
-  // 三枚符眼全破但 Boss 未倒时，重生三枚符眼进入狂暴二阶段
   const anyAlive = boss.nodes.some((n) => n.alive);
   if (!anyAlive) {
     for (let i = 0; i < boss.nodes.length; i++) boss.nodes[i].alive = true;
-    showToast('百面纸傀重聚三枚朱砂符眼，再扫一轮！', 2200);
+    showToast('太古魔尊重聚三枚「劫」眼，再破一轮！', 2200);
   }
   syncHUD();
 }
@@ -1266,60 +1064,33 @@ function damageBoss(boss, amount, label, pts) {
 function reflectFireball(fb) {
   if (fb.reflected) return;
   fb.reflected = true;
-  fb.vz = -0.92;
-  audio.playDeflect();
-  hitstopTime = 0.045;
-  shakeTime = 0.2;
-  shakeAmp = 6.5;
-  flashColor = '#FCE6A4';
+  fb.vz = -0.95;
+  audio.playLotusShield();
+  hitstopTime = 0.04;
+  shakeTime = 0.18;
+  shakeAmp = 6;
+  flashColor = '#7BF7EC';
   flashAlpha = 0.2;
-  showCallout('铜钟弹反！', '弹反', '#235E55', 0.9);
-  spawnShockwave(fb.x, fb.y, { kind: 'deflect', scale: 1.35, maxR: 82, ringColor: '#4BA898', angle: -0.5 });
-  spawnStamp(fb.x, fb.y, '反', '#235E55');
-  spawnFloater(fb.x, fb.y - 26, '煞弹逆返 +180', '#235E55');
-  burstPaperFX(fb.x, fb.y, '#F0C24B', 16);
-  score += 180;
+  showCutIn('青莲弹反！', '剑盾', false, '#5EF0DA', 0.88);
+  spawnImpact(fb.x, fb.y, { kind: 'cyan', scale: 1.35, maxR: 82 });
+  spawnFloater(fb.x, fb.y - 26, '魔弹逆返 +200', '#7BF7EC');
+  burstCelestialFX(fb.x, fb.y, '#5EF0DA', 16);
+  score += 200;
   combo += 1;
   if (combo > maxCombo) maxCombo = combo;
   ultCharge = Math.min(100, ultCharge + 18);
   syncHUD();
 }
 
-function deflectNearestFireball(px, py, isPalm = false) {
-  let best = null;
-  let bestDist = Infinity;
-  for (let i = 0; i < fireballs.length; i++) {
-    const fb = fireballs[i];
-    if (fb.reflected) continue;
-    const d = isPalm ? Math.hypot(fb.x - px, fb.y - py) * 0.4 : Math.hypot(fb.x - px, fb.y - py);
-    if (d < bestDist && (isPalm || d <= 68)) {
-      bestDist = d;
-      best = fb;
-    }
-  }
-  if (!best) return false;
-  reflectFireball(best);
-  return true;
-}
+function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false) {
+  const idx = enemies.indexOf(e);
+  if (idx === -1) return;
 
-function hitEnemy(idx, hitAngle, damage = 1, chainMult = 1.0, bonusSeal = false) {
-  const e = enemies[idx];
-  if (!e) return;
-
-  if (e.type === 'blessing') {
+  if (e.type === 'lotus') {
     enemies.splice(idx, 1);
-    audio.playBlessingHit();
-    combo = 0;
-    score = Math.max(0, score - 90);
-    shakeTime = 0.2;
-    shakeAmp = 6;
-    spawnStamp(e.x, e.y, '戒', '#235E55');
-    spawnFloater(e.x, e.y - 24, '误伤福符 -90', '#235E55');
-    burstPaperFX(e.x, e.y, '#235E55', 14);
-    syncHUD();
+    triggerLotusBlessing(e.x, e.y);
     return;
   }
-
   if (e.type === 'thunder') {
     const tx = e.x;
     const ty = e.y;
@@ -1327,7 +1098,6 @@ function hitEnemy(idx, hitAngle, damage = 1, chainMult = 1.0, bonusSeal = false)
     triggerLightningChain(tx, ty);
     return;
   }
-
   if (e.type === 'frost') {
     const fx = e.x;
     const fy = e.y;
@@ -1338,21 +1108,15 @@ function hitEnemy(idx, hitAngle, damage = 1, chainMult = 1.0, bonusSeal = false)
 
   e.hp -= damage;
   e.hitFlash = 0.16;
-  spawnBrushMark(
-    e.x - Math.cos(hitAngle) * 34,
-    e.y - Math.sin(hitAngle) * 34,
-    e.x + Math.cos(hitAngle) * 34,
-    e.y + Math.sin(hitAngle) * 34,
-    nightBlend > 0.5 ? '#F4CA5A' : '#1E1712'
-  );
+  e.sliceCooldown = 0.30;
 
   if (e.hp > 0) {
     audio.playArmorCrack();
-    shakeTime = 0.1;
-    shakeAmp = 3.5;
-    spawnShockwave(e.x, e.y, { kind: 'gold', scale: 0.72, maxR: 42, angle: hitAngle });
-    spawnFloater(e.x, e.y - 22, '破甲！', '#D8A334');
-    burstPaperFX(e.x, e.y, '#D8A334', 12);
+    shakeTime = 0.09;
+    shakeAmp = 3.2;
+    spawnImpact(e.x, e.y, { kind: 'crimson', scale: 0.78, maxR: 44, angle: hitAngle });
+    spawnFloater(e.x, e.y - 24, '护盾破损！捏指青莲秒杀', '#E6BE68');
+    burstCelestialFX(e.x, e.y, '#C77DFF', 10);
     return;
   }
 
@@ -1360,384 +1124,284 @@ function hitEnemy(idx, hitAngle, damage = 1, chainMult = 1.0, bonusSeal = false)
   kills += 1;
   combo += 1;
   if (combo > maxCombo) maxCombo = combo;
+  addArrayExp(1);
 
-  const basePts = e.type === 'fox' ? 150 : (e.type === 'lantern' ? 210 : 100);
-  const sealMul = bonusSeal ? 1.35 : 1.0;
-  const comboMul = 1 + Math.min(1.8, (combo - 1) * 0.12);
-  const gained = Math.round(basePts * sealMul * comboMul * chainMult);
+  const basePts = e.type === 'fox' ? 160 : (e.type === 'cauldron' ? 240 : 110);
+  const sealMul = bonusGold ? 1.35 : 1.0;
+  const burstMul = fromBurst ? 1.25 : 1.0;
+  const comboMul = 1 + Math.min(1.8, (combo - 1) * 0.10);
+  const gained = Math.round(basePts * sealMul * burstMul * comboMul);
   score += gained;
-  ultCharge = Math.min(100, ultCharge + (e.type === 'lantern' ? 15 : 10));
+  ultCharge = Math.min(100, ultCharge + (e.type === 'cauldron' ? 15 : 8));
 
-  audio.playPaperSlice(combo);
-  hitstopTime = Math.max(hitstopTime, 0.024);
-  shakeTime = 0.12;
-  shakeAmp = e.type === 'lantern' ? 5.5 : 3.6;
-  splitEnemy(e, hitAngle);
-  // 十字剑芒 + 泼墨震荡波 + 小弧月牙刀光
-  const isGoldenHit = bonusSeal || chainMult > 1.1;
-  spawnShockwave(e.x, e.y, {
-    kind: isGoldenHit ? 'gold' : 'red',
+  audio.playSwordSlice(combo);
+  if (fromBurst || e.type === 'cauldron') hitstopTime = Math.max(hitstopTime, 0.025);
+  shakeTime = 0.1;
+  shakeAmp = e.type === 'cauldron' ? 5.2 : 2.8;
+  spawnImpact(e.x, e.y, {
+    kind: bonusGold || fromBurst ? 'gold' : 'cyan',
     angle: hitAngle,
-    scale: e.type === 'lantern' ? 1.25 : (isGoldenHit ? 1.08 : 0.92),
-    maxR: isGoldenHit ? 68 : 54,
+    scale: e.type === 'cauldron' ? 1.3 : 0.96,
+    maxR: fromBurst ? 70 : 54,
   });
-  slashes.push({
-    x0: e.x - Math.cos(hitAngle) * 44,
-    y0: e.y - Math.sin(hitAngle) * 44,
-    x1: e.x + Math.cos(hitAngle) * 44,
-    y1: e.y + Math.sin(hitAngle) * 44,
-    curveDir: (combo % 2 === 0 ? 1 : -1),
-    width: isGoldenHit ? 20 : 14,
-    life: 0.24,
-    maxLife: 0.24,
-    golden: isGoldenHit,
-  });
-  burstPaperFX(e.x, e.y, e.type === 'lantern' ? '#2A2623' : '#C93524', 18);
-
-  if (chainMult > 1.25) {
-    spawnStamp(e.x, e.y, '贯', '#B82B20');
-  } else if (combo >= 5 && combo % 5 === 0) {
-    spawnStamp(e.x, e.y, '斩', '#B82B20');
-  } else {
-    spawnStamp(e.x, e.y, '破', bonusSeal ? '#C89028' : '#B82B20');
-  }
-  spawnFloater(e.x, e.y - 24, `+${gained}`, bonusSeal || chainMult > 1.1 ? '#C89028' : '#1E1712');
+  burstCelestialFX(e.x, e.y, e.type === 'fox' ? '#C77DFF' : (e.type === 'cauldron' ? '#FFF0B8' : '#FF5C6C'), 16);
+  spawnFloater(e.x, e.y - 22, `+${gained}`, bonusGold || fromBurst ? '#FFF0B8' : '#9BF9F0');
   syncHUD();
 }
 
-// 单点精准飞剑（无锁敌队列时直接击发）
-function fireSwordAt(tx, ty) {
-  if (mode !== 'playing' || actTransitionTimer > 0) return;
-  if (ammo <= 0) {
-    reloadAmmo(true);
-    return;
+// 法诀二：「青莲破云」（聚剑穿云爆发，重甲鬼鼎一击粉碎，劫眼瞬间点破！）
+function triggerLotusBurst(tx, ty, isGold = false) {
+  if (mode !== 'playing') return;
+  if (lotusCd > 0) return;
+
+  lotusCd = 0.95;
+  audio.playLotusBurst();
+  const count = getActiveSwordCount();
+  const radius = 104 + count * 9;
+  const golden = isGold || aim.swordSealBonus || count >= 5;
+
+  lotusWaves.push({ x: tx, y: ty, maxR: radius, golden, life: 0.46, maxLife: 0.46 });
+  if (lotusWaves.length > 6) lotusWaves.shift();
+  flashColor = golden ? '#FFF0B8' : '#7BF7EC';
+  flashAlpha = 0.16;
+  shakeTime = 0.16;
+  shakeAmp = 5.5;
+
+  // 所有飞剑瞬时朝爆发点冲刺聚拢，视觉爆发感拉满！
+  for (let i = 0; i < count; i++) {
+    const sw = spiritSwords[i];
+    const ang = Math.atan2(ty - sw.y, tx - sw.x);
+    sw.vx += Math.cos(ang) * 420;
+    sw.vy += Math.sin(ang) * 420;
   }
 
-  ammo -= 1;
-  autoRegenTimer = 0;
-  aim.recoil = 1;
-  audio.playSwordFire();
-  renderAmmoHUD();
-
-  const sx = aim.x + 28;
-  const sy = aim.y + 42;
-  bolts.push({
-    x0: sx, y0: sy, x1: tx, y1: ty,
-    t: 0, dur: 0.14,
-    golden: aim.swordSealBonus || ultCharge >= 100 || slowMoTimer > 0,
-  });
-
-  // 1. 优先弹反命中的墨煞火球
-  for (let i = fireballs.length - 1; i >= 0; i--) {
-    const fb = fireballs[i];
-    if (fb.reflected) continue;
-    const r = fb.radius * (0.55 + fb.z * 0.95) + 22;
-    if (Math.hypot(tx - fb.x, ty - fb.y) <= r) {
-      reflectFireball(fb);
-      return;
-    }
-  }
-
-  // 2. 命中 Boss 符眼或敌妖
-  let bestIdx = -1;
-  let bestBossNode = null;
-  let bestDist = Infinity;
-
-  for (let i = enemies.length - 1; i >= 0; i--) {
-    const e = enemies[i];
-    if (e.type === 'boss') {
-      for (let n = 0; n < e.nodes.length; n++) {
-        if (!e.nodes[n].alive) continue;
-        const pos = getBossNodePos(e, n);
-        const d = Math.hypot(tx - pos.x, ty - pos.y);
-        if (d <= pos.r + 26 && d < bestDist) {
-          bestDist = d;
-          bestBossNode = { boss: e, nodeIdx: n, x: pos.x, y: pos.y };
-          bestIdx = -1;
-        }
-      }
-      continue;
-    }
-    const scale = 0.48 + e.z * 0.78;
-    const hitR = e.radius * scale * 1.18 + 20;
-    const d = Math.hypot(tx - e.x, ty - e.y);
-    if (d <= hitR && d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
-      bestBossNode = null;
-    }
-  }
-
-  if (bestBossNode) {
-    bestBossNode.boss.nodes[bestBossNode.nodeIdx].alive = false;
-    spawnBrushMark(bestBossNode.x - 24, bestBossNode.y - 24, bestBossNode.x + 24, bestBossNode.y + 24, '#FCE18D');
-    audio.playPaperSlice(combo + 2);
-    damageBoss(bestBossNode.boss, 1, '破煞符眼 +220', 220);
-    return;
-  }
-
-  if (bestIdx !== -1) {
-    const ang = Math.atan2(ty - sy, tx - sx);
-    hitEnemy(bestIdx, ang, 1, 1.0, aim.swordSealBonus);
-  } else {
-    for (let k = 0; k < 5; k++) {
-      const a = Math.random() * Math.PI * 2;
-      spawnParticle(tx, ty, Math.cos(a) * 55, Math.sin(a) * 55, 2.5, '#594A39', 'ink', 0.25);
-    }
-  }
-}
-
-// 青锋剑气横斩（高速手势横划或触控快滑，不耗剑筹！使用快照遍历彻底杜绝雷符清屏引发崩溃卡死）
-function performSwordSlash(x0, y0, x1, y1) {
-  if (mode !== 'playing' || actTransitionTimer > 0) return;
-  audio.playSwordSlash();
-  const ang = Math.atan2(y1 - y0, x1 - x0);
-  slashes.push({
-    x0, y0, x1, y1,
-    curveDir: x1 >= x0 ? 1 : -1,
-    width: 28,
-    life: 0.36,
-    maxLife: 0.36,
-    golden: aim.swordSealBonus || slowMoTimer > 0,
-  });
-
-  // 弹反沿线火球（快照遍历）
+  // 弹反范围内的魔弹
   const fbSnap = fireballs.slice();
-  for (let i = fbSnap.length - 1; i >= 0; i--) {
+  for (let i = 0; i < fbSnap.length; i++) {
     const fb = fbSnap[i];
-    if (!fb || fb.reflected || fireballs.indexOf(fb) === -1) continue;
-    if (distPointToSegment(fb.x, fb.y, x0, y0, x1, y1) <= 46) {
+    if (fb && !fb.reflected && Math.hypot(fb.x - tx, fb.y - ty) <= radius + 16) {
       reflectFireball(fb);
     }
   }
 
-  // 斩裂沿线所有妖邪（快照遍历 + 实时校验下标，跳过福符防误伤）
+  // 轰杀范围内妖邪与 Boss 劫眼（2 点破甲伤害！）
+  let hits = 0;
   const enemySnap = enemies.slice();
-  let slashKills = 0;
   for (let i = enemySnap.length - 1; i >= 0; i--) {
     const e = enemySnap[i];
-    if (!e || e.type === 'blessing') continue;
-    const curIdx = enemies.indexOf(e);
-    if (curIdx === -1) continue;
+    if (!e || enemies.indexOf(e) === -1) continue;
     if (e.type === 'boss') {
       for (let n = 0; n < e.nodes.length; n++) {
         if (!e.nodes[n].alive) continue;
         const pos = getBossNodePos(e, n);
-        if (distPointToSegment(pos.x, pos.y, x0, y0, x1, y1) <= pos.r + 24) {
+        if (Math.hypot(pos.x - tx, pos.y - ty) <= radius + pos.r) {
           e.nodes[n].alive = false;
-          damageBoss(e, 1, '剑气斩眼 +240', 240);
-          slashKills += 1;
+          damageBoss(e, 1, '青莲碎劫眼 +260', 260);
+          hits += 1;
         }
       }
       continue;
     }
     const scale = 0.48 + e.z * 0.78;
-    const hitR = e.radius * scale + 28;
-    if (distPointToSegment(e.x, e.y, x0, y0, x1, y1) <= hitR) {
-      hitEnemy(curIdx, ang, 1, 1.1, true);
-      slashKills += 1;
+    if (Math.hypot(e.x - tx, e.y - ty) <= radius + e.radius * scale * 0.7) {
+      hitEnemy(e, Math.atan2(e.y - ty, e.x - tx), 2, golden, true);
+      hits += 1;
     }
   }
-  if (slashKills >= 2) {
-    showCallout(`剑气连斩 x${slashKills}！`, '横斩', '#235E55', 0.85);
+
+  if (hits >= 3) {
+    showCutIn(`青莲破云 x${hits}！`, '青莲', golden, '#5EF0DA', 0.9);
   }
+  syncHUD();
 }
 
-// 万剑归宗大招（天穹剑雨 + 满屏金虹连斩，使用安全快照遍历）
+// 法诀三：「青莲剑盾」（展掌撑开十二瓣光莲，全屏/近身魔弹统统弹反！）
+function triggerLotusShield(sx, sy, fullScreenDeflect = true) {
+  if (mode !== 'playing') return;
+  if (shieldCd > 0) return;
+
+  shieldCd = 1.25;
+  lotusShield.timer = 0.78;
+  lotusShield.x = sx;
+  lotusShield.y = sy;
+  audio.playLotusShield();
+
+  let deflected = 0;
+  const fbSnap = fireballs.slice();
+  for (let i = 0; i < fbSnap.length; i++) {
+    const fb = fbSnap[i];
+    if (!fb || fb.reflected) continue;
+    if (fullScreenDeflect || Math.hypot(fb.x - sx, fb.y - sy) <= 155) {
+      reflectFireball(fb);
+      deflected += 1;
+    }
+  }
+  if (deflected === 0) {
+    spawnFloater(sx, Math.max(140, sy - 42), '青莲剑盾护体', '#7BF7EC');
+  }
+  syncHUD();
+}
+
+// 未满灵气握拳：剑阵归心震荡
+function triggerFistGather(fx, fy) {
+  if (mode !== 'playing') return;
+  audio.playLotusBurst();
+  spawnImpact(fx, fy, { kind: 'cyan', scale: 1.3, maxR: 86 });
+  const count = getActiveSwordCount();
+  for (let i = 0; i < count; i++) {
+    const sw = spiritSwords[i];
+    const a = (i * Math.PI * 2) / count;
+    sw.x = fx + Math.cos(a) * 44;
+    sw.y = fy + Math.sin(a) * 44;
+    sw.vx = Math.cos(a + Math.PI * 0.5) * 320;
+    sw.vy = Math.sin(a + Math.PI * 0.5) * 320;
+  }
+  spawnFloater(fx, Math.max(140, fy - 34), '剑阵归心', '#7BF7EC');
+}
+
+// 法诀四：「万剑归宗」（天降二十二道青金星河剑雨！）
 function triggerUltimate() {
   if (mode !== 'playing' || ultCharge < 100) return;
   ultCharge = 0;
-  lockQueue.length = 0;
   audio.playUltimate();
-  flashColor = '#FCE6A4';
-  flashAlpha = 0.44;
+  flashColor = '#BDFCF6';
+  flashAlpha = 0.42;
   shakeTime = 0.36;
   shakeAmp = 10;
-  hitstopTime = 0.055;
-  showCallout('万剑归宗！', '奥义', '#B82B20', 1.25);
+  hitstopTime = 0.05;
+  showCutIn('万剑归宗！', '奥义', true, '#E6BE68', 1.3);
 
-  // 14 道天穹金虹斜斩背景视觉奇观
-  for (let k = 0; k < 14; k++) {
-    const sx = 24 + (k / 13) * (DESIGN_W - 48);
-    const sy = 105 + (k % 3) * 28;
-    const ex = sx + (k % 2 === 0 ? 55 : -55);
-    const ey = 520 + (k % 4) * 45;
-    bolts.push({ x0: sx, y0: sy, x1: ex, y1: ey, t: -k * 0.04, dur: 0.28, golden: true });
+  for (let k = 0; k < 22; k++) {
+    const sx = 16 + (k / 21) * (DESIGN_W - 32);
+    const sy = 96 + (k % 4) * 26;
+    const ex = sx + (k % 2 === 0 ? 48 : -48);
+    const ey = 540 + (k % 3) * 55;
+    rainBolts.push({ x0: sx, y0: sy, x1: ex, y1: ey, t: -k * 0.025, dur: 0.30, golden: k % 2 === 0 });
   }
 
-  // 弹反全场火球
   const fbSnap = fireballs.slice();
   for (let i = 0; i < fbSnap.length; i++) {
     if (fbSnap[i] && !fbSnap[i].reflected) reflectFireball(fbSnap[i]);
   }
 
-  // 斩杀全场妖邪（安全快照遍历，跳过福符）
   const enemySnap = enemies.slice();
   let swept = 0;
   for (let i = enemySnap.length - 1; i >= 0; i--) {
     const e = enemySnap[i];
-    if (!e || e.type === 'blessing') continue;
-    const curIdx = enemies.indexOf(e);
-    if (curIdx === -1) continue;
-    bolts.push({
-      x0: DESIGN_W * 0.5 + (Math.random() - 0.5) * 240,
-      y0: 110,
-      x1: e.x, y1: e.y, t: 0, dur: 0.24, golden: true,
-    });
-    spawnShockwave(e.x, e.y, { kind: 'gold', scale: 1.15, maxR: 72, angle: -0.7 });
+    if (!e || enemies.indexOf(e) === -1) continue;
+    if (e.type === 'lotus') continue;
+    spawnImpact(e.x, e.y, { kind: 'gold', scale: 1.2, maxR: 72, angle: -0.7 });
     if (e.type === 'boss') {
       for (let n = 0; n < e.nodes.length; n++) e.nodes[n].alive = false;
-      damageBoss(e, 2, '万剑镇魔 +420', 420);
+      damageBoss(e, 2, '万剑镇魔 +460', 460);
       swept += 1;
     } else {
-      enemies.splice(curIdx, 1);
-      splitEnemy(e, -0.7);
-      burstPaperFX(e.x, e.y, '#F0C24B', 18);
+      const curIdx = enemies.indexOf(e);
+      if (curIdx !== -1) enemies.splice(curIdx, 1);
+      burstCelestialFX(e.x, e.y, '#FFF0B8', 18);
       kills += 1;
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
-      score += 140;
+      addArrayExp(1);
+      score += 150;
       swept += 1;
     }
   }
 
-  ammo = MAX_AMMO;
-  spawnStamp(DESIGN_W * 0.5, DESIGN_H * 0.36, '剑', '#B82B20');
-  spawnFloater(DESIGN_W * 0.5, DESIGN_H * 0.45, `万剑破煞 x${Math.max(1, swept)}`, '#B82B20');
+  spawnFloater(DESIGN_W * 0.5, DESIGN_H * 0.44, `万剑伏魔 x${Math.max(1, swept)}`, '#FFF0B8');
   syncHUD();
 }
 
-function loseHeart(reason, x = DESIGN_W * 0.5, isFoxLeak = true) {
+function loseHeart(reason) {
   hearts = Math.max(0, hearts - 1);
   combo = 0;
+  addArrayExp(-4);
   shakeTime = 0.26;
-  shakeAmp = 9;
-  flashColor = '#B82B20';
-  flashAlpha = 0.28;
+  shakeAmp = 8.5;
+  flashColor = '#FF5C6C';
+  flashAlpha = 0.26;
   audio.playDamage();
-  if (isFoxLeak) triggerFoxTaunt(x);
-  spawnFloater(DESIGN_W * 0.5, DESIGN_H * 0.56, reason, '#B82B20');
+  spawnFloater(DESIGN_W * 0.5, DESIGN_H * 0.55, reason, '#FF8EA0');
   syncHUD();
   if (hearts <= 0) {
     finishGame(false);
   }
 }
 
-// 执行一条「剑龙游穿」命中
-function resolveDragonBoltImpact(db) {
-  const it = db.item;
-  if (!isLockItemAlive(it)) return;
-
-  const chainMult = 1 + db.seqIdx * 0.26;
-  const armorBreakDmg = db.totalCount >= 3 ? 2 : 1; // 三星以上连穿自带破甲，一剑破墨灯！
-
-  if (it.kind === 'fireball') {
-    reflectFireball(it.ref);
-    return;
-  }
-  if (it.kind === 'bossNode') {
-    const boss = it.ref;
-    boss.nodes[it.nodeIdx].alive = false;
-    spawnBrushMark(db.x1 - 24, db.y1 - 24, db.x1 + 24, db.y1 + 24, '#FCE18D');
-    audio.playPaperSlice(combo + db.seqIdx + 1);
-    damageBoss(boss, 1, `七星破眼 +${Math.round(230 * chainMult)}`, Math.round(230 * chainMult));
-    return;
-  }
-  if (it.kind === 'enemy') {
-    const idx = enemies.indexOf(it.ref);
-    if (idx !== -1) {
-      const ang = Math.atan2(db.y1 - db.y0, db.x1 - db.x0);
-      hitEnemy(idx, ang, armorBreakDmg, chainMult, db.isSwordSeal || db.totalCount >= 3);
-    }
-  }
-}
-
-// 触控与鼠标交互（按住滑屏串联七星锁印 -> 松手唤剑龙连穿；轻点直发；快划横斩）
+// 触控与鼠标交互（滑屏实时御剑游龙，轻点即发「青莲破云」，点魔弹瞬弹反！）
 let activePointerId = null;
 let pointerDownPos = null;
 let pointerDownTime = 0;
-let pointerLastPos = null;
 let pointerMovedDist = 0;
+
+function clampAim(x, y) {
+  return {
+    x: Math.max(30, Math.min(DESIGN_W - 30, x)),
+    y: Math.max(118, Math.min(DESIGN_H - 208, y)),
+  };
+}
 
 function onPointerDown(ev) {
   if (mode !== 'playing') return;
   if (ev.target !== canvas) return;
+  lifecycle.wake();
   audio.unlock();
   if (activePointerId !== null) return;
 
   activePointerId = ev.pointerId;
-  const p = scaler.clientToLogical(ev.clientX, ev.clientY);
+  const raw = scaler.clientToLogical(ev.clientX, ev.clientY);
+  const p = clampAim(raw.x, raw.y);
   aim.inputMode = 'touch';
   aim.tx = p.x;
   aim.ty = p.y;
-  aim.x = p.x;
-  aim.y = p.y;
   pointerDownPos = p;
-  pointerLastPos = p;
   pointerDownTime = performance.now();
   pointerMovedDist = 0;
 
-  if (actTransitionTimer <= 0) {
-    tryLockAt(p.x, p.y, 24);
+  // 若直接点到飞来的魔煞火球，立即绽放青莲盾弹反！
+  for (let i = 0; i < fireballs.length; i++) {
+    const fb = fireballs[i];
+    if (!fb.reflected && Math.hypot(raw.x - fb.x, raw.y - fb.y) <= 58) {
+      reflectFireball(fb);
+      return;
+    }
   }
 }
 
 function onPointerMove(ev) {
   if (mode !== 'playing') return;
-  const p = scaler.clientToLogical(ev.clientX, ev.clientY);
   if (ev.pointerType === 'mouse' && activePointerId === null) {
+    // 移至底部/顶部 HUD 按钮时不把飞剑与剑盾拖离战区！
+    if (ev.target !== canvas) return;
+    const raw = scaler.clientToLogical(ev.clientX, ev.clientY);
+    const p = clampAim(raw.x, raw.y);
     aim.inputMode = 'touch';
     aim.tx = p.x;
     aim.ty = p.y;
     return;
   }
   if (activePointerId !== ev.pointerId) return;
-
+  const raw = scaler.clientToLogical(ev.clientX, ev.clientY);
+  const p = clampAim(raw.x, raw.y);
+  pointerMovedDist += Math.hypot(p.x - aim.tx, p.y - aim.ty);
   aim.tx = p.x;
   aim.ty = p.y;
-  if (pointerLastPos) {
-    pointerMovedDist += Math.hypot(p.x - pointerLastPos.x, p.y - pointerLastPos.y);
-  }
-  pointerLastPos = p;
-
-  if (actTransitionTimer <= 0) {
-    tryLockAt(p.x, p.y, 26);
-  }
 }
 
 function onPointerUp(ev) {
   if (activePointerId !== ev.pointerId) return;
   activePointerId = null;
-  if (mode !== 'playing' || !pointerDownPos || actTransitionTimer > 0) {
+  if (mode !== 'playing' || !pointerDownPos) {
     pointerDownPos = null;
-    pointerLastPos = null;
     return;
   }
-
   const endPos = scaler.clientToLogical(ev.clientX, ev.clientY);
-  const dtSec = Math.max(0.02, (performance.now() - pointerDownTime) * 0.001);
-  const directDist = Math.hypot(endPos.x - pointerDownPos.x, endPos.y - pointerDownPos.y);
-
-  if (lockQueue.length >= 2) {
-    // 扫锁 >= 2 个目标：松手即爆「七星贯杀」青锋游龙！
-    unleashLockChain(false);
-  } else if (lockQueue.length === 1) {
-    if (directDist >= 105 && directDist / dtSec >= 800) {
-      unleashLockChain(false);
-      performSwordSlash(pointerDownPos.x, pointerDownPos.y, endPos.x, endPos.y);
-    } else {
-      unleashLockChain(false);
-    }
-  } else if (directDist >= 92 && directDist / dtSec >= 760) {
-    // 空地高速挥划：触发青锋剑气斩
-    performSwordSlash(pointerDownPos.x, pointerDownPos.y, endPos.x, endPos.y);
-  } else {
-    // 轻点直发精准飞剑
-    fireSwordAt(endPos.x, endPos.y);
+  const dtMs = performance.now() - pointerDownTime;
+  // 轻点（未大范围拖拽）直接催发「青莲破云」破甲穿云！
+  if (pointerMovedDist < 28 && dtMs < 320) {
+    triggerLotusBurst(endPos.x, endPos.y, false);
   }
-
   pointerDownPos = null;
-  pointerLastPos = null;
 }
 
 canvas.addEventListener('pointerdown', onPointerDown);
@@ -1746,10 +1410,9 @@ window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('pointercancel', () => {
   activePointerId = null;
   pointerDownPos = null;
-  pointerLastPos = null;
 });
 
-// 桌面键鼠快捷控制
+// 桌面快捷键
 window.addEventListener('keydown', (ev) => {
   if (ev.code === 'Escape') {
     if (mode === 'playing') openPause();
@@ -1760,19 +1423,21 @@ window.addEventListener('keydown', (ev) => {
   if (ev.code === 'Space') {
     ev.preventDefault();
     audio.unlock();
-    if (lockQueue.length > 0) unleashLockChain(false);
-    else fireSwordAt(aim.x, aim.y);
-  } else if (ev.code === 'KeyR') {
-    reloadAmmo(true);
+    triggerLotusBurst(aim.x, aim.y, false);
+  } else if (ev.code === 'ShiftLeft' || ev.code === 'ShiftRight') {
+    audio.unlock();
+    triggerLotusShield(aim.x, aim.y, true);
   } else if (ev.code === 'KeyE' || ev.code === 'KeyQ') {
+    audio.unlock();
     triggerUltimate();
   }
 });
 
-// UI 按钮事件绑定
+// 按钮绑定
 btnStartTouch.addEventListener('click', () => startPlay(false));
 btnStartGesture.addEventListener('click', () => startPlay(true));
-btnReload.addEventListener('click', () => { audio.unlock(); reloadAmmo(true); });
+btnLotus.addEventListener('click', () => { audio.unlock(); triggerLotusBurst(aim.x, aim.y, false); });
+btnShield.addEventListener('click', () => { audio.unlock(); triggerLotusShield(aim.x, aim.y, true); });
 btnUlt.addEventListener('click', () => { audio.unlock(); triggerUltimate(); });
 btnPause.addEventListener('click', () => openPause());
 btnResume.addEventListener('click', () => closePause());
@@ -1806,217 +1471,186 @@ btnPauseCam.addEventListener('click', async () => {
   if (mode === 'paused') closePause();
 });
 
-// 更新循环
+// 游龙飞剑实时物理巡航与穿刺碰撞
+function updateSpiritSwords(dt) {
+  const activeCount = getActiveSwordCount();
+  for (let i = 0; i < activeCount; i++) {
+    const sw = spiritSwords[i];
+    let goalX = aim.x;
+    let goalY = aim.y;
+
+    if (i > 0) {
+      // 僚剑环绕灵指针星优雅游曳，遇到 96px 内敌妖自动变轨俯冲补刀！
+      const ang = elapsedTime * (2.6 + (i % 2) * 0.45) + sw.orbitPhase;
+      const r = 34 + (i % 3) * 14;
+      goalX = aim.x + Math.cos(ang) * r;
+      goalY = aim.y + Math.sin(ang) * r;
+
+      let bestDist = 104;
+      for (let k = 0; k < enemies.length; k++) {
+        const e = enemies[k];
+        if (e.type === 'boss') continue;
+        const d = Math.hypot(e.x - aim.x, e.y - aim.y);
+        if (d < bestDist && e.sliceCooldown <= 0) {
+          bestDist = d;
+          goalX = e.x;
+          goalY = e.y;
+        }
+      }
+    }
+
+    const stiffness = i === 0 ? 115 : 78;
+    const damping = i === 0 ? 12.5 : 10.2;
+    const ax = (goalX - sw.x) * stiffness - sw.vx * damping;
+    const ay = (goalY - sw.y) * stiffness - sw.vy * damping;
+    sw.vx += ax * dt;
+    sw.vy += ay * dt;
+    const spd = Math.hypot(sw.vx, sw.vy);
+    const maxSpd = i === 0 ? 1280 : 1080;
+    if (spd > maxSpd) {
+      sw.vx = (sw.vx / spd) * maxSpd;
+      sw.vy = (sw.vy / spd) * maxSpd;
+    }
+    sw.x += sw.vx * dt;
+    sw.y += sw.vy * dt;
+
+    if (spd > 32) {
+      sw.angle = Math.atan2(sw.vy, sw.vx);
+      if (i === 0 && spd > 560) audio.playSwordGlide(spd / maxSpd);
+    }
+
+    sw.trail.push({ x: sw.x, y: sw.y });
+    const maxTrail = i === 0 ? 14 : 10;
+    if (sw.trail.length > maxTrail) sw.trail.shift();
+
+    // 流金火星尾尘
+    if (spd > 280 && Math.random() < (i === 0 ? 0.45 : 0.2)) {
+      spawnParticle(sw.x, sw.y, -sw.vx * 0.1 + (Math.random() - 0.5) * 30, -sw.vy * 0.1 + (Math.random() - 0.5) * 30, 2.2, aim.swordSealBonus || activeCount >= 5 ? '#FFF0B8' : '#5EF0DA', 'star', 0.26);
+    }
+
+    // 实时穿斩碰撞检测（快照遍历安全防崩溃！）
+    const enemySnap = enemies.slice();
+    for (let k = enemySnap.length - 1; k >= 0; k--) {
+      const e = enemySnap[k];
+      if (!e || enemies.indexOf(e) === -1) continue;
+      if (e.type === 'boss') {
+        for (let n = 0; n < e.nodes.length; n++) {
+          const node = e.nodes[n];
+          if (!node.alive || node.cd > 0) continue;
+          const pos = getBossNodePos(e, n);
+          if (Math.hypot(sw.x - pos.x, sw.y - pos.y) <= pos.r + 24) {
+            node.alive = false;
+            node.cd = 0.35;
+            audio.playSwordSlice(combo + 2);
+            damageBoss(e, 1, '御龙碎劫眼 +240', 240);
+          }
+        }
+        continue;
+      }
+      if (e.sliceCooldown > 0) continue;
+      const scale = 0.48 + e.z * 0.78;
+      const hitR = e.radius * scale * 1.05 + (i === 0 ? 22 : 17);
+      if (Math.hypot(sw.x - e.x, sw.y - e.y) <= hitR) {
+        hitEnemy(e, sw.angle, 1, aim.swordSealBonus || activeCount >= 5, false);
+      }
+    }
+  }
+}
+
+// 主更新循环
 function update(dt, nowMs) {
   elapsedTime += dt;
 
-  // 背景尺寸变动时重烘焙宣纸底图
   if (scaler.view.cssW !== bgW || scaler.view.cssH !== bgH) {
     bgW = scaler.view.cssW;
     bgH = scaler.view.cssH;
-    paperBgDay = bakeStageBackdrop(bgW, bgH, false);
-    paperBgNight = bakeStageBackdrop(bgW, bgH, true);
+    bgSkyDay = bakeCelestialBackdrop(bgW, bgH, false);
+    bgSkyStorm = bakeCelestialBackdrop(bgW, bgH, true);
   }
 
-  // 漂浮水墨竹叶与微光纸尘（首屏与战局常驻）
-  for (let i = 0; i < bambooLeaves.length; i++) {
-    const lf = bambooLeaves[i];
-    lf.x += (lf.vx + Math.sin(elapsedTime * 1.4 + lf.phase) * 14) * dt;
-    lf.y += lf.vy * dt;
-    lf.rot += lf.vrot * dt;
-    if (lf.y > DESIGN_H + 20 || lf.x < -30) {
-      lf.x = DESIGN_W + 10 + (i * 23) % 80;
-      lf.y = -15 - (i * 31) % 180;
-    }
-  }
-  for (let i = 0; i < embers.length; i++) {
-    const em = embers[i];
-    em.y -= em.vy * dt;
-    em.x += Math.sin(elapsedTime * 1.3 + em.phase) * 8 * dt;
-    if (em.y < -12) {
-      em.y = DESIGN_H + 12;
-      em.x = (em.x + 117) % DESIGN_W;
+  for (let i = 0; i < spiritMotes.length; i++) {
+    const m = spiritMotes[i];
+    m.y -= m.vy * dt;
+    m.x += Math.sin(elapsedTime * 1.1 + m.phase) * 9 * dt;
+    if (m.y < -12) {
+      m.y = DESIGN_H + 12;
+      m.x = (m.x + 113) % DESIGN_W;
     }
   }
 
   if (mode !== 'playing') return;
 
-  // 日夜天色平滑过渡
   const act = ACTS[Math.min(actIdx, ACTS.length - 1)];
-  const targetNight = act.night ? 1 : 0;
-  nightBlend += (targetNight - nightBlend) * Math.min(1, dt * 1.4);
+  const targetStorm = act.storm ? 1 : 0;
+  stormBlend += (targetStorm - stormBlend) * Math.min(1, dt * 1.2);
 
-  // 驱动隔空手势识别（传入火球威胁态用于展掌瞬弹反）
-  const hasIncomingThreat = fireballs.some((fb) => !fb.reflected && fb.z > 0.36);
-  gesture.update(nowMs, ultCharge >= 100, hasIncomingThreat);
+  gesture.update(nowMs, ultCharge >= 100);
 
-  // 准星跟手平滑 + 流光剑指拖尾采样
-  const prevAimX = aim.x;
-  const prevAimY = aim.y;
-  const lerpK = Math.min(1, dt * 22);
+  const p = clampAim(aim.tx, aim.ty);
+  aim.tx = p.x;
+  aim.ty = p.y;
+  const lerpK = Math.min(1, dt * 24);
   aim.x += (aim.tx - aim.x) * lerpK;
   aim.y += (aim.ty - aim.y) * lerpK;
-  aim.recoil = Math.max(0, aim.recoil - dt * 5.2);
 
-  if (activePointerId !== null || gesture.isActive()) {
-    if (Math.hypot(aim.x - prevAimX, aim.y - prevAimY) > 2.2) {
-      cursorTrail.push({ x: aim.x, y: aim.y, life: 0.24, maxLife: 0.24 });
-      if (cursorTrail.length > 14) cursorTrail.shift();
+  if (lotusCd > 0) lotusCd = Math.max(0, lotusCd - dt);
+  if (shieldCd > 0) shieldCd = Math.max(0, shieldCd - dt);
+  if (lotusShield.timer > 0) {
+    lotusShield.timer = Math.max(0, lotusShield.timer - dt);
+    lotusShield.x = aim.x;
+    lotusShield.y = aim.y;
+    // 莲盾持续期间自动弹反一切靠近魔弹！
+    for (let i = 0; i < fireballs.length; i++) {
+      const fb = fireballs[i];
+      if (!fb.reflected && Math.hypot(fb.x - lotusShield.x, fb.y - lotusShield.y) <= 102) {
+        reflectFireball(fb);
+      }
     }
-  }
-  for (let i = cursorTrail.length - 1; i >= 0; i--) {
-    cursorTrail[i].life -= dt;
-    if (cursorTrail[i].life <= 0) cursorTrail.splice(i, 1);
   }
 
   if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
-  if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.55);
+  if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.6);
   if (slowMoTimer > 0) slowMoTimer = Math.max(0, slowMoTimer - dt);
-  if (foxTaunt.active) {
-    foxTaunt.timer -= dt;
-    if (foxTaunt.timer <= 0) foxTaunt.active = false;
-  }
-  if (calloutBanner.active) {
-    calloutBanner.timer -= dt;
-    if (calloutBanner.timer <= 0) calloutBanner.active = false;
+  if (cutInBanner.active) {
+    cutInBanner.timer -= dt;
+    if (cutInBanner.timer <= 0) cutInBanner.active = false;
   }
 
-  // 命中顿帧（仍保持音效、手势和剑龙队列丝滑）
+  // 非阻塞换境飘带淡出（零停顿！）
+  if (bannerTimer > 0) {
+    bannerTimer -= dt;
+    if (bannerTimer <= 0) {
+      bannerTimer = 0;
+      actBanner.classList.add('hidden');
+    }
+  }
+
   if (hitstopTime > 0) {
     hitstopTime = Math.max(0, hitstopTime - dt);
     return;
   }
 
-  // 换幕歇臂喘息
-  if (actTransitionTimer > 0) {
-    actTransitionTimer -= dt;
-    if (actTransitionTimer <= 0) {
-      actTransitionTimer = 0;
-      actBanner.classList.add('hidden');
-      if (act.hasBoss && !bossSpawnedInAct) {
-        bossSpawnedInAct = true;
-        spawnBoss();
-      }
-    }
-    return;
-  }
+  // 驱动实时御剑游龙群
+  updateSpiritSwords(dt);
 
-  // 同步锁敌位置 & 相机悬空锁敌的温和自动释放
-  syncLockQueuePositions();
-  if (autoUnleashDelay > 0) {
-    autoUnleashDelay -= dt;
-    if (autoUnleashDelay <= 0 && lockQueue.length > 0) {
-      unleashLockChain(aim.swordSealBonus);
-    }
-  } else if (lockQueue.length > 0 && activePointerId === null && gesture.isActive()) {
-    lockIdleTimer += dt;
-    if (lockIdleTimer >= 1.55) {
-      unleashLockChain(aim.swordSealBonus);
-    }
-  }
-
-  // 调度「七星贯杀」青锋游龙顺序出鞘
-  for (let i = chainExecQueue.length - 1; i >= 0; i--) {
-    const job = chainExecQueue[i];
-    job.delay -= dt;
-    if (job.delay <= 0) {
-      chainExecQueue.splice(i, 1);
-      if (!isLockItemAlive(job.item)) continue;
-      const targetPos = job.item.kind === 'bossNode'
-        ? getBossNodePos(job.item.ref, job.item.nodeIdx)
-        : { x: job.item.ref.x, y: job.item.ref.y };
-      const mx = (job.fromX + targetPos.x) * 0.5 + (job.seqIdx % 2 === 0 ? -48 : 48);
-      const my = (job.fromY + targetPos.y) * 0.5 - 36;
-      const trailPts = [];
-      for (let s = 0; s <= 12; s++) {
-        const u = s / 12;
-        const inv = 1 - u;
-        trailPts.push({
-          x: inv * inv * job.fromX + 2 * inv * u * mx + u * u * targetPos.x,
-          y: inv * inv * job.fromY + 2 * inv * u * my + u * u * targetPos.y,
-        });
-      }
-      dragonBolts.push({
-        item: job.item,
-        x0: job.fromX, y0: job.fromY,
-        cx: mx, cy: my,
-        x1: targetPos.x, y1: targetPos.y,
-        t: 0, dur: 0.14,
-        seqIdx: job.seqIdx,
-        totalCount: job.totalCount,
-        isSwordSeal: job.isSwordSeal,
-        history: [{ x: job.fromX, y: job.fromY }],
-      });
-      ribbonTrails.push({
-        pts: trailPts,
-        life: 0.48, maxLife: 0.48, golden: job.totalCount >= 3 || job.isSwordSeal,
-      });
-      audio.playSwordFire();
-    }
-  }
-
-  // 更新飞行中的剑龙（记录实迹飘带与沿途迸发流金火星）
-  for (let i = dragonBolts.length - 1; i >= 0; i--) {
-    const db = dragonBolts[i];
-    db.t += dt / db.dur;
-    if (isLockItemAlive(db.item)) {
-      if (db.item.kind === 'bossNode') {
-        const pos = getBossNodePos(db.item.ref, db.item.nodeIdx);
-        db.x1 = pos.x;
-        db.y1 = pos.y;
-      } else {
-        db.x1 = db.item.ref.x;
-        db.y1 = db.item.ref.y;
-      }
-    }
-    const u = Math.min(1, Math.max(0, db.t));
-    const inv = 1 - u;
-    const px = inv * inv * db.x0 + 2 * inv * u * db.cx + u * u * db.x1;
-    const py = inv * inv * db.y0 + 2 * inv * u * db.cy + u * u * db.y1;
-    db.history.push({ x: px, y: py });
-    if (db.history.length > 10) db.history.shift();
-    if (Math.random() < 0.65) {
-      spawnParticle(px, py, (Math.random() - 0.5) * 45, (Math.random() - 0.5) * 45 - 20, 2.4 + Math.random() * 2.2, '#FCE18D', 'ember', 0.28);
-    }
-    if (db.t >= 1) {
-      dragonBolts.splice(i, 1);
-      resolveDragonBoltImpact(db);
-    }
-  }
-
-  // 幕次倒计时推进
+  // 境次推进
   actTimer += dt;
   if (actIdx < 2 && actTimer >= act.duration) {
     actIdx += 1;
     actTimer = 0;
     formationIdx = 0;
     const nextAct = ACTS[actIdx];
-    audio.setNightMode(!!nextAct.night);
-    ammo = MAX_AMMO;
-    lockQueue.length = 0;
-    renderAmmoHUD();
-    showActBanner(nextAct, 1.85);
-    syncHUD();
-    return;
+    audio.setNightMode(!!nextAct.storm);
+    showActBanner(nextAct, 2.2);
+    if (nextAct.hasBoss && !bossSpawnedInAct) {
+      bossSpawnedInAct = true;
+      spawnBoss();
+    }
   }
   syncHUD();
 
-  // 剑筹自动缓回气
-  if (ammo < MAX_AMMO) {
-    autoRegenTimer += dt;
-    if (autoRegenTimer >= (ammo === 0 ? 1.55 : 2.1)) {
-      autoRegenTimer = 0;
-      ammo += 1;
-      renderAmmoHUD();
-    }
-  }
+  const worldDt = dt * (slowMoTimer > 0 ? 0.36 : 1.0);
 
-  // 缓时倍率：霜符 0.36x；正在点卯扫锁 >= 2 目标时自动享 0.62x 凝神专注缓时！
-  const focusSlow = lockQueue.length >= 2 ? 0.62 : 1.0;
-  const timeScale = slowMoTimer > 0 ? 0.36 : focusSlow;
-  const worldDt = dt * timeScale;
-
-  // 编排阵型刷怪节奏
   waveTimer -= worldDt;
   if (waveTimer <= 0) {
     const fList = act.formations;
@@ -2035,55 +1669,52 @@ function update(dt, nowMs) {
   // 更新敌人与 Boss
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
-    e.phase += worldDt * (e.type === 'fox' ? 5.2 : 3.2);
+    e.phase += worldDt * (e.type === 'fox' ? 5.0 : 3.2);
     if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (e.sliceCooldown > 0) e.sliceCooldown = Math.max(0, e.sliceCooldown - dt);
 
     if (e.type === 'boss') {
       if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
       if (e.z < e.targetZ) e.z = Math.min(e.targetZ, e.z + e.vz * worldDt);
-      e.x = HORIZON_X + Math.sin(elapsedTime * 0.72) * 58;
-      e.y = HORIZON_Y - 12 + Math.cos(elapsedTime * 1.15) * 24;
+      e.x = HORIZON_X + Math.sin(elapsedTime * 0.72) * 56;
+      e.y = HORIZON_Y - 12 + Math.cos(elapsedTime * 1.12) * 24;
       for (let n = 0; n < e.nodes.length; n++) {
-        e.nodes[n].ang += worldDt * (e.stunTimer > 0 ? 0.35 : 1.12);
+        e.nodes[n].ang += worldDt * (e.stunTimer > 0 ? 0.32 : 1.08);
+        if (e.nodes[n].cd > 0) e.nodes[n].cd = Math.max(0, e.nodes[n].cd - dt);
       }
       e.fireballTimer -= worldDt;
       if (e.fireballTimer <= 0 && e.stunTimer <= 0) {
-        e.fireballTimer = 3.2;
+        e.fireballTimer = 3.0;
         spawnFireball(e.x, e.y + 18, true);
       }
       continue;
     }
 
     e.z += e.vz * worldDt;
-    const sway = e.type === 'fox' ? Math.sin(e.phase * 1.45) * 44 : Math.sin(e.phase) * 14;
+    const sway = e.type === 'fox' ? Math.sin(e.phase * 1.4) * 44 : Math.sin(e.phase) * 14;
     const persp = 0.24 + e.z * 0.86;
     e.x = Math.max(44, Math.min(DESIGN_W - 44, HORIZON_X + e.laneX * persp + sway * e.z));
     e.y = Math.max(138, Math.min(DESIGN_H - 210, HORIZON_Y + e.laneY * persp + Math.cos(e.phase) * 8));
 
-    if (e.type === 'lantern' && e.z > 0.3 && e.z < 0.86) {
+    if (e.type === 'cauldron' && e.z > 0.3 && e.z < 0.86) {
       e.fireballTimer -= worldDt;
       if (e.fireballTimer <= 0) {
-        e.fireballTimer = 3.6;
+        e.fireballTimer = 3.4;
         spawnFireball(e.x, e.y, false);
       }
     }
 
     if (e.z >= 1.0) {
-      const lx = e.x;
       const type = e.type;
       enemies.splice(i, 1);
-      if (type === 'blessing') {
-        score += 90;
-        spawnFloater(lx, DESIGN_H * 0.56, '福泽临门 +90', '#235E55');
-        syncHUD();
-      } else if (type !== 'thunder' && type !== 'frost') {
-        loseHeart('煞气逼近，失一灵心！', lx, true);
+      if (type !== 'lotus' && type !== 'thunder' && type !== 'frost') {
+        loseHeart('魔煞突破剑阵，失一灵心！');
         if (mode !== 'playing') break;
       }
     }
   }
 
-  // 更新墨煞火球（可弹反逆袭重创大妖！）
+  // 更新魔弹
   for (let i = fireballs.length - 1; i >= 0; i--) {
     const fb = fireballs[i];
     fb.phase += dt * 11;
@@ -2098,9 +1729,9 @@ function update(dt, nowMs) {
       if (fb.z <= 0.26 || (boss && Math.hypot(fb.x - boss.x, fb.y - boss.y) < 48)) {
         fireballs.splice(i, 1);
         if (boss) {
-          damageBoss(boss, 2, '铜钟反煞重创 +380！', 380);
+          damageBoss(boss, 2, '莲盾反魔重创 +400！', 400);
         } else {
-          burstPaperFX(fb.x, fb.y, '#F0C24B', 14);
+          burstCelestialFX(fb.x, fb.y, '#5EF0DA', 16);
         }
       }
     } else {
@@ -2109,24 +1740,20 @@ function update(dt, nowMs) {
       fb.y = fb.sy + (fb.ty - fb.sy) * prog;
       if (fb.z >= 1.0) {
         fireballs.splice(i, 1);
-        loseHeart('遭墨煞火球击中！', fb.x, false);
+        loseHeart('遭魔煞火球击中！');
         if (mode !== 'playing') break;
       }
     }
   }
 
   // 特效生命周期
-  for (let i = bolts.length - 1; i >= 0; i--) {
-    bolts[i].t += dt / bolts[i].dur;
-    if (bolts[i].t >= 1) bolts.splice(i, 1);
+  for (let i = rainBolts.length - 1; i >= 0; i--) {
+    rainBolts[i].t += dt / rainBolts[i].dur;
+    if (rainBolts[i].t >= 1) rainBolts.splice(i, 1);
   }
-  for (let i = ribbonTrails.length - 1; i >= 0; i--) {
-    ribbonTrails[i].life -= dt;
-    if (ribbonTrails[i].life <= 0) ribbonTrails.splice(i, 1);
-  }
-  for (let i = slashes.length - 1; i >= 0; i--) {
-    slashes[i].life -= dt;
-    if (slashes[i].life <= 0) slashes.splice(i, 1);
+  for (let i = lotusWaves.length - 1; i >= 0; i--) {
+    lotusWaves[i].life -= dt;
+    if (lotusWaves[i].life <= 0) lotusWaves.splice(i, 1);
   }
   for (let i = shockwaves.length - 1; i >= 0; i--) {
     shockwaves[i].life -= dt;
@@ -2136,28 +1763,9 @@ function update(dt, nowMs) {
     frostMandalas[i].life -= dt;
     if (frostMandalas[i].life <= 0) frostMandalas.splice(i, 1);
   }
-  for (let i = brushMarks.length - 1; i >= 0; i--) {
-    brushMarks[i].life -= dt;
-    if (brushMarks[i].life <= 0) brushMarks.splice(i, 1);
-  }
   for (let i = lightningArcs.length - 1; i >= 0; i--) {
     lightningArcs[i].life -= dt;
     if (lightningArcs[i].life <= 0) lightningArcs.splice(i, 1);
-  }
-  for (let i = halves.length - 1; i >= 0; i--) {
-    const h = halves[i];
-    h.x += h.vx * dt;
-    h.y += h.vy * dt;
-    h.vy += 290 * dt;
-    h.rot += h.vrot * dt;
-    h.life -= dt;
-    if (h.life <= 0) halves.splice(i, 1);
-  }
-  for (let i = stamps.length - 1; i >= 0; i--) {
-    const s = stamps[i];
-    s.life -= dt;
-    s.scale += (1 - s.scale) * Math.min(1, dt * 14);
-    if (s.life <= 0) stamps.splice(i, 1);
   }
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i];
@@ -2170,57 +1778,30 @@ function update(dt, nowMs) {
     if (!p.active) continue;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.vy += 175 * dt;
+    p.vy += 120 * dt;
     p.rot += p.vrot * dt;
     p.life -= dt;
     if (p.life <= 0) p.active = false;
   }
 }
 
-// 渲染辅助：漏怪狐面探头
-function drawFoxTauntPeek(ctx) {
-  if (!foxTaunt.active) return;
-  const p = 1 - foxTaunt.timer / foxTaunt.maxTimer;
-  const lift = p < 0.25 ? p / 0.25 : (p > 0.72 ? (1 - p) / 0.28 : 1);
-  const y = DESIGN_H - 132 + (1 - lift) * 66;
-  ctx.save();
-  ctx.translate(foxTaunt.x, y);
-  drawPaperFox(ctx, 0, 0, 0.78, elapsedTime * 7, 0);
-  if (lift > 0.65) {
-    ctx.fillStyle = '#FAF2DE';
-    ctx.strokeStyle = '#B82B20';
-    ctx.lineWidth = 1.6;
-    ctx.fillRect(24, -44, 54, 24);
-    ctx.strokeRect(24, -44, 54, 24);
-    ctx.fillStyle = '#B82B20';
-    ctx.font = 'bold 12px "Songti SC", serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('嘻嘻~', 51, -32);
-  }
-  ctx.restore();
-}
-
 // 主渲染循环
 function render() {
   const ctx = scaler.ctx;
 
-  // 1. 全屏背景外延（水墨竹林宝塔绯日 / 子时血月平滑叠加）
+  // 1. 全屏九霄青冥云海 / 紫霄天劫底图 + 实时流动云海
   scaler.beginFullBleed();
-  ctx.drawImage(paperBgDay, 0, 0, scaler.view.cssW, scaler.view.cssH);
-  if (nightBlend > 0.01) {
+  ctx.drawImage(bgSkyDay, 0, 0, scaler.view.cssW, scaler.view.cssH);
+  if (stormBlend > 0.01) {
     ctx.save();
-    ctx.globalAlpha = nightBlend;
-    ctx.drawImage(paperBgNight, 0, 0, scaler.view.cssW, scaler.view.cssH);
+    ctx.globalAlpha = stormBlend;
+    ctx.drawImage(bgSkyStorm, 0, 0, scaler.view.cssW, scaler.view.cssH);
     ctx.restore();
   }
+  drawDriftingClouds(ctx, scaler.view.cssW, scaler.view.cssH, elapsedTime, stormBlend);
 
-  // 缓时冷青纱幕 / 锁敌凝神压暗
   if (slowMoTimer > 0) {
-    ctx.fillStyle = `rgba(42, 134, 128, ${Math.min(0.2, slowMoTimer * 0.05)})`;
-    ctx.fillRect(0, 0, scaler.view.cssW, scaler.view.cssH);
-  } else if (mode === 'playing' && lockQueue.length >= 2) {
-    ctx.fillStyle = 'rgba(20, 14, 10, 0.12)';
+    ctx.fillStyle = `rgba(94, 240, 218, ${Math.min(0.16, slowMoTimer * 0.04)})`;
     ctx.fillRect(0, 0, scaler.view.cssW, scaler.view.cssH);
   }
 
@@ -2231,160 +1812,72 @@ function render() {
     ctx.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2);
   }
 
-  // 漂浮水墨竹叶与微光纸尘
+  // 上升星光仙气微尘
   ctx.save();
-  for (let i = 0; i < bambooLeaves.length; i++) {
-    const lf = bambooLeaves[i];
-    ctx.save();
-    ctx.translate(lf.x, lf.y);
-    ctx.rotate(lf.rot);
-    ctx.fillStyle = nightBlend > 0.5 ? 'rgba(232, 184, 96, 0.24)' : 'rgba(54, 62, 50, 0.28)';
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < spiritMotes.length; i++) {
+    const m = spiritMotes[i];
+    ctx.fillStyle = m.gold ? 'rgba(255, 240, 184, 0.52)' : 'rgba(94, 240, 218, 0.45)';
     ctx.beginPath();
-    ctx.moveTo(-lf.len, 0);
-    ctx.quadraticCurveTo(0, -3.2, lf.len, 0);
-    ctx.quadraticCurveTo(0, 3.2, -lf.len, 0);
-    ctx.fill();
-    ctx.restore();
-  }
-  for (let i = 0; i < embers.length; i++) {
-    const em = embers[i];
-    ctx.fillStyle = nightBlend > 0.5 ? 'rgba(248, 206, 118, 0.42)' : 'rgba(196, 138, 48, 0.28)';
-    ctx.beginPath();
-    ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
+    ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 
   if (mode === 'title') {
-    // 首屏：三只折纸鹤翩跹 + 对标 G01 的中央双墨环三剑图腾（居中留白不压任何文字）
-    for (let i = 0; i < titleCranes.length; i++) {
-      const tc = titleCranes[i];
-      const cx = tc.x + Math.sin(elapsedTime * 0.8 + tc.phase) * 14;
-      const cy = tc.y + Math.cos(elapsedTime * 1.05 + tc.phase) * 9;
-      drawPaperCrane(ctx, cx, cy, tc.scale, elapsedTime * 2.2 + tc.phase, 0);
-    }
-    drawTitleEmblem(ctx, DESIGN_W * 0.5, 332, elapsedTime, glowGold, glowJade);
+    // 首屏：青玉周天星盘 + 七星环绕灵剑（100% 仙侠云海图腾！）
+    drawTitleStarCompass(ctx, DESIGN_W * 0.5, 336, elapsedTime, glowCyan, glowGold);
     ctx.restore();
     return;
   }
 
-  // 3. 宣纸飞白剑痕
-  for (let i = 0; i < brushMarks.length; i++) {
-    const b = brushMarks[i];
-    const alpha = Math.max(0, b.life / b.maxLife) * 0.6;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = b.color;
-    ctx.lineWidth = 4.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(b.x0, b.y0);
-    ctx.lineTo(b.x1, b.y1);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 4. 剑龙连穿矿物彩流光飘带 + 实时剑指滑屏流光拖尾（浅纸高对比、夜幕耀流光）
-  const isNight = nightBlend > 0.5;
-  for (let i = 0; i < ribbonTrails.length; i++) {
-    const rt = ribbonTrails[i];
-    const alpha = Math.max(0, rt.life / rt.maxLife);
-    drawTaperedRibbon(
-      ctx,
-      rt.pts,
-      (rt.golden ? 16 : 12) * alpha,
-      rt.golden ? '#B82B20' : '#145850',
-      rt.golden ? '#E89E1E' : '#27A693',
-      '#FFF8DF',
-      alpha * 0.92,
-      isNight
-    );
-  }
-
-  if (cursorTrail.length >= 2) {
-    const isHot = lockQueue.length > 0 || aim.swordSealBonus;
-    drawTaperedRibbon(
-      ctx,
-      cursorTrail,
-      isHot ? 12 : 8.5,
-      isHot ? '#B82B20' : '#145850',
-      isHot ? '#E89E1E' : '#27A693',
-      '#FFF8DF',
-      0.78,
-      isNight
-    );
-  }
-
-  // 寒霜六瓣道纹法阵
+  // 3. 玄冰法阵 & 青莲破云光莲波
   for (let i = 0; i < frostMandalas.length; i++) {
-    drawFrostMandala(ctx, frostMandalas[i], glowFrost);
+    drawFrostMandala(ctx, frostMandalas[i], glowCyan);
+  }
+  for (let i = 0; i < lotusWaves.length; i++) {
+    drawLotusBurstWave(ctx, lotusWaves[i], glowCyan, glowGold);
   }
 
-  // 5. 按景深排序绘制妖邪与道符
+  // 4. 景深排序绘制妖邪与仙缘奇物
   const sorted = enemies.slice().sort((a, b) => a.z - b.z);
   for (let i = 0; i < sorted.length; i++) {
     const e = sorted[i];
     const scale = 0.48 + e.z * 0.78;
     if (e.type === 'boss') {
-      drawBossPuppet(ctx, e, glowGold, glowRed);
-    } else if (e.type === 'crane') {
-      drawPaperCrane(ctx, e.x, e.y, scale, e.phase, e.hitFlash);
+      drawSwordDemonBoss(ctx, e, glowGold, glowViolet, glowCrimson);
+    } else if (e.type === 'crow') {
+      drawDemonCrow(ctx, e.x, e.y, scale, e.phase, e.hitFlash, glowCrimson);
     } else if (e.type === 'fox') {
-      drawPaperFox(ctx, e.x, e.y, scale, e.phase, e.hitFlash);
-    } else if (e.type === 'lantern') {
+      drawSpiritFox(ctx, e.x, e.y, scale, e.phase, e.hitFlash, glowViolet);
+    } else if (e.type === 'cauldron') {
       const chargeRatio = e.fireballTimer < 1.1 ? (1 - e.fireballTimer / 1.1) : 0;
-      drawInkLantern(ctx, e.x, e.y, scale, e.phase, e.hp, e.hitFlash, chargeRatio);
-    } else if (e.type === 'blessing') {
-      drawTalisman(ctx, e.x, e.y, scale, e.phase, 'blessing', glowJade);
+      drawDemonCauldron(ctx, e.x, e.y, scale, e.phase, e.hp, e.hitFlash, chargeRatio, glowViolet, glowCrimson);
     } else if (e.type === 'thunder') {
-      drawTalisman(ctx, e.x, e.y, scale, e.phase, 'thunder', glowRed);
+      drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'thunder', glowGold);
     } else if (e.type === 'frost') {
-      drawTalisman(ctx, e.x, e.y, scale, e.phase, 'frost', glowFrost);
+      drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'frost', glowCyan);
+    } else if (e.type === 'lotus') {
+      drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'lotus', glowCyan);
     }
   }
 
-  // 6. 墨煞火球
+  // 5. 魔煞火球 / 弹反仙珠
   for (let i = 0; i < fireballs.length; i++) {
-    drawFireball(ctx, fireballs[i], glowGold, glowRed);
+    drawCelestialOrb(ctx, fireballs[i], glowCyan, glowCrimson);
   }
 
-  // 7. 裂开飘落纸片半身
-  for (let i = 0; i < halves.length; i++) {
-    const h = halves[i];
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, h.life / h.maxLife);
-    ctx.translate(h.x, h.y);
-    ctx.rotate(h.rot);
-    ctx.scale(h.scale, h.scale);
-    ctx.fillStyle = h.color;
-    ctx.beginPath();
-    ctx.moveTo(0, -19);
-    ctx.lineTo(h.side * 25, -4);
-    ctx.lineTo(h.side * 12, 20);
-    ctx.lineTo(0, 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 8. 连锁引雷多段分叉电弧
+  // 6. 九霄紫金天雷分叉电弧 & 星芒冲击波
   for (let i = 0; i < lightningArcs.length; i++) {
-    drawForkedLightning(ctx, lightningArcs[i], glowGold);
+    drawForkedLightning(ctx, lightningArcs[i], glowGold, glowViolet);
   }
-
-  // 9. 月牙飞白青锋剑气斩
-  for (let i = 0; i < slashes.length; i++) {
-    drawCrescentSlash(ctx, slashes[i], glowGold, glowJade, nightBlend);
-  }
-
-  // 9.5 十字剑芒 + 泼墨有机震荡波
   for (let i = 0; i < shockwaves.length; i++) {
-    drawInkShockwave(ctx, shockwaves[i], glowGold, glowJade, glowRed, nightBlend);
+    drawImpactStar(ctx, shockwaves[i], glowCyan, glowGold, glowCrimson);
   }
 
-  // 10. 直线飞剑 & 曲线七星游龙剑（带石青/赤金矿物彩彗尾！）
-  for (let i = 0; i < bolts.length; i++) {
-    const b = bolts[i];
+  // 7. 万剑归宗天降剑雨
+  for (let i = 0; i < rainBolts.length; i++) {
+    const b = rainBolts[i];
     if (b.t < 0) continue;
     const u = Math.min(1, b.t);
     const tailU = Math.max(0, u - 0.55);
@@ -2393,154 +1886,102 @@ function render() {
     const cx = b.x0 + (b.x1 - b.x0) * u;
     const cy = b.y0 + (b.y1 - b.y0) * u;
     const ang = Math.atan2(b.y1 - b.y0, b.x1 - b.x0);
-    const bPts = [
-      { x: tx0, y: ty0 },
-      { x: (tx0 + cx) * 0.5, y: (ty0 + cy) * 0.5 },
-      { x: cx, y: cy },
-    ];
     drawTaperedRibbon(
       ctx,
-      bPts,
-      b.golden ? 13 : 10,
-      b.golden ? '#B82B20' : '#145850',
-      b.golden ? '#E89E1E' : '#27A693',
-      '#FFF8DF',
-      0.92,
-      isNight
+      [{ x: tx0, y: ty0 }, { x: (tx0 + cx) * 0.5, y: (ty0 + cy) * 0.5 }, { x: cx, y: cy }],
+      14,
+      b.golden ? '#D9921A' : '#1EBBA8',
+      b.golden ? '#FFE082' : '#7BF7EC',
+      '#FFFFFF',
+      0.94
     );
-    drawFlyingSword(ctx, cx, cy, ang, 0.86, b.golden, b.golden ? glowGold : glowJade);
+    drawSpiritSword(ctx, cx, cy, ang, 0.85, b.golden, b.golden ? glowGold : glowCyan);
   }
 
-  for (let i = 0; i < dragonBolts.length; i++) {
-    const db = dragonBolts[i];
-    const u = Math.min(1, Math.max(0, db.t));
-    const inv = 1 - u;
-    const px = inv * inv * db.x0 + 2 * inv * u * db.cx + u * u * db.x1;
-    const py = inv * inv * db.y0 + 2 * inv * u * db.cy + u * u * db.y1;
-    const dx = 2 * inv * (db.cx - db.x0) + 2 * u * (db.x1 - db.cx);
-    const dy = 2 * inv * (db.cy - db.y0) + 2 * u * (db.y1 - db.cy);
-    const ang = Math.atan2(dy, dx);
-    const golden = db.totalCount >= 3 || db.isSwordSeal;
-    if (db.history && db.history.length >= 2) {
+  // 8. 实时游龙本命飞剑群（1 -> 3 -> 5 -> 7 柄拖着长长青金仙气星轨游弋云海！）
+  const activeCount = getActiveSwordCount();
+  const isGoldArray = aim.swordSealBonus || activeCount >= 5 || ultCharge >= 100;
+  for (let i = activeCount - 1; i >= 0; i--) {
+    const sw = spiritSwords[i];
+    const isMain = i === 0;
+    const gold = isGoldArray || (activeCount >= 3 && i % 2 === 1);
+    if (sw.trail.length >= 2) {
       drawTaperedRibbon(
         ctx,
-        db.history,
-        16,
-        golden ? '#B82B20' : '#145850',
-        golden ? '#E89E1E' : '#27A693',
-        '#FFF8DF',
-        0.95,
-        isNight
+        sw.trail,
+        isMain ? 15 : 10,
+        gold ? '#D9921A' : '#189E92',
+        gold ? '#FFE082' : '#5EF0DA',
+        '#FFFFFF',
+        isMain ? 0.94 : 0.78
       );
     }
-    drawFlyingSword(ctx, px, py, ang, 0.96, golden, golden ? glowGold : glowJade);
+    drawSpiritSword(ctx, sw.x, sw.y, sw.angle, isMain ? 0.96 : 0.74, gold, gold ? glowGold : glowCyan);
   }
 
-  // 11. 混合材质粒子特效（炽金流萤火星 + 泼墨飞溅滴 + 菱形剪纸花瓣）
+  // 9. 青莲剑盾护体光莲
+  drawLotusShield(ctx, lotusShield, elapsedTime, glowCyan, glowGold);
+
+  // 10. 星尘与花瓣粒子（additive 熠熠生辉）
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
     const p = particles[i];
     if (!p.active) continue;
     const a = Math.max(0, p.life / p.maxLife);
     ctx.save();
+    ctx.globalAlpha = a;
     ctx.translate(p.x, p.y);
     ctx.rotate(p.rot);
-    if (p.shape === 'ember') {
-      if (isNight) ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = a;
-      ctx.fillStyle = isNight ? p.color : '#E09218';
+    ctx.fillStyle = p.color;
+    if (p.shape === 'star') {
       ctx.beginPath();
-      ctx.moveTo(-p.size * 1.4, 0);
-      ctx.lineTo(0, -p.size * 0.45);
-      ctx.lineTo(p.size * 1.4, 0);
-      ctx.lineTo(0, p.size * 0.45);
-      ctx.closePath();
-      ctx.fill();
-    } else if (p.shape === 'paper') {
-      ctx.globalAlpha = a;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.moveTo(0, -p.size * 0.85);
-      ctx.lineTo(p.size * 0.55, 0);
-      ctx.lineTo(0, p.size * 0.85);
-      ctx.lineTo(-p.size * 0.55, 0);
+      ctx.moveTo(-p.size * 1.4, 0); ctx.lineTo(0, -p.size * 0.42);
+      ctx.lineTo(p.size * 1.4, 0); ctx.lineTo(0, p.size * 0.42);
       ctx.closePath();
       ctx.fill();
     } else {
-      // 泼墨飞溅墨滴
-      ctx.globalAlpha = a * 0.82;
-      ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size * 0.65, p.size * 0.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, p.size * 0.9, p.size * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
+  ctx.restore();
 
-  // 12. 圆形雕纹朱砂印章与描边飘字
-  for (let i = 0; i < stamps.length; i++) {
-    const s = stamps[i];
-    const a = Math.max(0, s.life / s.maxLife);
-    ctx.save();
-    ctx.globalAlpha = a * 0.86;
-    ctx.translate(s.x, s.y);
-    ctx.rotate(s.rot);
-    ctx.scale(s.scale, s.scale);
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.arc(0, 0, 17, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(252, 245, 228, 0.72)';
-    ctx.fill();
-    ctx.fillStyle = s.color;
-    ctx.font = 'bold 18px "Songti SC", "Noto Serif SC", serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(s.char, 0, 1);
-    ctx.restore();
-  }
-
+  // 11. 仙气飘字
   for (let i = 0; i < floaters.length; i++) {
     const f = floaters[i];
     ctx.save();
     ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
     ctx.font = 'bold 15px "Songti SC", "Noto Serif SC", serif';
     ctx.textAlign = 'center';
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = nightBlend > 0.5 ? 'rgba(14, 9, 8, 0.85)' : 'rgba(252, 244, 226, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(6, 16, 24, 0.88)';
     ctx.strokeText(f.text, f.x, f.y);
-    ctx.fillStyle = nightBlend > 0.5 && f.color === '#1E1712' ? '#FCE6A4' : f.color;
+    ctx.fillStyle = f.color;
     ctx.fillText(f.text, f.x, f.y);
     ctx.restore();
   }
 
-  // 13. 点卯锁敌流光曲线丝带与八卦双环锁印
-  drawLockChain(ctx, lockQueue, aim.x, aim.y, elapsedTime, glowGold, glowRed);
-
-  // 14. 主舞台「青金水墨灵手」（开启摄像头隔空手势时直接融入画面施法）
+  // 12. 灵指针星与主舞台星光灵手
   if (gesture.isActive()) {
     const handPts = gesture.getStageHandPoints();
     if (handPts) {
-      drawSpiritHand(ctx, handPts, aim.swordSealBonus, aim.tension, nightBlend, glowJade, glowGold);
+      drawCelestialHand(ctx, handPts, aim.swordSealBonus, aim.tension, glowCyan, glowGold);
     }
   }
+  drawGuideStar(ctx, aim, elapsedTime, glowCyan, glowGold);
 
-  // 15. 准星与七星流光飞剑阵
-  drawSwordFormation(
-    ctx, aim, lockQueue.length, ultCharge >= 100, slowMoTimer > 0,
-    elapsedTime, nightBlend, glowJade, glowGold
-  );
-
-  // 16. 漏怪狐面探头嘲讽 & 泼墨飞白挥毫剑招破空字
-  drawFoxTauntPeek(ctx);
-  drawCalloutCutIn(ctx, calloutBanner, DESIGN_W, DESIGN_H, glowGold);
+  // 13. 剑诀云霓破空字
+  drawCutInCalligraphy(ctx, cutInBanner, DESIGN_W, DESIGN_H, glowCyan, glowGold);
 
   ctx.restore();
 
-  // 全屏闪光
   if (flashAlpha > 0.01) {
     scaler.beginFullBleed();
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = flashAlpha;
     ctx.fillStyle = flashColor;
     ctx.fillRect(0, 0, scaler.view.cssW, scaler.view.cssH);
@@ -2548,7 +1989,7 @@ function render() {
   }
 }
 
-// 主动画循环 + S5 生命周期严谨托管（try/finally 保底，单帧异常永不锁死主循环）
+// 主动画循环（try/finally 保底 + 生命周期防卡死唤醒）
 let rafId = 0;
 let lastFrameMs = 0;
 let lifecyclePaused = false;
@@ -2564,7 +2005,7 @@ function loop(nowMs) {
     update(dt, nowMs);
     render();
   } catch (_) {
-    // 防御单帧意外异常导致 rAF 断链卡死
+    // 防御单帧异常中断主循环
   } finally {
     if (!lifecyclePaused) {
       rafId = window.requestAnimationFrame(loop);
