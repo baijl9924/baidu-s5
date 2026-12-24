@@ -107,6 +107,7 @@
       'btn-tal-left', 'btn-tal-right', 'btn-tal-sell', 'btn-tal-close',
       'score-machine', 'hud-hand-name', 'hud-hand-level', 'btn-oath', 'equation-row',
       'oath-confirm-bar', 'oath-confirm-text', 'btn-oath-cancel',
+      'desktop-rail-extras', 'desktop-hand-ref-list', 'btn-rail-hands',
       'eq-chips-box', 'eq-mult-box', 'eq-total-box',
       'hud-chips', 'hud-mult', 'hud-hand-total', 'hud-total-tag',
       'table-open-zone', 'speedup-pill',
@@ -772,14 +773,18 @@
 
   function computeTileSize(zoneW, zoneH, count) {
     var n = Math.max(5, count || 7);
-    var gap = clamp(Math.floor(zoneW * 0.012), 4, 8);
-    var maxW = Math.floor((zoneW - gap * (n - 1) - 4) / n);
-    var w = clamp(maxW, 40, 62);
+    var isWide = (zoneW >= 540 && zoneH >= 280);
+    var gap = isWide ? clamp(Math.floor(zoneW * 0.015), 10, 16) : clamp(Math.floor(zoneW * 0.012), 4, 8);
+    var padX = isWide ? 18 : 4;
+    var maxW = Math.floor((zoneW - gap * (n - 1) - padX) / n);
+    var wCap = isWide ? 96 : 62;
+    var w = clamp(maxW, 40, wCap);
     var h = Math.floor(w * 1.48);
-    var hRatio = zoneH < 250 ? 0.36 : 0.40;
+    var hRatio = zoneH < 250 ? 0.36 : (isWide ? 0.37 : 0.40);
+    var hCap = isWide ? 142 : 90;
     var maxH = Math.floor(zoneH * hRatio);
     if (h > maxH) {
-      h = clamp(maxH, 54, 90);
+      h = clamp(maxH, 54, hCap);
       w = Math.floor(h / 1.48);
     }
     return { w: w, h: h, gap: gap };
@@ -1034,6 +1039,7 @@
     syncPlayBgmMood();
     updatePlayHUD();
     renderTalismanStrip('play');
+    renderDesktopHandRef(null);
     updateHandPreview();
     renderFirstHandGuide();
     saveRecordIfBetter();
@@ -1145,7 +1151,8 @@
     var sz = computeTileSize(rect.w, rect.h, Math.max(7, count));
     var totalW = count * sz.w + Math.max(0, count - 1) * sz.gap;
     var startX = rect.x + (rect.w - totalW) * 0.5 + sz.w * 0.5;
-    var baseY = rect.y + rect.h - sz.h * 0.5 - 22;
+    var isWideZone = (rect.w >= 540 && rect.h >= 280);
+    var baseY = rect.y + rect.h - sz.h * 0.5 - (isWideZone ? 28 : 22);
 
     var i, tile, vis, isSel, arcOffset, tilt;
     for (i = 0; i < count; i++) {
@@ -1184,7 +1191,7 @@
         tileVisuals[tile.uid] = vis;
       }
       vis.tx = startX + i * (sz.w + sz.gap);
-      vis.ty = baseY + arcOffset - (isSel ? (rect.h < 250 ? 15 : 22) : 0);
+      vis.ty = baseY + arcOffset - (isSel ? (rect.h < 250 ? 15 : (isWideZone ? 26 : 22)) : 0);
       vis.trot = isSel ? tilt * 0.45 : tilt;
       vis.w = sz.w;
       vis.h = sz.h;
@@ -1629,6 +1636,7 @@
       if (dom['btn-play']) {
         dom['btn-play'].classList.remove('is-rule-warn');
       }
+      highlightDesktopHandRef(null);
       snapEquationDisplay(0, 0, 0);
       return;
     }
@@ -1654,6 +1662,7 @@
       }
       dom['hud-hand-level'].textContent = 'Lv.' + evalRes.level;
       dom['hud-hand-level'].classList.remove('hidden');
+      highlightDesktopHandRef(evalRes.isFiveKind ? 'four_kind' : evalRes.typeId);
       setEquationBoostClasses(false, false, false);
       snapEquationDisplay(evalRes.baseChips, evalRes.baseMult, baseTotal);
       return;
@@ -1667,6 +1676,7 @@
     }
     dom['hud-hand-level'].textContent = 'Lv.' + evalRes.level;
     dom['hud-hand-level'].classList.remove('hidden');
+    highlightDesktopHandRef(evalRes.isFiveKind ? 'four_kind' : evalRes.typeId);
 
     /* Keep left-hand Chips * Mult strictly consistent with right-hand Total */
     var effChips = preview.chips;
@@ -3328,6 +3338,46 @@
     }
   }
 
+  var desktopHandRows = {};
+
+  function renderDesktopHandRef(activeHandId) {
+    var list = dom['desktop-hand-ref-list'];
+    if (!list) {
+      return;
+    }
+    list.innerHTML = '';
+    desktopHandRows = {};
+    var i, def, stats, row;
+    for (i = 0; i < Data.HAND_TYPES.length; i++) {
+      def = Data.HAND_TYPES[i];
+      stats = Data.getHandStats(def.id, state.handLevels);
+      row = document.createElement('div');
+      row.className = 'rail-hand-row' + (activeHandId === def.id ? ' is-active' : '');
+      row.setAttribute('title', def.name + '：' + def.shortDesc);
+      row.innerHTML =
+        '<div class="rail-hand-left">' +
+          '<span class="rail-hand-name">' + def.name + '</span>' +
+          '<span class="rail-hand-lv' + (stats.level > 1 ? ' is-up' : '') + '">Lv.' + stats.level + '</span>' +
+        '</div>' +
+        '<div class="rail-hand-score"><span class="hg-c">' + stats.baseChips + '</span><span class="rail-hand-x">×</span><span class="hg-m">' + stats.baseMult + '</span></div>';
+      list.appendChild(row);
+      desktopHandRows[def.id] = row;
+    }
+  }
+
+  function highlightDesktopHandRef(activeHandId) {
+    var k;
+    for (k in desktopHandRows) {
+      if (desktopHandRows.hasOwnProperty(k) && desktopHandRows[k]) {
+        if (k === activeHandId) {
+          desktopHandRows[k].classList.add('is-active');
+        } else {
+          desktopHandRows[k].classList.remove('is-active');
+        }
+      }
+    }
+  }
+
   function openHandsGuide() {
     Audio.playButton();
     hideToast();
@@ -4053,38 +4103,40 @@
 
     /* Jade Badge Pill (Top-right) */
     if (jDef) {
-      var bw = 15;
-      var bh = 15;
+      var bw = w >= 72 ? 20 : 15;
+      var bh = w >= 72 ? 20 : 15;
       c.fillStyle = jDef.border;
-      drawRoundedRect(c, hw - bw - 3, -hh + 3, bw, bh, 4);
+      drawRoundedRect(c, hw - bw - 4, -hh + 4, bw, bh, w >= 72 ? 5 : 4);
       c.fill();
       c.fillStyle = '#121a16';
-      c.font = '900 10px -apple-system, "PingFang SC", sans-serif';
+      c.font = '900 ' + (w >= 72 ? 12 : 10) + 'px -apple-system, "PingFang SC", sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(jDef.badge, hw - bw * 0.5 - 3, -hh + bh * 0.5 + 3.5);
+      c.fillText(jDef.badge, hw - bw * 0.5 - 4, -hh + bh * 0.5 + 4.5);
     }
 
     /* Smart-Hint Anchor Badge (Bottom-left) when highlighted by [H] */
     if (isHintAnchor && !isSel && !isSealed) {
+      var hbw = w >= 72 ? 20 : 15;
+      var hbh = w >= 72 ? 18 : 14;
       c.fillStyle = '#0f3f4a';
-      drawRoundedRect(c, -hw + 3, hh - 17, 15, 14, 4);
+      drawRoundedRect(c, -hw + 4, hh - hbh - 4, hbw, hbh, 4);
       c.fill();
       c.strokeStyle = '#5de8ff';
-      c.lineWidth = 1;
+      c.lineWidth = 1.2;
       c.stroke();
       c.fillStyle = '#d6fbff';
-      c.font = '900 9.5px -apple-system, "PingFang SC", sans-serif';
+      c.font = '900 ' + (w >= 72 ? 11.5 : 9.5) + 'px -apple-system, "PingFang SC", sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('荐', -hw + 10.5, hh - 9.5);
+      c.fillText('荐', -hw + 4 + hbw * 0.5, hh - 4 - hbh * 0.5 + 0.5);
     }
 
     /* Scoring Hint Dot when selected (never on sealed tiles) */
     if (isSel && isScoringHint && !isSealed) {
       c.fillStyle = '#39c983';
       c.beginPath();
-      c.arc(-hw + 8, hh - 8, 3.2, 0, Math.PI * 2);
+      c.arc(-hw + (w >= 72 ? 10 : 8), hh - (w >= 72 ? 10 : 8), w >= 72 ? 4.4 : 3.2, 0, Math.PI * 2);
       c.fill();
     }
 
@@ -4102,7 +4154,7 @@
       c.moveTo(hw - 6, -hh + 6); c.lineTo(-hw + 6, hh - 6);
       c.stroke();
       c.fillStyle = '#ffe5e5';
-      c.font = '900 12px -apple-system, "PingFang SC", sans-serif';
+      c.font = '900 ' + (w >= 72 ? 16 : 12) + 'px -apple-system, "PingFang SC", sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillText('封', 0, 0);
@@ -4119,11 +4171,11 @@
 
     /* Subtle Desktop Key Index (only on fine-pointer desktop) */
     if (keyIdx > 0 && isFinePointerDevice() && stageW >= 410 && state.screen === 'play') {
-      c.fillStyle = 'rgba(229, 183, 90, 0.58)';
-      c.font = '700 9px monospace';
+      c.fillStyle = 'rgba(235, 198, 114, 0.78)';
+      c.font = '800 ' + (w >= 72 ? 12 : 10) + 'px monospace';
       c.textAlign = 'center';
       c.textBaseline = 'top';
-      c.fillText(String(keyIdx), 0, hh + depth + 4);
+      c.fillText(String(keyIdx), 0, hh + depth + 5);
     }
 
     c.restore();
@@ -4303,8 +4355,8 @@
         drawRoundedRect(c, sx + i * (sz.w + gap), trayY - sz.h * 0.5, sz.w, sz.h, 8);
         c.stroke();
       }
-      c.fillStyle = 'rgba(246, 224, 162, 0.78)';
-      c.font = '700 11px -apple-system, "PingFang SC", sans-serif';
+      c.fillStyle = 'rgba(246, 224, 162, 0.82)';
+      c.font = '700 ' + (rect.w >= 540 ? 14 : 12) + 'px -apple-system, "PingFang SC", sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillText('落筹计分区 · 逐枚点名叠倍', cx, trayY);
@@ -4312,26 +4364,36 @@
   }
 
   function renderTitleScene(c) {
-    var isLandscape = stageW > stageH * 1.3;
-    var cx = isLandscape ? stageW * 0.525 : stageW * 0.5;
-    var cy = isLandscape ? stageH * 0.48 : stageH * 0.25;
+    var isDesktopWide = (stageW >= 900 && stageH >= 520);
+    var isLandscape = !isDesktopWide && (stageW > stageH * 1.3);
+    var cx = isDesktopWide ? stageW * 0.5 : (isLandscape ? stageW * 0.525 : stageW * 0.5);
+    var cy = isDesktopWide ? stageH * 0.34 : (isLandscape ? stageH * 0.48 : stageH * 0.25);
     c.save();
     c.translate(cx, cy);
     c.rotate(animTime * 0.12);
-    c.strokeStyle = isLandscape ? 'rgba(229, 183, 90, 0.12)' : 'rgba(229, 183, 90, 0.16)';
-    c.lineWidth = 1.4;
+    c.strokeStyle = isDesktopWide ? 'rgba(229, 183, 90, 0.18)' : (isLandscape ? 'rgba(229, 183, 90, 0.12)' : 'rgba(229, 183, 90, 0.16)');
+    c.lineWidth = isDesktopWide ? 1.8 : 1.4;
     c.beginPath();
-    c.arc(0, 0, isLandscape ? 94 : Math.min(stageW * 0.34, 134), 0, Math.PI * 2);
+    c.arc(0, 0, isDesktopWide ? 210 : (isLandscape ? 94 : Math.min(stageW * 0.34, 134)), 0, Math.PI * 2);
     c.stroke();
     c.beginPath();
-    c.arc(0, 0, isLandscape ? 68 : Math.min(stageW * 0.25, 98), 0, Math.PI * 2);
+    c.arc(0, 0, isDesktopWide ? 156 : (isLandscape ? 68 : Math.min(stageW * 0.25, 98)), 0, Math.PI * 2);
     c.stroke();
     c.restore();
 
-    var tileW = isLandscape ? 38 : 44;
-    var tileH = isLandscape ? 56 : 65;
-    var tileAlpha = isLandscape ? 0.42 : 0.48;
-    var tileGlow = isLandscape ? 0.14 : 0.26;
+    var tileW = isDesktopWide ? 68 : (isLandscape ? 38 : 44);
+    var tileH = isDesktopWide ? 100 : (isLandscape ? 56 : 65);
+    var tileAlpha = isDesktopWide ? 0.56 : (isLandscape ? 0.42 : 0.48);
+    var tileGlow = isDesktopWide ? 0.28 : (isLandscape ? 0.14 : 0.26);
+
+    /* Desktop widescreen: grand wide canopy framing both sides of the crest */
+    var desktopArc = [
+      { ox: -355, oy: 42,   rot: -0.26 },
+      { ox: -235, oy: -58,  rot: -0.14 },
+      { ox: 0,    oy: -128, rot: 0.02 },
+      { ox: 235,  oy: -58,  rot: 0.14 },
+      { ox: 355,  oy: 42,   rot: 0.26 }
+    ];
 
     /* Portrait: wide upper/outer canopy halo above subtitle & feature pills */
     var portraitArc = [
@@ -4354,7 +4416,12 @@
     var i, item, tx, ty, trot, vis;
     for (i = 0; i < titleShowcaseTiles.length; i++) {
       item = titleShowcaseTiles[i];
-      if (isLandscape) {
+      if (isDesktopWide) {
+        var dSlot = desktopArc[i];
+        tx = cx + dSlot.ox;
+        ty = cy + dSlot.oy + Math.sin(animTime * 1.3 + item.ph) * 7;
+        trot = dSlot.rot + Math.sin(animTime * 0.8 + item.ph) * 0.025;
+      } else if (isLandscape) {
         var lSlot = landscapeArc[i];
         tx = cx + lSlot.ox;
         ty = cy + lSlot.oy + Math.sin(animTime * 1.45 + item.ph) * 5;
@@ -4996,7 +5063,8 @@
     var useSwipeBand = !!(isSwiping || swipeActive);
     var rect = getTableRect();
     var sz = computeTileSize(rect.w, rect.h, Math.max(7, state.hand.length));
-    var baseY = rect.y + rect.h - sz.h * 0.5 - 22;
+    var isWideZone = (rect.w >= 540 && rect.h >= 280);
+    var baseY = rect.y + rect.h - sz.h * 0.5 - (isWideZone ? 28 : 22);
 
     var i, tile, vis, hw, hh, restY, isCurHov;
     for (i = state.hand.length - 1; i >= 0; i--) {
@@ -5284,6 +5352,9 @@
 
     /* Play HUD Buttons */
     dom['btn-hands'].addEventListener('click', openHandsGuide);
+    if (dom['btn-rail-hands']) {
+      dom['btn-rail-hands'].addEventListener('click', openHandsGuide);
+    }
     dom['btn-settings'].addEventListener('click', openSettingsModal);
     dom['btn-mute'].addEventListener('click', function () {
       Audio.unlock();

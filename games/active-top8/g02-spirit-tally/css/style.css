@@ -178,8 +178,8 @@ button:focus-visible {
 /* Reusable Brass Buttons */
 .icon-btn {
   pointer-events: auto;
-  min-width: 32px;
-  height: 32px;
+  min-width: 36px;
+  height: 36px;
   padding: 0 8px;
   border-radius: 9px;
   background: linear-gradient(180deg, rgba(22, 66, 50, 0.94), rgba(10, 36, 27, 0.96));
@@ -224,15 +224,15 @@ button:focus-visible {
 
 .mini-btn {
   pointer-events: auto;
-  min-width: 34px;
-  min-height: 32px;
-  height: 32px;
+  min-width: 36px;
+  min-height: 36px;
+  height: 36px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: rgba(14, 48, 36, 0.92);
   border: 1px solid rgba(229, 183, 90, 0.44);
   color: var(--ivory);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -263,7 +263,7 @@ button:focus-visible {
 }
 
 .btn-hands-lbl {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   display: none;
@@ -369,7 +369,7 @@ button:focus-visible {
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
-  padding-right: calc(var(--safe-right) + 104px);
+  padding-right: calc(var(--safe-right) + 118px);
 }
 
 .title-center {
@@ -425,12 +425,10 @@ button:focus-visible {
 .game-subtitle {
   margin: 10px 0 18px;
   font-size: 12px;
-  font-size: clamp(11px, 3vw, 12.5px);
   line-height: 1.5;
   color: var(--ivory-soft);
-  max-width: 356px;
-  white-space: nowrap;
-  padding: 5px 12px;
+  max-width: 364px;
+  padding: 6px 13px;
   border-radius: 999px;
   background: rgba(6, 23, 17, 0.68);
   border: 1px solid rgba(229, 183, 90, 0.25);
@@ -441,17 +439,17 @@ button:focus-visible {
   flex-wrap: wrap;
   justify-content: center;
   gap: 7px;
-  max-width: 340px;
+  max-width: 360px;
 }
 
 .pillar-chip {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ivory);
   background: rgba(8, 32, 24, 0.84);
   border: 1px solid rgba(229, 183, 90, 0.34);
   border-radius: 999px;
-  padding: 5px 10px;
+  padding: 5px 11px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -500,7 +498,7 @@ button:focus-visible {
 
 .btn-sub-text {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: rgba(255, 241, 206, 0.88);
   letter-spacing: 0.04em;
@@ -510,21 +508,11 @@ button:focus-visible {
 .screen-play {
   padding-bottom: var(--bottom-guard);
   justify-content: flex-start;
+  gap: 5px;
 }
 
-.play-left-col {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.play-right-col {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  padding-left: var(--side-pad-left);
-  padding-right: var(--side-pad-right);
+.desktop-rail-extras {
+  display: none;
 }
 
 /* Top bar with strict Baidu 116x56 capsule avoidance on mobile & >=12px gap to dealer-card */
@@ -532,7 +520,7 @@ button:focus-visible {
   padding-top: calc(var(--safe-top) + 8px);
   padding-left: var(--side-pad-left);
   padding-right: calc(var(--safe-right) + 118px);
-  padding-bottom: 8px;
+  padding-bottom: 4px;
 }
 
 .top-bar-inner {
@@ -545,13 +533,13 @@ button:focus-visible {
 
 .stage-pill {
   pointer-events: auto;
-  height: 32px;
+  height: 36px;
   padding: 0 9px;
   border-radius: 10px;
   background: linear-gradient(180deg, rgba(16, 52, 39, 0.94), rgba(8, 29, 22, 0.96));
   border: 1px solid rgba(229, 183, 90, 0.52);
   color: var(--gold-bright);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
@@ -615,7 +603,7 @@ button:focus-visible {
 }
 
 .dealer-name {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   color: var(--gold-bright);
   flex-shrink: 0;
@@ -624,7 +612,7 @@ button:focus-visible {
 .dealer-rule {
   pointer-events: auto;
   cursor: help;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ivory-soft);
   white-space: nowrap;
   overflow: hidden;
@@ -639,9 +627,9 @@ button:focus-visible {
 }
 
 .res-pill {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -757,14 +745,13 @@ button:focus-visible {
 }
 
 .score-sep {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ivory-muted);
   flex-shrink: 0;
 }
 
 .score-target {
   font-size: 12px;
-  font-size: clamp(11px, 3vw, 12px);
   font-weight: 700;
   color: var(--ivory-soft);
   overflow: hidden;
@@ -774,9 +761,9 @@ button:focus-visible {
 
 .dealer-quote {
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.3;
-  color: rgba(246, 224, 162, 0.86);
+  color: rgba(246, 224, 162, 0.88);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -796,12 +783,12 @@ button:focus-visible {
 
 .sealed-banner {
   margin-top: 4px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   border-radius: 6px;
   background: rgba(239, 71, 71, 0.2);
   border: 1px solid rgba(239, 71, 71, 0.55);
   color: #ffb0b0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-align: center;
 }
@@ -823,7 +810,7 @@ button:focus-visible {
 .tal-slot {
   pointer-events: auto;
   position: relative;
-  height: 56px;
+  height: 60px;
   border-radius: 10px;
   background: rgba(7, 26, 20, 0.72);
   border: 1px dashed rgba(229, 183, 90, 0.44);
@@ -841,7 +828,7 @@ button:focus-visible {
   opacity: 1;
   color: rgba(246, 226, 166, 0.80);
   border-color: rgba(229, 183, 90, 0.44);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -892,7 +879,7 @@ button:focus-visible {
 
 .tal-name {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--ivory);
   white-space: nowrap;
@@ -903,7 +890,7 @@ button:focus-visible {
 
 .tal-live {
   margin-top: 1px;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--gold-bright);
@@ -949,12 +936,12 @@ button:focus-visible {
   top: -16px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 6px;
   background: #231108;
   border: 1px solid var(--gold-bright);
   color: var(--gold-bright);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
   white-space: nowrap;
   pointer-events: none;
@@ -988,18 +975,18 @@ button:focus-visible {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 7px;
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.42;
   color: var(--ivory-soft);
 }
 
 .insp-text strong {
   color: var(--gold-bright);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .insp-lore {
-  font-size: 10px;
+  font-size: 12px;
   color: #e8cb80;
   font-style: italic;
   letter-spacing: 0.03em;
@@ -1060,16 +1047,16 @@ button:focus-visible {
 .oath-btn {
   pointer-events: auto;
   flex-shrink: 0;
-  min-width: 68px;
-  min-height: 32px;
-  height: 32px;
-  padding: 0 10px;
+  min-width: 72px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid rgba(255, 114, 98, 0.78);
   background: linear-gradient(180deg, rgba(132, 27, 27, 0.92), rgba(76, 14, 18, 0.96));
   color: #ffe8a8;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.03em;
   box-shadow: 0 0 10px rgba(239, 71, 71, 0.32);
@@ -1131,7 +1118,7 @@ button:focus-visible {
 }
 
 .oath-confirm-text {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.32;
   color: #ffe3b8;
@@ -1141,15 +1128,16 @@ button:focus-visible {
 
 .oath-cancel-btn {
   flex-shrink: 0;
-  min-width: 44px;
-  height: 32px;
+  min-width: 48px;
+  height: 36px;
+  min-height: 36px;
   border-color: rgba(255, 160, 144, 0.55);
   background: rgba(34, 16, 18, 0.92);
   color: #ffd6cc;
 }
 
 .hand-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   color: var(--ivory);
   letter-spacing: 0.03em;
@@ -1163,10 +1151,10 @@ button:focus-visible {
 }
 
 .hand-level {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   background: rgba(229, 183, 90, 0.22);
   border: 1px solid rgba(229, 183, 90, 0.55);
@@ -1256,9 +1244,9 @@ button:focus-visible {
 }
 
 .eq-tag {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  opacity: 0.85;
+  opacity: 0.88;
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -1275,7 +1263,6 @@ button:focus-visible {
 
 .eq-val.is-compact {
   font-size: 12px;
-  font-size: clamp(11px, 3.1vw, 13px);
 }
 
 .eq-op {
@@ -1289,7 +1276,9 @@ button:focus-visible {
 .table-open-zone {
   position: relative;
   flex: 1 1 auto;
-  min-height: 180px;
+  min-height: 150px;
+  margin-left: var(--side-pad-left);
+  margin-right: var(--side-pad-right);
   pointer-events: none;
 }
 
@@ -1298,12 +1287,12 @@ button:focus-visible {
   top: 6px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 3px 11px;
+  padding: 4px 12px;
   border-radius: 999px;
   background: rgba(12, 38, 29, 0.92);
   border: 1px solid var(--gold-bright);
   color: var(--gold-bright);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
@@ -1343,12 +1332,12 @@ button:focus-visible {
 
 .guide-step-badge {
   flex-shrink: 0;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: rgba(245, 185, 59, 0.24);
   border: 1px solid rgba(250, 224, 148, 0.72);
   color: var(--gold-bright);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
@@ -1359,7 +1348,7 @@ button:focus-visible {
   align-items: center;
   flex-wrap: wrap;
   gap: 2px 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.32;
   color: var(--ivory-soft);
@@ -1384,7 +1373,7 @@ button:focus-visible {
 
 .guide-arrow {
   color: rgba(229, 183, 90, 0.7);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 900;
 }
 
@@ -1396,18 +1385,18 @@ button:focus-visible {
 }
 
 .guide-hands-btn {
-  min-width: 38px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 6px;
+  min-width: 40px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 7px;
   color: #8ee7ff;
   border-color: rgba(93, 232, 255, 0.48);
 }
 
 .guide-next-btn {
-  min-width: 48px;
-  height: 30px;
-  min-height: 30px;
+  min-width: 50px;
+  height: 36px;
+  min-height: 36px;
   background: linear-gradient(180deg, #c9362e 0%, #981d1a 100%);
   border-color: var(--gold-bright);
   color: #fff9e6;
@@ -1415,10 +1404,10 @@ button:focus-visible {
 }
 
 .guide-skip-btn {
-  min-width: 38px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 6px;
+  min-width: 40px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 7px;
   color: var(--gold-bright);
 }
 
@@ -1478,21 +1467,21 @@ button:focus-visible {
 }
 
 .fate-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   color: #e4c7ff;
   white-space: nowrap;
 }
 
 .fate-target-info {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--gold-bright);
   white-space: nowrap;
 }
 
 .fate-sub-note {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: #cbb4e8;
   line-height: 1.25;
@@ -1553,13 +1542,13 @@ button:focus-visible {
 }
 
 .fate-card-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--ivory);
 }
 
 .fate-card-sub {
-  font-size: 10px;
+  font-size: 12px;
   color: #cbd5e1;
   line-height: 1.3;
   text-wrap: pretty;
@@ -1577,13 +1566,13 @@ button:focus-visible {
 
 .fate-act-btn {
   flex: 1 1 0;
-  min-height: 32px;
-  height: 32px;
-  border-radius: 6px;
+  min-height: 36px;
+  height: 36px;
+  border-radius: 7px;
   background: linear-gradient(180deg, #9353d3, #662ea3);
   border: 1px solid rgba(235, 208, 255, 0.55);
   color: #fff;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -1607,7 +1596,8 @@ button:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  margin-bottom: 7px;
+  margin-left: var(--side-pad-left);
+  margin-right: var(--side-pad-right);
   padding: 4px 6px;
   border-radius: 9px;
   background: rgba(6, 23, 17, 0.78);
@@ -1615,7 +1605,7 @@ button:focus-visible {
 }
 
 .deck-pill, .select-pill {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--ivory-soft);
@@ -1625,11 +1615,11 @@ button:focus-visible {
 
 .deck-pill-btn {
   pointer-events: auto;
-  min-width: 64px;
-  min-height: 32px;
-  height: 32px;
+  min-width: 68px;
+  min-height: 36px;
+  height: 36px;
   padding: 0 7px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: rgba(14, 48, 36, 0.9);
   border: 1px solid rgba(229, 183, 90, 0.42);
   color: var(--ivory);
@@ -1657,7 +1647,7 @@ button:focus-visible {
 
 .hand-tool-btns .mini-btn {
   padding: 0 7px;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 /* Bottom Action Dock */
@@ -1665,6 +1655,8 @@ button:focus-visible {
   display: grid;
   grid-template-columns: 1fr 1.35fr 1fr;
   gap: 8px;
+  margin-left: var(--side-pad-left);
+  margin-right: var(--side-pad-right);
 }
 
 .act-btn {
@@ -1746,7 +1738,7 @@ button:focus-visible {
 }
 
 .act-count {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: rgba(255, 244, 218, 0.88);
@@ -1754,10 +1746,12 @@ button:focus-visible {
 
 .kbd-hint {
   display: none;
-  margin-top: 6px;
+  margin-top: 4px;
+  margin-left: var(--side-pad-left);
+  margin-right: var(--side-pad-right);
   text-align: center;
-  font-size: 10px;
-  color: rgba(215, 204, 176, 0.72);
+  font-size: 12px;
+  color: rgba(215, 204, 176, 0.78);
   letter-spacing: 0.02em;
 }
 
@@ -1776,7 +1770,7 @@ button:focus-visible {
   gap: 8px;
   padding-top: calc(var(--safe-top) + 10px);
   padding-left: var(--side-pad-left);
-  padding-right: calc(var(--safe-right) + 104px);
+  padding-right: calc(var(--safe-right) + 118px);
 }
 
 .shop-head-left {
@@ -1796,11 +1790,11 @@ button:focus-visible {
 .shop-bounty-bar {
   margin-left: var(--side-pad-left);
   margin-right: var(--side-pad-right);
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: rgba(57, 201, 131, 0.14);
   border: 1px solid rgba(57, 201, 131, 0.42);
-  font-size: 11px;
+  font-size: 12px;
   color: #9bf2c3;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1816,7 +1810,7 @@ button:focus-visible {
 }
 
 .shop-whisper {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: #e6d8b3;
   font-style: italic;
@@ -1849,12 +1843,12 @@ button:focus-visible {
 }
 
 .next-tag {
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 5px;
   background: rgba(239, 71, 71, 0.25);
   border: 1px solid rgba(239, 71, 71, 0.55);
   color: #ffb1b1;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -1866,15 +1860,15 @@ button:focus-visible {
 }
 
 .next-rule {
-  margin-top: 3px;
-  font-size: 11px;
+  margin-top: 4px;
+  font-size: 12px;
   color: var(--ivory-soft);
 }
 
 .next-taunt {
-  margin-top: 3px;
-  font-size: 10px;
-  line-height: 1.32;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.35;
   color: rgba(250, 224, 148, 0.88);
   font-style: italic;
 }
@@ -1890,11 +1884,11 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--gold-bright);
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .shop-sec-tip {
@@ -2004,21 +1998,21 @@ button:focus-visible {
 }
 
 .merch-name {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   color: var(--ivory);
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .merch-tag {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--gold-bright);
 }
 
 .merch-desc {
-  font-size: 10px;
-  line-height: 1.38;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--ivory-soft);
   flex: 1 1 auto;
   text-wrap: pretty;
@@ -2029,10 +2023,10 @@ button:focus-visible {
 
 .merch-price {
   margin-top: 2px;
-  padding: 4px 6px;
+  padding: 5px 6px;
   border-radius: 7px;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   background: rgba(245, 185, 59, 0.2);
@@ -2086,12 +2080,12 @@ button:focus-visible {
 
 .result-badge {
   display: inline-block;
-  padding: 3px 12px;
+  padding: 4px 14px;
   border-radius: 999px;
   background: rgba(246, 203, 90, 0.2);
   border: 1px solid var(--gold-main);
   color: var(--gold-bright);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
 }
@@ -2105,8 +2099,8 @@ button:focus-visible {
 
 .result-desc {
   margin: 0 0 14px;
-  font-size: 12px;
-  line-height: 1.52;
+  font-size: 13px;
+  line-height: 1.54;
   color: var(--ivory-soft);
   text-wrap: pretty;
   word-break: normal;
@@ -2117,19 +2111,19 @@ button:focus-visible {
 .result-quote {
   display: block;
   margin-top: 6px;
-  padding: 5px 8px;
+  padding: 6px 9px;
   border-radius: 8px;
   background: rgba(5, 19, 14, 0.72);
   border: 1px solid rgba(229, 183, 90, 0.28);
   color: var(--gold-bright);
-  font-size: 11px;
+  font-size: 12px;
   font-style: italic;
 }
 
 .result-tip {
   display: block;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: #a4e8c4;
   font-weight: 700;
 }
@@ -2154,7 +2148,7 @@ button:focus-visible {
 }
 
 .stat-label {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ivory-muted);
 }
 
@@ -2257,26 +2251,27 @@ button:focus-visible {
 }
 
 .setting-name {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ivory);
 }
 
 .setting-sub {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ivory-muted);
   margin-top: 2px;
+  line-height: 1.35;
 }
 
 .switch-btn {
-  min-width: 56px;
-  min-height: 34px;
-  height: 34px;
+  min-width: 60px;
+  min-height: 36px;
+  height: 36px;
   border-radius: 999px;
   background: rgba(95, 118, 108, 0.35);
   border: 1px solid rgba(152, 171, 159, 0.45);
   color: var(--ivory-soft);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -2310,28 +2305,29 @@ button:focus-visible {
 }
 
 .guide-section-title {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--gold-bright);
-  margin: 6px 0 6px;
+  margin: 8px 0 6px;
 }
 
 .hands-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-bottom: 10px;
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
 .hand-guide-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 9px;
+  gap: 8px;
+  padding: 7px 10px;
   border-radius: 8px;
   background: rgba(5, 20, 15, 0.78);
-  border: 1px solid rgba(229, 183, 90, 0.22);
-  font-size: 11px;
+  border: 1px solid rgba(229, 183, 90, 0.24);
+  font-size: 12.5px;
 }
 
 .hand-guide-row.secret-tier {
@@ -2343,29 +2339,32 @@ button:focus-visible {
 .hg-left {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
 }
 
 .hg-name {
   font-weight: 800;
   color: var(--ivory);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
 .hg-lv {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--gold-bright);
   font-weight: 700;
 }
 
 .hg-desc {
   color: var(--ivory-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .hg-score {
   font-weight: 800;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2376,24 +2375,25 @@ button:focus-visible {
 .jades-guide {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .jade-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 9px;
+  padding: 7px 10px;
   border-radius: 8px;
   background: rgba(5, 20, 15, 0.78);
-  font-size: 11px;
+  border: 1px solid rgba(229, 183, 90, 0.18);
+  font-size: 12.5px;
   color: var(--ivory-soft);
 }
 
 .jade-chip {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
   flex-shrink: 0;
 }
@@ -2444,11 +2444,11 @@ button:focus-visible {
 
 /* Deck Remainder Popover */
 .deck-summary-bar {
-  padding: 6px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   background: rgba(5, 20, 15, 0.78);
   border: 1px solid rgba(229, 183, 90, 0.28);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--ivory-soft);
   text-align: center;
@@ -2461,7 +2461,7 @@ button:focus-visible {
 }
 
 .deck-suit-card {
-  padding: 7px 8px;
+  padding: 8px 9px;
   border-radius: 9px;
   background: rgba(5, 20, 15, 0.82);
   border: 1px solid rgba(229, 183, 90, 0.28);
@@ -2474,16 +2474,16 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
 }
 
 .deck-suit-ranks {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--ivory-soft);
   letter-spacing: 0.08em;
-  line-height: 1.35;
+  line-height: 1.38;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2497,11 +2497,11 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-radius: 8px;
   background: rgba(5, 20, 15, 0.78);
   border: 1px solid rgba(229, 183, 90, 0.22);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--ivory-soft);
   font-variant-numeric: tabular-nums;
@@ -2516,14 +2516,14 @@ button:focus-visible {
   max-width: calc(100% - 36px);
   width: max-content;
   z-index: 36;
-  padding: 7px 11px;
+  padding: 8px 12px;
   border-radius: 10px;
   background: rgba(5, 22, 16, 0.97);
   border: 1.2px solid rgba(250, 224, 148, 0.8);
   color: #fff6dc;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  line-height: 1.42;
+  line-height: 1.45;
   text-align: left;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.68), 0 0 12px rgba(229, 183, 90, 0.22);
   pointer-events: none;
@@ -2556,8 +2556,8 @@ button:focus-visible {
 .toast-banner.in-shop {
   top: calc(var(--safe-top) + 46px);
   bottom: auto;
-  font-size: 11px;
-  padding: 5px 12px;
+  font-size: 12px;
+  padding: 6px 13px;
 }
 
 @media (pointer: coarse) {
@@ -2636,6 +2636,52 @@ button:focus-visible {
   }
 }
 
+/* ==================== NARROW MOBILE PADDING TUNING (375px - 419px) ==================== */
+@media (max-width: 419px) {
+  :root {
+    --side-pad-left: calc(var(--safe-left) + 14px);
+    --side-pad-right: calc(var(--safe-right) + 14px);
+  }
+
+  @supports (width: max(1px, 2px)) {
+    :root {
+      --side-pad-left: max(14px, calc(var(--safe-left) + 14px));
+      --side-pad-right: max(14px, calc(var(--safe-right) + 14px));
+    }
+  }
+
+  .stage-pill {
+    max-width: 124px;
+    padding: 0 7px;
+  }
+
+  .top-tools {
+    gap: 4px;
+  }
+
+  .top-bar-inner {
+    padding-right: 0;
+  }
+
+  .hand-tools {
+    gap: 3px;
+    padding: 4px 5px;
+  }
+
+  .deck-pill-btn {
+    min-width: 64px;
+    padding: 0 6px;
+  }
+
+  .hand-tool-btns {
+    gap: 3px;
+  }
+
+  .hand-tool-btns .mini-btn {
+    padding: 0 6px;
+  }
+}
+
 /* ==================== COMPACT PORTRAIT (375x667 iPhone SE) ==================== */
 @media (max-height: 700px) and (orientation: portrait) {
   .title-crest {
@@ -2646,18 +2692,18 @@ button:focus-visible {
 
   .crest-mark { font-size: 27px; }
   .game-title { font-size: 34px; }
-  .game-subtitle { margin: 7px 0 12px; font-size: 11px; font-size: clamp(10.5px, 3vw, 12px); }
-  .pillar-chip { padding: 4px 8px; font-size: 10px; }
+  .game-subtitle { margin: 7px 0 12px; font-size: 12px; padding: 5px 10px; }
+  .pillar-chip { padding: 4px 9px; font-size: 12px; }
   .btn-hero { padding: 11px 16px; }
   .btn-main-text { font-size: 17px; }
 
-  .play-left-col {
-    gap: 5px;
+  .screen-play {
+    gap: 4px;
   }
 
   .top-bar {
     padding-top: calc(var(--safe-top) + 6px);
-    padding-bottom: 8px;
+    padding-bottom: 2px;
   }
 
   .dealer-card {
@@ -2673,13 +2719,13 @@ button:focus-visible {
   }
 
   .tal-slot {
-    height: 48px;
+    height: 54px;
     padding: 2px;
   }
 
   .tal-glyph { font-size: 14px; }
-  .tal-name { font-size: 9px; margin-top: 1px; }
-  .tal-live { font-size: 9px; }
+  .tal-name { font-size: 12px; margin-top: 1px; }
+  .tal-live { font-size: 12px; }
 
   .score-machine {
     padding: 4px 8px;
@@ -2687,7 +2733,7 @@ button:focus-visible {
 
   .score-machine-top {
     margin-bottom: 3px;
-    min-height: 32px;
+    min-height: 36px;
   }
 
   .first-hand-guide {
@@ -2697,7 +2743,7 @@ button:focus-visible {
   }
 
   .guide-flow {
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.28;
   }
 
@@ -2706,7 +2752,6 @@ button:focus-visible {
   }
 
   .hand-tools {
-    margin-bottom: 5px;
     padding: 3px 5px;
   }
 
@@ -2718,8 +2763,8 @@ button:focus-visible {
   .act-label { font-size: 15px; }
 }
 
-/* ==================== WIDE 9:16 CENTERED CABINET ==================== */
-@media (min-width: 680px) and (min-height: 521px) and (min-aspect-ratio: 4/5) {
+/* ==================== MID-WIDTH TABLET / SQUARE CABINET (680px - 959px) ==================== */
+@media (min-width: 680px) and (max-width: 959px) and (min-height: 521px) and (min-aspect-ratio: 4/5) {
   #viewport-shell {
     background:
       radial-gradient(ellipse at 50% 42%, rgba(28, 92, 68, 0.44) 0%, rgba(11, 36, 26, 0.82) 48%, rgba(4, 14, 10, 0.98) 82%),
@@ -2728,10 +2773,9 @@ button:focus-visible {
   }
 
   .stage {
-    width: 480px;
+    width: 540px;
     height: 860px;
-    width: min(500px, calc(94vh * 0.62));
-    width: min(500px, calc(94dvh * 0.62));
+    width: min(560px, 92vw);
     height: min(94vh, 860px);
     height: min(94dvh, 860px);
     border-radius: 22px;
@@ -2768,7 +2812,7 @@ button:focus-visible {
   }
 
   .stage-pill {
-    max-width: 240px;
+    max-width: 280px;
   }
 
   .kbd-hint {
@@ -2776,7 +2820,1110 @@ button:focus-visible {
   }
 }
 
-/* ==================== MOBILE LANDSCAPE (896x414 Compact 2-Column) ==================== */
+/* ==================== DESKTOP WIDESCREEN JADE TABLETOP (>= 960px) ==================== */
+@media (min-width: 960px) and (min-height: 521px) {
+  :root {
+    --bottom-guard: 18px;
+    --side-pad-left: 22px;
+    --side-pad-right: 22px;
+  }
+
+  #viewport-shell {
+    background:
+      radial-gradient(ellipse at 50% 42%, rgba(28, 92, 68, 0.48) 0%, rgba(10, 34, 25, 0.86) 52%, rgba(3, 12, 8, 0.98) 88%),
+      radial-gradient(circle at 50% 100%, rgba(229, 183, 90, 0.16) 0%, rgba(4, 14, 10, 0) 56%),
+      #030c08;
+  }
+
+  .stage {
+    --bottom-guard: 18px;
+    --side-pad-left: 22px;
+    --side-pad-right: 22px;
+    width: 1180px;
+    height: 760px;
+    width: min(1240px, 93vw);
+    height: min(94vh, 840px);
+    height: min(94dvh, 840px);
+    border-radius: 22px;
+    border: 2px solid rgba(229, 183, 90, 0.78);
+    box-shadow:
+      0 28px 86px rgba(0, 0, 0, 0.86),
+      0 0 0 1px rgba(250, 224, 148, 0.18) inset,
+      0 0 64px rgba(229, 183, 90, 0.18);
+  }
+
+  /* Desktop Upgraded Controls */
+  .icon-btn {
+    min-width: 40px;
+    height: 40px;
+    padding: 0 11px;
+    border-radius: 10px;
+    font-size: 13.5px;
+  }
+
+  .btn-hands-lbl {
+    display: inline;
+    font-size: 13px;
+  }
+
+  .mini-btn {
+    min-width: 44px;
+    min-height: 38px;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 9px;
+    font-size: 13px;
+  }
+
+  /* 1. Widescreen Title Screen */
+  .screen-title {
+    padding: 20px 28px 34px;
+  }
+
+  .title-top-bar {
+    padding-right: 0;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .title-center {
+    margin-top: -8px;
+  }
+
+  .title-crest {
+    width: 86px;
+    height: 86px;
+    border-radius: 22px;
+    margin-bottom: 18px;
+  }
+
+  .crest-mark {
+    font-size: 42px;
+  }
+
+  .game-title {
+    font-size: 56px;
+    letter-spacing: 0.16em;
+  }
+
+  .game-subtitle {
+    margin: 14px 0 22px;
+    font-size: 15px;
+    max-width: 640px;
+    padding: 8px 22px;
+  }
+
+  .title-pillars {
+    max-width: 720px;
+    gap: 12px;
+  }
+
+  .pillar-chip {
+    font-size: 13.5px;
+    padding: 7px 16px;
+    gap: 8px;
+  }
+
+  .best-record {
+    margin-top: 18px;
+    padding: 8px 20px;
+    font-size: 14px;
+  }
+
+  .title-actions {
+    max-width: 390px;
+    gap: 12px;
+  }
+
+  .btn-hero {
+    padding: 16px 24px;
+  }
+
+  .btn-main-text {
+    font-size: 22px;
+  }
+
+  .btn-sub-text {
+    font-size: 13px;
+  }
+
+  .title-actions .btn-secondary {
+    height: 46px;
+    font-size: 14.5px;
+  }
+
+  /* 2. Widescreen 2-Column Jade Tabletop Gameplay */
+  .screen-play.active {
+    display: grid;
+    grid-template-columns: 332px 1fr;
+    grid-template-rows: auto auto auto 1fr auto auto;
+    grid-template-areas:
+      "dealer     topbar"
+      "dealer     talisman"
+      "score      table"
+      "rail-extra table"
+      "rail-extra tools"
+      "rail-extra dock";
+    column-gap: 18px;
+    row-gap: 10px;
+    padding: 16px 20px;
+  }
+
+  .top-bar,
+  .dealer-card,
+  .talisman-zone,
+  .score-machine,
+  .desktop-rail-extras,
+  .table-open-zone,
+  .hand-tools,
+  .action-dock {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  /* Left Tactical Rail */
+  .dealer-card {
+    grid-area: dealer;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border-width: 1.5px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .dealer-head {
+    margin-bottom: 2px;
+  }
+
+  .dealer-meta {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .dealer-name {
+    font-size: 15px;
+  }
+
+  .dealer-rule {
+    font-size: 12.5px;
+    white-space: normal;
+    line-height: 1.32;
+  }
+
+  .res-pill {
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+
+  .progress-track {
+    height: 14px;
+  }
+
+  .score-cur {
+    font-size: 18px;
+  }
+
+  .score-sep {
+    font-size: 13px;
+  }
+
+  .score-target {
+    font-size: 14px;
+  }
+
+  .dealer-quote {
+    margin-top: 2px;
+    font-size: 12.5px;
+  }
+
+  .sealed-banner {
+    font-size: 12.5px;
+    padding: 4px 10px;
+  }
+
+  .score-machine {
+    grid-area: score;
+    padding: 11px 13px;
+    border-radius: 14px;
+    border-width: 1.5px;
+  }
+
+  .score-machine-top {
+    margin-bottom: 8px;
+    min-height: 36px;
+  }
+
+  .hand-label {
+    font-size: 14px;
+  }
+
+  .hand-level {
+    font-size: 12px;
+    padding: 2px 8px;
+  }
+
+  .oath-btn {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .equation-row {
+    gap: 7px;
+  }
+
+  .eq-box {
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 6px 6px;
+    border-radius: 10px;
+  }
+
+  .eq-tag {
+    font-size: 12px;
+  }
+
+  .eq-val {
+    font-size: 20px;
+  }
+
+  .eq-val.is-compact {
+    font-size: 15px;
+  }
+
+  .eq-op {
+    font-size: 16px;
+  }
+
+  /* Always-Visible Desktop Hand-Rank Quick Reference + Shortcuts */
+  .desktop-rail-extras {
+    grid-area: rail-extra;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow: hidden;
+    pointer-events: auto;
+  }
+
+  .desktop-hand-ref {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: var(--panel-bg);
+    border: 1.5px solid rgba(229, 183, 90, 0.42);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+  }
+
+  .rail-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+    flex-shrink: 0;
+  }
+
+  .rail-sec-title {
+    font-size: 13.5px;
+    font-weight: 900;
+    color: var(--gold-bright);
+    letter-spacing: 0.06em;
+  }
+
+  .rail-guide-btn {
+    min-width: 64px;
+    min-height: 34px;
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+    color: var(--gold-bright);
+    border-color: rgba(229, 183, 90, 0.54);
+  }
+
+  .desktop-hand-ref-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-right: 2px;
+  }
+
+  .rail-hand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    background: rgba(5, 20, 15, 0.72);
+    border: 1px solid rgba(229, 183, 90, 0.16);
+    font-size: 12.5px;
+    line-height: 1.25;
+    transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .rail-hand-row.is-active {
+    background: linear-gradient(90deg, rgba(229, 183, 90, 0.24) 0%, rgba(28, 86, 62, 0.88) 100%);
+    border-color: var(--gold-bright);
+    box-shadow: 0 0 12px rgba(246, 203, 90, 0.34);
+  }
+
+  .rail-hand-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .rail-hand-name {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--ivory);
+    white-space: nowrap;
+  }
+
+  .rail-hand-row.is-active .rail-hand-name {
+    color: #fff6d2;
+  }
+
+  .rail-hand-lv {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ivory-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rail-hand-lv.is-up {
+    color: var(--gold-bright);
+  }
+
+  .rail-hand-score {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    font-size: 12.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .rail-hand-x {
+    color: var(--gold-main);
+    font-size: 12px;
+  }
+
+  .desktop-kbd-card {
+    flex-shrink: 0;
+    padding: 7px 9px;
+    border-radius: 12px;
+    background: rgba(5, 20, 15, 0.86);
+    border: 1px solid rgba(229, 183, 90, 0.32);
+  }
+
+  .kbd-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 8px;
+  }
+
+  .kbd-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ivory-soft);
+    white-space: nowrap;
+  }
+
+  .kbd-item kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: rgba(18, 56, 42, 0.95);
+    border: 1px solid rgba(229, 183, 90, 0.48);
+    color: var(--gold-bright);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+
+  /* Right Main Jade Tabletop */
+  .top-bar {
+    grid-area: topbar;
+    padding: 0;
+  }
+
+  .top-bar-inner {
+    padding-right: 0;
+    gap: 10px;
+  }
+
+  .stage-pill {
+    height: 40px;
+    max-width: 440px;
+    padding: 0 15px;
+    font-size: 14px;
+    border-radius: 11px;
+  }
+
+  .top-tools {
+    gap: 8px;
+  }
+
+  .talisman-zone {
+    grid-area: talisman;
+  }
+
+  .talisman-strip {
+    gap: 10px;
+  }
+
+  .tal-slot {
+    height: 76px;
+    border-radius: 12px;
+    padding: 6px 8px;
+    gap: 2px;
+  }
+
+  .tal-slot.empty,
+  .tal-slot.empty:disabled {
+    font-size: 13px;
+  }
+
+  .tal-glyph {
+    font-size: 22px;
+  }
+
+  .tal-name {
+    font-size: 13px;
+    margin-top: 2px;
+  }
+
+  .tal-live {
+    font-size: 12px;
+  }
+
+  .talisman-inspector {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    margin-top: 0;
+    padding: 12px 14px;
+    border-radius: 12px;
+    z-index: 28;
+  }
+
+  .insp-text {
+    font-size: 13.5px;
+  }
+
+  .insp-text strong {
+    font-size: 15px;
+  }
+
+  .insp-lore {
+    font-size: 12.5px;
+  }
+
+  .table-open-zone {
+    grid-area: table;
+    min-height: 280px;
+  }
+
+  .first-hand-guide {
+    max-width: 640px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(100% - 16px);
+    padding: 7px 14px;
+    gap: 12px;
+  }
+
+  .guide-flow {
+    font-size: 13px;
+    gap: 4px 8px;
+  }
+
+  .fate-popover {
+    max-width: 620px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(100% - 20px);
+    padding: 14px 16px;
+    border-radius: 15px;
+  }
+
+  .fate-title {
+    font-size: 15px;
+  }
+
+  .fate-target-info {
+    font-size: 13.5px;
+  }
+
+  .fate-sub-note {
+    font-size: 12.5px;
+  }
+
+  .fate-grid {
+    gap: 10px;
+  }
+
+  .fate-card {
+    padding: 12px 10px;
+    gap: 8px;
+  }
+
+  .fate-card-title {
+    font-size: 14px;
+  }
+
+  .fate-card-sub {
+    font-size: 12.5px;
+  }
+
+  .fate-act-btn {
+    min-height: 40px;
+    height: 40px;
+    font-size: 13px;
+  }
+
+  .hand-tools {
+    grid-area: tools;
+    padding: 6px 10px;
+    border-radius: 11px;
+    gap: 10px;
+  }
+
+  .deck-pill-btn {
+    min-width: 110px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  .select-pill {
+    font-size: 13.5px;
+  }
+
+  .hand-tool-btns {
+    gap: 8px;
+  }
+
+  .hand-tool-btns .mini-btn {
+    min-height: 40px;
+    height: 40px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  .action-dock {
+    grid-area: dock;
+    gap: 12px;
+  }
+
+  .act-btn {
+    height: 60px;
+    border-radius: 14px;
+  }
+
+  .act-label {
+    font-size: 18px;
+  }
+
+  .act-count {
+    font-size: 13px;
+  }
+
+  .kbd-hint {
+    display: none !important;
+  }
+
+  /* 3. Widescreen 2-Column Shop (休局灵阁) */
+  .screen-shop.active {
+    display: grid;
+    grid-template-columns: 348px 1fr;
+    grid-template-rows: auto auto auto auto 1fr auto;
+    grid-template-areas:
+      "head   scroll"
+      "bounty scroll"
+      "next   scroll"
+      "equip  scroll"
+      ".      scroll"
+      "dock   scroll";
+    column-gap: 22px;
+    row-gap: 10px;
+    padding: 18px 22px;
+  }
+
+  .shop-header {
+    grid-area: head;
+    padding: 0;
+  }
+
+  .shop-title {
+    font-size: 24px;
+  }
+
+  .res-coin-lg {
+    padding: 5px 12px;
+    font-size: 14px;
+  }
+
+  .shop-bounty-bar {
+    grid-area: bounty;
+    margin: 0;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .shop-whisper {
+    font-size: 12.5px;
+  }
+
+  .next-stage-banner {
+    grid-area: next;
+    margin: 0;
+    padding: 11px 13px;
+  }
+
+  .next-stage-top {
+    font-size: 14px;
+  }
+
+  .next-rule {
+    font-size: 13px;
+  }
+
+  .next-taunt {
+    font-size: 12.5px;
+  }
+
+  .shop-equip-box {
+    grid-area: equip;
+    margin: 0;
+  }
+
+  .shop-equip-box .talisman-strip {
+    gap: 6px;
+  }
+
+  .shop-equip-box .tal-slot {
+    height: 68px;
+    padding: 4px 3px;
+  }
+
+  .shop-equip-box .tal-glyph {
+    font-size: 18px;
+  }
+
+  .shop-equip-box .tal-name {
+    font-size: 12px;
+  }
+
+  .shop-sec-head {
+    font-size: 14px;
+    margin-bottom: 10px;
+  }
+
+  .shop-scroll {
+    grid-area: scroll;
+    padding: 4px 4px 8px 0;
+  }
+
+  .shop-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+
+  .merch-card {
+    padding: 14px 13px;
+    border-radius: 14px;
+    gap: 8px;
+    min-height: 172px;
+  }
+
+  .merch-glyph {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+    border-radius: 9px;
+  }
+
+  .merch-name {
+    font-size: 15px;
+  }
+
+  .merch-tag {
+    font-size: 12.5px;
+  }
+
+  .merch-desc {
+    font-size: 13.5px;
+    line-height: 1.48;
+  }
+
+  .merch-price {
+    padding: 8px 10px;
+    font-size: 14px;
+    border-radius: 9px;
+  }
+
+  .shop-dock {
+    grid-area: dock;
+    padding: 0;
+    gap: 10px;
+  }
+
+  .shop-reroll-btn,
+  .shop-next-btn {
+    height: 52px;
+    font-size: 14.5px;
+  }
+
+  /* 4. Widescreen Result / Settlement Panel */
+  .screen-result {
+    padding: 28px;
+  }
+
+  .result-panel {
+    max-width: 680px;
+    padding: 30px 34px;
+    border-radius: 22px;
+    border-width: 2px;
+    box-shadow:
+      0 24px 68px rgba(0, 0, 0, 0.82),
+      0 0 0 1px rgba(250, 224, 148, 0.2) inset,
+      0 0 42px rgba(229, 183, 90, 0.22);
+  }
+
+  .result-badge {
+    font-size: 13.5px;
+    padding: 5px 18px;
+  }
+
+  .result-title {
+    font-size: 36px;
+    margin: 12px 0 8px;
+  }
+
+  .result-desc {
+    font-size: 14.5px;
+    margin-bottom: 20px;
+  }
+
+  .result-quote,
+  .result-tip {
+    font-size: 13.5px;
+  }
+
+  .result-stats {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+
+  .stat-card {
+    padding: 14px 10px;
+    border-radius: 12px;
+    gap: 5px;
+  }
+
+  .stat-label {
+    font-size: 13px;
+  }
+
+  .stat-val {
+    font-size: 21px;
+  }
+
+  .result-actions {
+    flex-direction: row;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .result-actions .btn-primary,
+  .result-actions .btn-secondary {
+    flex: 1 1 0;
+    height: 50px;
+    font-size: 15px;
+  }
+
+  /* 5. Spacious Ornate Hades-Grade Desktop Modals */
+  .modal-backdrop {
+    padding: 28px;
+  }
+
+  .modal-card {
+    max-width: 580px;
+    padding: 22px 26px;
+    border-radius: 20px;
+    border: 2px solid var(--gold-main);
+    box-shadow:
+      0 24px 68px rgba(0, 0, 0, 0.84),
+      0 0 0 1px rgba(250, 224, 148, 0.18) inset,
+      0 0 38px rgba(229, 183, 90, 0.2);
+    gap: 14px;
+  }
+
+  .modal-head {
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(229, 183, 90, 0.26);
+  }
+
+  .modal-head h3 {
+    font-size: 20px;
+    letter-spacing: 0.06em;
+  }
+
+  .modal-tall {
+    max-width: 760px;
+    max-height: 640px;
+  }
+
+  .modal-deck-card {
+    max-width: 660px;
+  }
+
+  .settings-list {
+    gap: 11px;
+  }
+
+  .setting-row {
+    padding: 12px 15px;
+    border-radius: 12px;
+  }
+
+  .setting-name {
+    font-size: 15px;
+  }
+
+  .setting-sub {
+    font-size: 13px;
+  }
+
+  .switch-btn {
+    min-width: 72px;
+    min-height: 40px;
+    height: 40px;
+    font-size: 13.5px;
+  }
+
+  .modal-footer {
+    gap: 12px;
+    margin-top: 6px;
+  }
+
+  .modal-footer .btn-primary,
+  .modal-footer .btn-secondary {
+    height: 48px;
+    font-size: 15px;
+  }
+
+  .guide-section-title {
+    font-size: 14px;
+    margin: 10px 0 8px;
+  }
+
+  .hands-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .hand-guide-row {
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 13.5px;
+  }
+
+  .hand-guide-row.secret-tier {
+    grid-column: 1 / -1;
+  }
+
+  .hg-name {
+    font-size: 14.5px;
+  }
+
+  .hg-lv {
+    font-size: 12.5px;
+  }
+
+  .hg-desc {
+    font-size: 12.5px;
+  }
+
+  .hg-score {
+    font-size: 14px;
+  }
+
+  .jades-guide {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .jade-row {
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 13.5px;
+  }
+
+  .jade-chip {
+    font-size: 13px;
+    padding: 3px 9px;
+  }
+
+  .deck-summary-bar {
+    font-size: 14px;
+    padding: 9px 14px;
+  }
+
+  .deck-suits-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+
+  .deck-suit-card {
+    padding: 11px 12px;
+    gap: 6px;
+  }
+
+  .deck-suit-head {
+    font-size: 14px;
+  }
+
+  .deck-suit-ranks {
+    font-size: 13px;
+  }
+
+  .deck-jades-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+
+  .deck-jade-row {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .jade-reveal-tip {
+    font-size: 14px;
+  }
+
+  .reveal-tile-card {
+    padding: 18px 12px;
+  }
+
+  .reveal-tile-rank {
+    font-size: 32px;
+  }
+
+  .reveal-tile-suit {
+    font-size: 14px;
+  }
+}
+
+@media (min-width: 960px) and (min-height: 521px) and (max-height: 760px) {
+  .screen-play.active {
+    row-gap: 7px;
+    padding: 12px 18px;
+  }
+
+  .dealer-card {
+    padding: 8px 12px;
+    gap: 3px;
+  }
+
+  .score-machine {
+    padding: 7px 11px;
+  }
+
+  .score-machine-top {
+    margin-bottom: 5px;
+    min-height: 34px;
+  }
+
+  .eq-box {
+    padding: 4px 5px;
+  }
+
+  .eq-val {
+    font-size: 18px;
+  }
+
+  .desktop-rail-extras {
+    gap: 7px;
+  }
+
+  .desktop-hand-ref {
+    padding: 7px 10px;
+  }
+
+  .rail-sec-head {
+    margin-bottom: 4px;
+  }
+
+  .desktop-hand-ref-list {
+    gap: 2px;
+  }
+
+  .rail-hand-row {
+    padding: 2.5px 8px;
+    line-height: 1.2;
+  }
+
+  .tal-slot {
+    height: 68px;
+  }
+}
+
+@media (min-width: 1320px) and (min-height: 760px) {
+  .screen-play.active {
+    grid-template-columns: 348px 1fr;
+    column-gap: 22px;
+    row-gap: 12px;
+    padding: 18px 24px;
+  }
+
+  .rail-hand-row {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .rail-hand-name,
+  .rail-hand-score {
+    font-size: 13.5px;
+  }
+
+  .tal-slot {
+    height: 82px;
+  }
+}
+
+/* ==================== MOBILE LANDSCAPE / SHORT WINDOW (<= 520px height) ==================== */
 @media (max-height: 520px) and (orientation: landscape) {
   :root {
     --bottom-guard: calc(var(--safe-bottom) + 14px);
@@ -2796,6 +3943,10 @@ button:focus-visible {
     .stage {
       --bottom-guard: max(var(--safe-bottom), 14px);
     }
+  }
+
+  .desktop-rail-extras {
+    display: none !important;
   }
 
   .screen-title {
@@ -2832,7 +3983,7 @@ button:focus-visible {
 
   .crest-mark { font-size: 24px; }
   .game-title { font-size: 32px; }
-  .game-subtitle { margin: 6px 0 10px; font-size: 11.5px; }
+  .game-subtitle { margin: 6px 0 10px; font-size: 12px; }
   .title-pillars { justify-content: flex-start; }
 
   .title-actions {
@@ -2840,24 +3991,29 @@ button:focus-visible {
     max-width: 250px;
   }
 
-  /* Gameplay 2-Column Compact Landscape */
-  .screen-play {
-    flex-direction: row;
+  /* Gameplay 2-Column Decoupled Grid in Compact Landscape */
+  .screen-play.active {
+    display: grid;
+    grid-template-columns: 336px 1fr;
+    grid-template-rows: auto auto auto auto 1fr auto auto;
+    grid-template-areas:
+      "topbar   table"
+      "dealer   table"
+      "talisman table"
+      "score    table"
+      "score    table"
+      "score    tools"
+      "score    dock";
+    column-gap: 14px;
+    row-gap: 5px;
     padding-top: calc(var(--safe-top) + 8px);
     padding-bottom: var(--bottom-guard);
     padding-left: var(--side-pad-left);
     padding-right: var(--side-pad-right);
-    gap: 14px;
-  }
-
-  .play-left-col {
-    width: 332px;
-    flex-shrink: 0;
-    gap: 5px;
-    justify-content: flex-start;
   }
 
   .top-bar {
+    grid-area: topbar;
     padding: 0;
   }
 
@@ -2866,31 +4022,39 @@ button:focus-visible {
   }
 
   .stage-pill {
-    max-width: 196px;
-    height: 32px;
-    font-size: 11px;
+    max-width: 190px;
+    height: 34px;
+    font-size: 12px;
   }
 
   .icon-btn {
-    min-width: 32px;
-    height: 32px;
+    min-width: 34px;
+    height: 34px;
     font-size: 12px;
   }
 
   .dealer-card,
   .talisman-zone,
-  .score-machine {
+  .score-machine,
+  .table-open-zone,
+  .hand-tools,
+  .action-dock {
     margin-left: 0;
     margin-right: 0;
   }
 
   .dealer-card {
+    grid-area: dealer;
     padding: 5px 9px;
   }
 
   .dealer-quote {
     margin-top: 2px;
-    font-size: 9px;
+    font-size: 12px;
+  }
+
+  .talisman-zone {
+    grid-area: talisman;
   }
 
   .tal-slot {
@@ -2903,15 +4067,24 @@ button:focus-visible {
   }
 
   .tal-name {
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.15;
     margin-top: 1px;
   }
 
   .tal-live {
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.1;
     margin-top: 1px;
+  }
+
+  .talisman-inspector {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    margin-top: 0;
+    z-index: 30;
   }
 
   .score-cur {
@@ -2919,10 +4092,12 @@ button:focus-visible {
   }
 
   .score-target {
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .score-machine {
+    grid-area: score;
+    align-self: start;
     padding: 5px 8px;
   }
 
@@ -2931,16 +4106,12 @@ button:focus-visible {
   }
 
   .eq-val.is-compact {
-    font-size: 11px;
-  }
-
-  .play-right-col {
-    padding-left: 0;
-    padding-right: 0;
+    font-size: 12px;
   }
 
   .table-open-zone {
-    min-height: 150px;
+    grid-area: table;
+    min-height: 140px;
   }
 
   /* First-hand guide & Fate Popover in landscape: cleared of top-right Baidu capsule & lifted tiles */
@@ -2953,7 +4124,7 @@ button:focus-visible {
   }
 
   .guide-flow {
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.26;
   }
 
@@ -2982,22 +4153,22 @@ button:focus-visible {
   }
 
   .fate-title {
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .fate-target-info {
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .fate-sub-note {
-    font-size: 9px;
+    font-size: 12px;
   }
 
   .fate-head .mini-btn {
-    min-height: 32px;
-    height: 32px;
+    min-height: 34px;
+    height: 34px;
     padding: 0 8px;
-    font-size: 10.5px;
+    font-size: 12px;
   }
 
   .fate-grid {
@@ -3015,12 +4186,12 @@ button:focus-visible {
   }
 
   .fate-card-title {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.15;
   }
 
   .fate-card-sub {
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.15;
   }
 
@@ -3034,17 +4205,18 @@ button:focus-visible {
   }
 
   .fate-act-btn {
-    min-height: 32px;
-    height: 32px;
-    font-size: 10px;
+    min-height: 34px;
+    height: 34px;
+    font-size: 12px;
   }
 
   .hand-tools {
-    margin-bottom: 5px;
+    grid-area: tools;
     padding: 3px 6px;
   }
 
   .action-dock {
+    grid-area: dock;
     gap: 6px;
   }
 
@@ -3054,8 +4226,8 @@ button:focus-visible {
   }
 
   .act-label { font-size: 14px; }
-  .act-count { font-size: 9px; }
-  .kbd-hint { display: none; }
+  .act-count { font-size: 12px; }
+  .kbd-hint { display: none !important; }
 
   /* Shop 2-Column Split in Landscape with strict top-right capsule avoidance */
   .screen-shop.active {
@@ -3095,11 +4267,11 @@ button:focus-visible {
     grid-area: bounty;
     margin: 0;
     padding: 3px 8px;
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .shop-whisper {
-    font-size: 9px;
+    font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3112,7 +4284,7 @@ button:focus-visible {
   }
 
   .next-taunt {
-    font-size: 9px;
+    font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3145,7 +4317,7 @@ button:focus-visible {
   }
 
   .merch-desc {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.38;
   }
 
@@ -3163,10 +4335,10 @@ button:focus-visible {
     padding-top: max(54px, env(safe-area-inset-top, 0px));
     padding-bottom: var(--bottom-guard);
   }
-  .modal-card { max-width: 460px; padding: 11px 13px; gap: 7px; }
+  .modal-card { max-width: 480px; padding: 11px 13px; gap: 7px; }
   .deck-suits-grid { grid-template-columns: repeat(4, 1fr); }
   .deck-jades-grid { grid-template-columns: repeat(4, 1fr); }
-  .toast-banner { bottom: calc(var(--bottom-guard) + 12px); left: 50%; font-size: 11px; }
+  .toast-banner { bottom: calc(var(--bottom-guard) + 12px); left: 50%; font-size: 12px; }
 }
 
 @media (max-height: 520px) and (orientation: landscape) and (pointer: fine) {
