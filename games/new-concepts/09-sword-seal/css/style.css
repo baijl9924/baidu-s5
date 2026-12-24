@@ -309,8 +309,8 @@ html, body {
 /* 4步非阻塞剑诀实时指引卡（贴底栏上方安全区，绝不遮挡空战主视野与灵瞳窗！） */
 .guide-panel {
   position: fixed;
-  bottom: 216px;
-  bottom: calc(var(--safe-bottom) + 128px);
+  bottom: 222px;
+  bottom: calc(var(--safe-bottom) + 134px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 22;
@@ -424,7 +424,7 @@ html, body {
 .gesture-hint {
   margin: 0 auto 6px auto;
   width: fit-content;
-  max-width: 100%;
+  max-width: calc(100vw - 24px);
   padding: 3px 10px;
   font-size: 11px;
   color: var(--celadon);
@@ -432,6 +432,9 @@ html, body {
   border: 1px solid rgba(94, 240, 218, 0.36);
   border-radius: 2px;
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bottom-bar {
@@ -497,8 +500,14 @@ html, body {
 }
 
 .jade-skill-btn {
-  min-height: 36px;
-  padding: 5px 11px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 40px;
+  min-width: 78px;
+  padding: 4px 11px;
   border: 1px solid rgba(94, 240, 218, 0.68);
   border-radius: 3px;
   background: linear-gradient(180deg, rgba(22, 68, 76, 0.92) 0%, rgba(11, 38, 48, 0.94) 100%);
@@ -506,14 +515,27 @@ html, body {
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 1px;
+  line-height: 1.12;
+  letter-spacing: 0.8px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.jade-skill-btn small {
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.5px;
+  color: #9BF9F0;
+  opacity: 0.92;
 }
 
 .jade-skill-btn.shield-btn {
   border-color: rgba(230, 190, 104, 0.72);
   color: var(--gold-bright);
+}
+
+.jade-skill-btn.shield-btn small {
+  color: #F6DC96;
 }
 
 .jade-skill-btn.cooling {
@@ -947,8 +969,8 @@ html, body {
   }
   .act-title { font-size: 17px; }
   .guide-panel {
-    bottom: 202px;
-    bottom: calc(var(--safe-bottom) + 114px);
+    bottom: 208px;
+    bottom: calc(var(--safe-bottom) + 120px);
     padding: 6px 9px;
   }
 }

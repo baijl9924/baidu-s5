@@ -27,6 +27,7 @@ import {
   drawFrostMandala,
   drawCutInCalligraphy,
   drawSpatialGuides,
+  drawUltimateHeavenGate,
   drawCelestialHand,
   drawGuideStar,
   drawTitleStarCompass,
@@ -41,9 +42,9 @@ const STORAGE_BEST_KEY = 's5_sword_seal_xianxia_best_v5';
 
 const ARRAY_TIERS = [
   { minExp: 0, count: 1, name: '一剑初鸣', short: '一剑' },
-  { minExp: 3, count: 3, name: '三清化剑', short: '三清' },
-  { minExp: 7, count: 5, name: '五行剑阵', short: '五行' },
-  { minExp: 12, count: 7, name: '七星凌霄', short: '七星' },
+  { minExp: 6, count: 3, name: '三清化剑', short: '三清' },
+  { minExp: 14, count: 5, name: '五行剑阵', short: '五行' },
+  { minExp: 26, count: 7, name: '七星凌霄', short: '七星' },
 ];
 
 const ACTS = [
@@ -51,32 +52,32 @@ const ACTS = [
     seal: '第壹境',
     shortName: '青冥初试',
     name: '壹境 · 青冥初试',
-    sub: '滑屏或剑指实时御龙穿斩，连斩自动觉醒三清、七星剑阵！',
-    duration: 22,
-    waveGap: 2.75,
-    speedMul: 0.90,
+    sub: '御龙穿斩妖鸦，用「青莲破云」碎金钟罩，「莲盾」弹反狐火！',
+    duration: 18,
+    waveGap: 2.35,
+    speedMul: 1.02,
     storm: false,
-    formations: ['crow_stream', 'fox_thunder', 'lotus_wing', 'crow_spiral'],
+    formations: ['crow_stream', 'fox_volley', 'cauldron_vanguard', 'crow_fox_pincer'],
   },
   {
     seal: '第贰境',
     shortName: '鬼鼎镇魔',
     name: '贰境 · 鬼鼎镇魔',
-    sub: '轻点/捏指发「青莲破云」破鬼鼎重甲，展掌「莲盾」弹反魔弹！',
-    duration: 25,
-    waveGap: 2.55,
-    speedMul: 1.03,
+    sub: '重甲鬼鼎连发魔弹！捏指破甲聚灵气，展掌完美弹反逆杀群魔！',
+    duration: 22,
+    waveGap: 2.12,
+    speedMul: 1.18,
     storm: false,
-    formations: ['twin_cauldrons', 'fox_cauldron_frost', 'crow_cauldron_thunder', 'lotus_swarm'],
+    formations: ['twin_cauldrons', 'fox_cauldron_frost', 'crow_cauldron_thunder', 'armor_crossfire'],
   },
   {
     seal: '第叁境',
     shortName: '紫霄天劫',
     name: '叁境 · 紫霄天劫',
-    sub: '太古魔尊降世！游龙穿斩三枚「劫」眼，展掌弹反魔弹重创大妖！',
+    sub: '太古魔尊降世！破云碎魔甲、展掌逆返魔弹齐射、万剑镇霄！',
     duration: 999,
-    waveGap: 3.65,
-    speedMul: 1.08,
+    waveGap: 3.15,
+    speedMul: 1.24,
     storm: true,
     hasBoss: true,
     formations: ['boss_escort_a', 'boss_escort_b'],
@@ -85,12 +86,12 @@ const ACTS = [
     seal: '无尽问道',
     shortName: '九霄剑海',
     name: '无尽 · 九霄剑海',
-    sub: '魔尊伏诛，九霄再起群魔，尽展七星剑仙风采！',
+    sub: '魔尊伏诛，九霄魔潮全面狂暴，尽展剑仙极限！',
     duration: 9999,
-    waveGap: 2.30,
-    speedMul: 1.18,
+    waveGap: 1.92,
+    speedMul: 1.34,
     storm: true,
-    formations: ['crow_stream', 'twin_cauldrons', 'fox_cauldron_frost', 'crow_cauldron_thunder', 'lotus_swarm'],
+    formations: ['armor_crossfire', 'twin_cauldrons', 'fox_cauldron_frost', 'crow_cauldron_thunder', 'lotus_swarm'],
   },
 ];
 
@@ -225,11 +226,21 @@ const glowCrimson = createGlowSprite(255, 92, 112);
 // 4 步交互式实时剑诀指引（非阻塞、自动检测动作推进、随时可跳过）
 const GUIDE_STEPS = [
   { tag: '指引 1/4 · 御剑', text: '沿青光轨滑屏 / 举手移剑指，穿斩 2 只赤煞妖鸦' },
-  { tag: '指引 2/4 · 破云', text: '轻点鬼鼎 / 捏指（或点「青莲破云」）一击碎重甲！' },
-  { tag: '指引 3/4 · 莲盾', text: '魔煞火球袭来！五指展掌或点「莲盾弹反」逆返重创！' },
-  { tag: '指引 4/4 · 万剑', text: '灵气已蓄满！握拳或点右下「万剑」降下星河剑雨！' },
+  { tag: '指引 2/4 · 破甲', text: '鬼鼎身披金钟罩！轻点 / 捏指「青莲破云」瞬碎并+18%灵气！' },
+  { tag: '指引 3/4 · 弹反', text: '魔弹袭来！展掌或点「莲盾弹反」逆返破敌+22%灵气！' },
+  { tag: '指引 4/4 · 万剑', text: '灵气已蓄满！握拳或点右下「万剑」开启太虚天门剑雨！' },
 ];
 const guideState = { step: 0, done: false, sliceCount: 0, orbPromptTimer: 0 };
+
+// 电影级「万剑归宗」分阶段演武状态机（1.65s 天门展开 -> 30柄实绘金剑逐波贯杀 -> 太虚巨剑镇霄）
+const ultimateSeq = {
+  active: false,
+  t: 0,
+  dur: 1.65,
+  nextSalvo: 0,
+  giantSlammed: false,
+  swept: 0,
+};
 
 // 核心战局状态
 let mode = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
@@ -600,12 +611,13 @@ function syncHUD(force = false) {
     hudCache.shieldCool = sc;
     btnShield.classList.toggle('cooling', sc);
   }
-  const lp = !guideState.done && guideState.step === 1 && lotusCd <= 0;
+  const hasArmoredThreat = enemies.some((e) => e.armor > 0 && e.z > 0.22);
+  const lp = ((!guideState.done && guideState.step === 1) || hasArmoredThreat) && lotusCd <= 0;
   if (force || hudCache.lotusPulse !== lp) {
     hudCache.lotusPulse = lp;
     btnLotus.classList.toggle('guide-pulse', lp);
   }
-  const incomingOrb = fireballs.some((fb) => !fb.reflected && fb.z > 0.42);
+  const incomingOrb = fireballs.some((fb) => !fb.reflected && fb.z > 0.36);
   const sp = ((!guideState.done && guideState.step === 2) || incomingOrb) && shieldCd <= 0;
   if (force || hudCache.shieldPulse !== sp) {
     hudCache.shieldPulse = sp;
@@ -710,6 +722,11 @@ function resetRun() {
   flashAlpha = 0;
   hitstopTime = 0;
   cutInBanner.active = false;
+  ultimateSeq.active = false;
+  ultimateSeq.t = 0;
+  ultimateSeq.nextSalvo = 0;
+  ultimateSeq.giantSlammed = false;
+  ultimateSeq.swept = 0;
   aim.x = DESIGN_W * 0.5;
   aim.y = DESIGN_H * 0.46;
   aim.tx = DESIGN_W * 0.5;
@@ -865,9 +882,13 @@ function backToTitle() {
 // 敌妖与仙缘实体生成
 function createEnemyEntity(type, laneX, laneY, speedMul, zStart = 0.14, extra = {}) {
   const speedBase = type === 'fox'
-    ? 0.185
-    : (type === 'cauldron' ? 0.112 : (type === 'thunder' || type === 'frost' || type === 'lotus' ? 0.13 : 0.142));
-  const hp = type === 'cauldron' ? 2 : 1;
+    ? 0.20
+    : (type === 'cauldron' ? 0.118 : (type === 'thunder' || type === 'frost' || type === 'lotus' ? 0.135 : 0.165));
+  const hp = 1;
+  const armor = type === 'cauldron' ? 5 : 0;
+  const fireDelay = type === 'cauldron'
+    ? (extra.fireDelay !== undefined ? extra.fireDelay : (1.55 + Math.random() * 0.65))
+    : (type === 'fox' ? (extra.fireDelay !== undefined ? extra.fireDelay : (1.45 + Math.random() * 0.7)) : 99);
   return {
     id: nextEntityId++,
     type,
@@ -880,18 +901,21 @@ function createEnemyEntity(type, laneX, laneY, speedMul, zStart = 0.14, extra = 
     phase: extra.phase !== undefined ? extra.phase : Math.random() * Math.PI * 2,
     hp,
     maxHp: hp,
-    radius: type === 'cauldron' ? 36 : (type === 'thunder' || type === 'frost' || type === 'lotus' ? 30 : 32),
-    fireballTimer: type === 'cauldron' ? (extra.fireDelay || (2.4 + Math.random() * 1.0)) : 99,
+    armor,
+    maxArmor: armor,
+    radius: type === 'cauldron' ? 38 : (type === 'thunder' || type === 'frost' || type === 'lotus' ? 30 : 32),
+    fireballTimer: fireDelay,
     hitFlash: 0,
     sliceCooldown: 0,
+    stunTimer: 0,
   };
 }
 
 function spawnBoss() {
   const nodes = [
-    { ang: -Math.PI * 0.5, alive: true, r: 20, cd: 0 },
-    { ang: -Math.PI * 0.5 + (Math.PI * 2) / 3, alive: true, r: 20, cd: 0 },
-    { ang: -Math.PI * 0.5 + (Math.PI * 4) / 3, alive: true, r: 20, cd: 0 },
+    { ang: -Math.PI * 0.5, alive: true, r: 21, cd: 0 },
+    { ang: -Math.PI * 0.5 + (Math.PI * 2) / 3, alive: true, r: 21, cd: 0 },
+    { ang: -Math.PI * 0.5 + (Math.PI * 4) / 3, alive: true, r: 21, cd: 0 },
   ];
   enemies.push({
     id: nextEntityId++,
@@ -902,99 +926,111 @@ function spawnBoss() {
     y: HORIZON_Y,
     z: 0.18,
     targetZ: 0.62,
-    vz: 0.16,
+    vz: 0.18,
     phase: 0,
-    hp: 8,
-    maxHp: 8,
-    radius: 58,
+    hp: 18,
+    maxHp: 18,
+    armor: 5,
+    maxArmor: 5,
+    armorTimer: 9.0,
+    phase2: false,
+    radius: 60,
     nodes,
-    fireballTimer: 2.8,
+    fireballTimer: 2.1,
     hitFlash: 0,
     stunTimer: 0,
   });
   showCutIn('太古魔尊降世！', '天劫', true, '#C77DFF', 1.25);
-  showToast('御剑穿斩三枚「劫」眼，或展掌「莲盾」弹反魔弹重创魔尊！', 3000);
+  showToast('先用「青莲破云」碎魔尊魔甲，再展掌「莲盾」逆返魔弹齐射！', 3200);
 }
 
 function spawnFormation(name, speedMul) {
-  if (enemies.length >= 12) return;
+  if (enemies.length >= 14) return;
   switch (name) {
     case 'crow_stream': {
       const flip = Math.random() > 0.5 ? 1 : -1;
       for (let i = 0; i < 5; i++) {
         const u = (i - 2) / 2;
-        enemies.push(createEnemyEntity('crow', flip * u * 160, -76 + Math.abs(u) * 140, speedMul, 0.20 + i * 0.03, { phase: i * 0.7 }));
+        enemies.push(createEnemyEntity('crow', flip * u * 165, -76 + Math.abs(u) * 140, speedMul, 0.20 + i * 0.03, { phase: i * 0.7 }));
       }
       break;
     }
-    case 'crow_spiral': {
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        enemies.push(createEnemyEntity('crow', Math.cos(a) * 125, Math.sin(a) * 85 - 10, speedMul, 0.16 + i * 0.02));
-      }
-      enemies.push(createEnemyEntity('fox', 0, -10, speedMul, 0.20));
+    case 'fox_volley': {
+      enemies.push(createEnemyEntity('fox', -112, -52, speedMul, 0.18, { fireDelay: 1.25 }));
+      enemies.push(createEnemyEntity('fox', 112, -52, speedMul, 0.18, { fireDelay: 1.75 }));
+      enemies.push(createEnemyEntity('crow', 0, -96, speedMul, 0.17));
+      enemies.push(createEnemyEntity('crow', -72, 68, speedMul, 0.15));
+      enemies.push(createEnemyEntity('crow', 72, 68, speedMul, 0.15));
       break;
     }
-    case 'fox_thunder': {
-      enemies.push(createEnemyEntity('thunder', 0, -10, speedMul, 0.18));
-      enemies.push(createEnemyEntity('fox', -118, -56, speedMul, 0.15));
-      enemies.push(createEnemyEntity('fox', 118, -56, speedMul, 0.15));
-      enemies.push(createEnemyEntity('crow', -80, 74, speedMul, 0.14));
-      enemies.push(createEnemyEntity('crow', 80, 74, speedMul, 0.14));
+    case 'cauldron_vanguard': {
+      enemies.push(createEnemyEntity('cauldron', 0, -24, speedMul, 0.20, { fireDelay: 1.55 }));
+      enemies.push(createEnemyEntity('crow', -124, -66, speedMul, 0.18));
+      enemies.push(createEnemyEntity('crow', 124, -66, speedMul, 0.18));
+      enemies.push(createEnemyEntity('fox', 0, 74, speedMul, 0.16, { fireDelay: 1.6 }));
       break;
     }
-    case 'lotus_wing': {
-      enemies.push(createEnemyEntity('lotus', 0, 12, speedMul, 0.16));
-      enemies.push(createEnemyEntity('crow', -126, -68, speedMul, 0.16));
-      enemies.push(createEnemyEntity('crow', 126, -68, speedMul, 0.16));
-      enemies.push(createEnemyEntity('fox', -96, 78, speedMul, 0.14));
-      enemies.push(createEnemyEntity('crow', 96, 78, speedMul, 0.14));
+    case 'crow_fox_pincer': {
+      enemies.push(createEnemyEntity('thunder', 0, -12, speedMul, 0.18));
+      enemies.push(createEnemyEntity('fox', -122, -46, speedMul, 0.17, { fireDelay: 1.2 }));
+      enemies.push(createEnemyEntity('fox', 122, -46, speedMul, 0.17, { fireDelay: 1.65 }));
+      enemies.push(createEnemyEntity('cauldron', -64, 58, speedMul, 0.16, { fireDelay: 1.85 }));
+      enemies.push(createEnemyEntity('crow', 86, 62, speedMul, 0.16));
       break;
     }
     case 'twin_cauldrons': {
-      enemies.push(createEnemyEntity('cauldron', -106, -30, speedMul, 0.16, { fireDelay: 2.2 }));
-      enemies.push(createEnemyEntity('cauldron', 106, -30, speedMul, 0.16, { fireDelay: 3.0 }));
-      enemies.push(createEnemyEntity('crow', -48, -94, speedMul, 0.14));
-      enemies.push(createEnemyEntity('crow', 48, -94, speedMul, 0.14));
-      enemies.push(createEnemyEntity('frost', 0, 62, speedMul, 0.15));
+      enemies.push(createEnemyEntity('cauldron', -106, -30, speedMul, 0.18, { fireDelay: 1.55 }));
+      enemies.push(createEnemyEntity('cauldron', 106, -30, speedMul, 0.18, { fireDelay: 2.05 }));
+      enemies.push(createEnemyEntity('crow', -50, -96, speedMul, 0.17));
+      enemies.push(createEnemyEntity('crow', 50, -96, speedMul, 0.17));
+      enemies.push(createEnemyEntity('frost', 0, 62, speedMul, 0.16));
       break;
     }
     case 'fox_cauldron_frost': {
-      enemies.push(createEnemyEntity('cauldron', 0, -64, speedMul, 0.16, { fireDelay: 2.4 }));
-      enemies.push(createEnemyEntity('fox', -120, 26, speedMul, 0.14));
-      enemies.push(createEnemyEntity('fox', 120, 26, speedMul, 0.14));
-      enemies.push(createEnemyEntity('frost', 0, 88, speedMul, 0.14));
+      enemies.push(createEnemyEntity('cauldron', 0, -64, speedMul, 0.18, { fireDelay: 1.55 }));
+      enemies.push(createEnemyEntity('fox', -122, 24, speedMul, 0.17, { fireDelay: 1.25 }));
+      enemies.push(createEnemyEntity('fox', 122, 24, speedMul, 0.17, { fireDelay: 1.75 }));
+      enemies.push(createEnemyEntity('frost', 0, 88, speedMul, 0.15));
       break;
     }
     case 'crow_cauldron_thunder': {
-      enemies.push(createEnemyEntity('cauldron', -112, 34, speedMul, 0.16, { fireDelay: 2.5 }));
-      enemies.push(createEnemyEntity('cauldron', 112, 34, speedMul, 0.16, { fireDelay: 3.2 }));
-      enemies.push(createEnemyEntity('thunder', 0, -45, speedMul, 0.17));
-      enemies.push(createEnemyEntity('crow', -60, -88, speedMul, 0.14));
-      enemies.push(createEnemyEntity('crow', 60, -88, speedMul, 0.14));
+      enemies.push(createEnemyEntity('cauldron', -112, 34, speedMul, 0.18, { fireDelay: 1.55 }));
+      enemies.push(createEnemyEntity('cauldron', 112, 34, speedMul, 0.18, { fireDelay: 2.15 }));
+      enemies.push(createEnemyEntity('thunder', 0, -45, speedMul, 0.18));
+      enemies.push(createEnemyEntity('crow', -62, -90, speedMul, 0.17));
+      enemies.push(createEnemyEntity('crow', 62, -90, speedMul, 0.17));
+      break;
+    }
+    case 'armor_crossfire': {
+      enemies.push(createEnemyEntity('cauldron', -108, -42, speedMul, 0.18, { fireDelay: 1.45 }));
+      enemies.push(createEnemyEntity('cauldron', 108, -42, speedMul, 0.18, { fireDelay: 1.95 }));
+      enemies.push(createEnemyEntity('fox', 0, 56, speedMul, 0.18, { fireDelay: 1.2 }));
+      enemies.push(createEnemyEntity('crow', -70, 84, speedMul, 0.16));
+      enemies.push(createEnemyEntity('crow', 70, 84, speedMul, 0.16));
       break;
     }
     case 'lotus_swarm': {
       enemies.push(createEnemyEntity('lotus', -112, -38, speedMul, 0.18));
+      enemies.push(createEnemyEntity('cauldron', 74, -44, speedMul, 0.18, { fireDelay: 1.5 }));
       for (let i = 0; i < 4; i++) {
-        enemies.push(createEnemyEntity('crow', -46 + i * 58, -82 + (i % 2) * 102, speedMul, 0.14 + i * 0.02));
+        enemies.push(createEnemyEntity('crow', -54 + i * 58, -82 + (i % 2) * 102, speedMul, 0.16 + i * 0.02));
       }
-      enemies.push(createEnemyEntity('fox', 90, 74, speedMul, 0.15));
+      enemies.push(createEnemyEntity('fox', 90, 74, speedMul, 0.17, { fireDelay: 1.3 }));
       break;
     }
     case 'boss_escort_a': {
-      enemies.push(createEnemyEntity('crow', -126, 68, speedMul, 0.16));
-      enemies.push(createEnemyEntity('crow', 126, 68, speedMul, 0.16));
+      enemies.push(createEnemyEntity('cauldron', -118, 62, speedMul, 0.17, { fireDelay: 1.65 }));
+      enemies.push(createEnemyEntity('crow', 124, 68, speedMul, 0.17));
       if (!enemies.some((e) => e.type === 'thunder' || e.type === 'lotus')) {
-        enemies.push(createEnemyEntity('thunder', (Math.random() > 0.5 ? 1 : -1) * 102, -78, speedMul, 0.15));
+        enemies.push(createEnemyEntity('thunder', (Math.random() > 0.5 ? 1 : -1) * 102, -78, speedMul, 0.16));
       }
       break;
     }
     case 'boss_escort_b': {
-      enemies.push(createEnemyEntity('fox', -122, 48, speedMul, 0.16));
-      enemies.push(createEnemyEntity('fox', 122, 48, speedMul, 0.16));
+      enemies.push(createEnemyEntity('fox', -122, 48, speedMul, 0.17, { fireDelay: 1.35 }));
+      enemies.push(createEnemyEntity('fox', 122, 48, speedMul, 0.17, { fireDelay: 1.85 }));
       if (!enemies.some((e) => e.type === 'frost' || e.type === 'lotus')) {
-        enemies.push(createEnemyEntity('lotus', 0, 96, speedMul, 0.15));
+        enemies.push(createEnemyEntity('lotus', 0, 96, speedMul, 0.16));
       }
       break;
     }
@@ -1004,22 +1040,32 @@ function spawnFormation(name, speedMul) {
   }
 }
 
-function spawnFireball(fromX, fromY, fromBoss = false, speedMul = 1.0) {
+function spawnFireball(fromX, fromY, fromBoss = false, speedMul = 1.0, kind = 'demon', targetOffsetX = 0) {
+  const baseVz = kind === 'fox' ? 0.42 : (fromBoss ? 0.41 : 0.37);
   fireballs.push({
     id: nextEntityId++,
     x: fromX,
     y: fromY,
     sx: fromX,
     sy: fromY,
-    tx: DESIGN_W * 0.5 + (Math.random() - 0.5) * 130,
-    ty: DESIGN_H * 0.58,
+    tx: Math.max(46, Math.min(DESIGN_W - 46, DESIGN_W * 0.5 + targetOffsetX + (Math.random() - 0.5) * 56)),
+    ty: DESIGN_H * 0.58 + (Math.random() - 0.5) * 44,
     z: 0.25,
-    vz: (fromBoss ? 0.36 : 0.31) * speedMul,
+    vz: baseVz * speedMul,
     reflected: false,
+    super: false,
     fromBoss,
-    radius: 22,
+    kind,
+    radius: kind === 'fox' ? 19 : 23,
     phase: 0,
   });
+}
+
+function spawnVolley(fromX, fromY, count, fromBoss = false, speedMul = 1.0, kind = 'demon') {
+  for (let i = 0; i < count; i++) {
+    const spread = count === 1 ? 0 : ((i / (count - 1)) - 0.5) * (count >= 5 ? 240 : 175);
+    spawnFireball(fromX + spread * 0.12, fromY, fromBoss, speedMul, kind, spread);
+  }
 }
 
 function triggerLightningChain(originX, originY) {
@@ -1111,7 +1157,7 @@ function damageBoss(boss, amount, label, pts) {
   score += pts;
   combo += 1;
   if (combo > maxCombo) maxCombo = combo;
-  ultCharge = Math.min(100, ultCharge + 14);
+  addUltCharge(10);
   spawnFloater(boss.x, boss.y - 46, label, '#FFF0B8');
   spawnImpact(boss.x, boss.y, { kind: 'gold', scale: 1.45, maxR: 88, angle: -0.6 });
   burstCelestialFX(boss.x, boss.y, '#C77DFF', 24);
@@ -1133,6 +1179,15 @@ function damageBoss(boss, amount, label, pts) {
     return;
   }
 
+  if (!boss.phase2 && boss.hp <= Math.ceil(boss.maxHp * 0.5)) {
+    boss.phase2 = true;
+    boss.armor = 5;
+    boss.fireballTimer = 1.2;
+    for (let i = 0; i < boss.nodes.length; i++) boss.nodes[i].alive = true;
+    showCutIn('魔尊狂暴！', '二阶', true, '#FF5C6C', 1.15);
+    showToast('太古魔尊开启紫霄魔甲与五连魔弹！快用破云碎甲、莲盾弹反！', 2800);
+  }
+
   const anyAlive = boss.nodes.some((n) => n.alive);
   if (!anyAlive) {
     for (let i = 0; i < boss.nodes.length; i++) boss.nodes[i].alive = true;
@@ -1141,29 +1196,62 @@ function damageBoss(boss, amount, label, pts) {
   syncHUD();
 }
 
-function reflectFireball(fb) {
-  if (fb.reflected) return;
-  fb.reflected = true;
-  fb.vz = -0.95;
-  audio.playLotusShield();
-  hitstopTime = 0.04;
-  shakeTime = 0.18;
-  shakeAmp = 6;
-  flashColor = '#7BF7EC';
-  flashAlpha = 0.2;
-  showCutIn('青莲弹反！', '剑盾', false, '#5EF0DA', 0.88);
-  spawnImpact(fb.x, fb.y, { kind: 'cyan', scale: 1.35, maxR: 82 });
-  spawnFloater(fb.x, fb.y - 26, '魔弹逆返 +200', '#7BF7EC');
-  burstCelestialFX(fb.x, fb.y, '#5EF0DA', 16);
-  score += 200;
-  combo += 1;
-  if (combo > maxCombo) maxCombo = combo;
-  ultCharge = Math.min(100, ultCharge + 18);
-  advanceGuide(2);
-  syncHUD();
+function addUltCharge(delta) {
+  if (ultimateSeq.active) return; // 奥义演武期间不返还灵气，维持爽感与挑战平衡
+  ultCharge = Math.min(100, ultCharge + delta);
 }
 
-function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false) {
+function detonateArmorShatter(originX, originY) {
+  lotusWaves.push({ x: originX, y: originY, maxR: 118, golden: true, life: 0.44, maxLife: 0.44 });
+  if (lotusWaves.length > 8) lotusWaves.shift();
+  spawnImpact(originX, originY, { kind: 'gold', scale: 1.5, maxR: 105 });
+  burstCelestialFX(originX, originY, '#FFF0B8', 22);
+  addUltCharge(18);
+  spawnFloater(originX, originY - 36, '破甲震爆！灵气+18%', '#FFF0B8');
+
+  const snap = enemies.slice();
+  for (let i = snap.length - 1; i >= 0; i--) {
+    const other = snap[i];
+    if (!other || enemies.indexOf(other) === -1 || other.type === 'boss') continue;
+    if (other.type === 'lotus' || other.type === 'thunder' || other.type === 'frost') continue;
+    if (Math.hypot(other.x - originX, other.y - originY) <= 120) {
+      other.armor = 0;
+      hitEnemy(other, Math.atan2(other.y - originY, other.x - originX), 2, true, true, true);
+    }
+  }
+}
+
+function reflectFireball(fb, isPerfect = false, silent = false) {
+  if (fb.reflected) return false;
+  const perfect = isPerfect || fb.z >= 0.56;
+  fb.reflected = true;
+  fb.super = perfect;
+  fb.vz = perfect ? -1.35 : -1.05;
+  if (!silent) {
+    audio.playLotusShield();
+    hitstopTime = Math.max(hitstopTime, perfect ? 0.075 : 0.035);
+    shakeTime = perfect ? 0.22 : 0.14;
+    shakeAmp = perfect ? 7.2 : 4.5;
+    flashColor = perfect ? '#FFF0B8' : '#7BF7EC';
+    flashAlpha = perfect ? 0.26 : 0.16;
+    showCutIn(perfect ? '完美弹反！' : '青莲弹反！', perfect ? '逆杀' : '剑盾', perfect, perfect ? '#FFE488' : '#5EF0DA', 0.92);
+  }
+  if (perfect) {
+    slowMoTimer = Math.max(slowMoTimer, 1.55);
+  }
+  spawnImpact(fb.x, fb.y, { kind: perfect ? 'gold' : 'cyan', scale: perfect ? 1.55 : 1.25, maxR: perfect ? 96 : 74 });
+  spawnFloater(fb.x, fb.y - 26, perfect ? '完美逆杀 +360 · 灵气+22%' : '魔弹逆返 +200', perfect ? '#FFF0B8' : '#7BF7EC');
+  burstCelestialFX(fb.x, fb.y, perfect ? '#FFF0B8' : '#5EF0DA', perfect ? 22 : 14);
+  score += perfect ? 360 : 200;
+  combo += 1;
+  if (combo > maxCombo) maxCombo = combo;
+  addUltCharge(perfect ? 22 : 12);
+  advanceGuide(2);
+  syncHUD();
+  return perfect;
+}
+
+function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false, pierceArmor = false) {
   const idx = enemies.indexOf(e);
   if (idx === -1) return;
 
@@ -1187,16 +1275,35 @@ function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false)
     return;
   }
 
+  // 玄铁金钟罩护甲逻辑：普攻飞剑刮痧弹刀，唯有「青莲破云」/ 弹反 / 雷诀 / 万剑瞬间粉碎并引爆震爆！
+  if (e.armor > 0) {
+    e.hitFlash = 0.16;
+    e.sliceCooldown = 0.28;
+    if (pierceArmor) {
+      e.armor = 0;
+      audio.playArmorCrack();
+      detonateArmorShatter(e.x, e.y);
+    } else {
+      e.armor = Math.max(0, e.armor - 1);
+      audio.playArmorCrack();
+      shakeTime = 0.07;
+      shakeAmp = 2.6;
+      spawnImpact(e.x, e.y, { kind: 'gold', scale: 0.72, maxR: 38, angle: hitAngle });
+      spawnFloater(e.x, e.y - 26, e.armor > 0 ? '铛！金钟罩须「青莲破云」' : '金钟罩已破！', '#FFE488');
+      burstCelestialFX(e.x, e.y, '#FFE488', 8);
+      return;
+    }
+  }
+
   e.hp -= damage;
   e.hitFlash = 0.16;
-  e.sliceCooldown = 0.30;
+  e.sliceCooldown = 0.28;
 
   if (e.hp > 0) {
     audio.playArmorCrack();
     shakeTime = 0.09;
     shakeAmp = 3.2;
     spawnImpact(e.x, e.y, { kind: 'crimson', scale: 0.78, maxR: 44, angle: hitAngle });
-    spawnFloater(e.x, e.y - 24, '护盾破损！捏指青莲秒杀', '#E6BE68');
     burstCelestialFX(e.x, e.y, '#C77DFF', 10);
     return;
   }
@@ -1207,23 +1314,23 @@ function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false)
   if (combo > maxCombo) maxCombo = combo;
   addArrayExp(1);
 
-  const basePts = e.type === 'fox' ? 160 : (e.type === 'cauldron' ? 240 : 110);
+  const basePts = e.type === 'fox' ? 170 : (e.type === 'cauldron' ? 320 : 110);
   const sealMul = bonusGold ? 1.35 : 1.0;
-  const burstMul = fromBurst ? 1.25 : 1.0;
+  const burstMul = fromBurst ? 1.30 : 1.0;
   const comboMul = 1 + Math.min(1.8, (combo - 1) * 0.10);
   const gained = Math.round(basePts * sealMul * burstMul * comboMul);
   score += gained;
-  ultCharge = Math.min(100, ultCharge + (e.type === 'cauldron' ? 15 : 8));
+  addUltCharge(e.type === 'cauldron' ? 8 : 4);
 
   audio.playSwordSlice(combo);
   if (fromBurst || e.type === 'cauldron') hitstopTime = Math.max(hitstopTime, 0.025);
   shakeTime = 0.1;
-  shakeAmp = e.type === 'cauldron' ? 5.2 : 2.8;
+  shakeAmp = e.type === 'cauldron' ? 5.6 : 2.8;
   spawnImpact(e.x, e.y, {
     kind: bonusGold || fromBurst ? 'gold' : 'cyan',
     angle: hitAngle,
-    scale: e.type === 'cauldron' ? 1.3 : 0.96,
-    maxR: fromBurst ? 70 : 54,
+    scale: e.type === 'cauldron' ? 1.35 : 0.96,
+    maxR: fromBurst ? 74 : 54,
   });
   burstCelestialFX(e.x, e.y, e.type === 'fox' ? '#C77DFF' : (e.type === 'cauldron' ? '#FFF0B8' : '#FF5C6C'), 16);
   spawnFloater(e.x, e.y - 22, `+${gained}`, bonusGold || fromBurst ? '#FFF0B8' : '#9BF9F0');
@@ -1234,96 +1341,143 @@ function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false)
   syncHUD();
 }
 
-// 法诀二：「青莲破云」（聚剑穿云爆发，重甲鬼鼎一击粉碎，劫眼瞬间点破！）
+// 法诀二：「青莲破云」（专职破除金钟罩/魔尊魔甲 + 聚怪震爆 + 高额聚气，与莲盾弹反分工鲜明！）
 function triggerLotusBurst(tx, ty, isGold = false) {
   if (mode !== 'playing') return;
   if (lotusCd > 0) return;
 
-  lotusCd = 0.95;
+  lotusCd = 0.90;
   audio.playLotusBurst();
   const count = getActiveSwordCount();
-  const radius = 104 + count * 9;
+  const radius = 138 + count * 8;
   const golden = isGold || aim.swordSealBonus || count >= 5;
 
-  lotusWaves.push({ x: tx, y: ty, maxR: radius, golden, life: 0.46, maxLife: 0.46 });
-  if (lotusWaves.length > 6) lotusWaves.shift();
+  lotusWaves.push({ x: tx, y: ty, maxR: radius, golden, life: 0.50, maxLife: 0.50 });
+  if (lotusWaves.length > 8) lotusWaves.shift();
   flashColor = golden ? '#FFF0B8' : '#7BF7EC';
-  flashAlpha = 0.16;
-  shakeTime = 0.16;
-  shakeAmp = 5.5;
+  flashAlpha = 0.18;
+  shakeTime = 0.18;
+  shakeAmp = 6.0;
 
-  // 所有飞剑瞬时朝爆发点冲刺聚拢，视觉爆发感拉满！
+  // 所有飞剑瞬时朝爆发点疾驰贯杀！
   for (let i = 0; i < count; i++) {
     const sw = spiritSwords[i];
     const ang = Math.atan2(ty - sw.y, tx - sw.x);
-    sw.vx += Math.cos(ang) * 420;
-    sw.vy += Math.sin(ang) * 420;
+    sw.vx += Math.cos(ang) * 520;
+    sw.vy += Math.sin(ang) * 520;
   }
 
-  // 弹反范围内的魔弹
-  const fbSnap = fireballs.slice();
-  for (let i = 0; i < fbSnap.length; i++) {
-    const fb = fbSnap[i];
-    if (fb && !fb.reflected && Math.hypot(fb.x - tx, fb.y - ty) <= radius + 16) {
-      reflectFireball(fb);
-    }
-  }
-
-  // 轰杀范围内妖邪与 Boss 劫眼（2 点破甲伤害！）
+  // 轰杀范围内妖邪、瞬碎金钟罩与魔尊魔甲（不再抢占莲盾弹反的反弹职责！）
   let hits = 0;
+  let shattered = 0;
   const enemySnap = enemies.slice();
   for (let i = enemySnap.length - 1; i >= 0; i--) {
     const e = enemySnap[i];
     if (!e || enemies.indexOf(e) === -1) continue;
     if (e.type === 'boss') {
+      if (e.armor > 0 && Math.hypot(e.x - tx, e.y - ty) <= radius + 82) {
+        e.armor = 0;
+        e.stunTimer = 1.25;
+        shattered += 1;
+        audio.playArmorCrack();
+        addUltCharge(18);
+        damageBoss(e, 2, '青莲碎魔甲 +360 · 灵气+18%', 360);
+        hits += 1;
+      }
       for (let n = 0; n < e.nodes.length; n++) {
         if (!e.nodes[n].alive) continue;
         const pos = getBossNodePos(e, n);
-        if (Math.hypot(pos.x - tx, pos.y - ty) <= radius + pos.r) {
+        if (Math.hypot(pos.x - tx, pos.y - ty) <= radius + pos.r + 12) {
           e.nodes[n].alive = false;
-          damageBoss(e, 1, '青莲碎劫眼 +260', 260);
+          damageBoss(e, 1, '青莲碎劫眼 +280', 280);
           hits += 1;
         }
       }
       continue;
     }
     const scale = 0.48 + e.z * 0.78;
-    if (Math.hypot(e.x - tx, e.y - ty) <= radius + e.radius * scale * 0.7) {
-      hitEnemy(e, Math.atan2(e.y - ty, e.x - tx), 2, golden, true);
+    const dist = Math.hypot(e.x - tx, e.y - ty);
+    if (dist <= radius + e.radius * scale * 0.75) {
+      if (e.armor > 0) shattered += 1;
+      // 聚怪吸扯 + 破甲贯杀
+      e.x += (tx - e.x) * 0.28;
+      e.y += (ty - e.y) * 0.28;
+      e.stunTimer = 0.65;
+      hitEnemy(e, Math.atan2(e.y - ty, e.x - tx), 3, golden, true, true);
       hits += 1;
     }
   }
 
-  if (hits >= 3) {
+  if (shattered > 0) {
+    showCutIn(`破甲震爆 x${shattered}！`, '破云', true, '#FFE488', 0.95);
+  } else if (hits >= 3) {
     showCutIn(`青莲破云 x${hits}！`, '青莲', golden, '#5EF0DA', 0.9);
   }
   advanceGuide(1);
   syncHUD();
 }
 
-// 法诀三：「青莲剑盾」（展掌撑开十二瓣光莲，全屏/近身魔弹统统弹反！）
+// 法诀三：「青莲剑盾」（全屏弹幕逆杀 + 完美弹反时停反击 + 近身俯冲震退保命！）
 function triggerLotusShield(sx, sy, fullScreenDeflect = true) {
   if (mode !== 'playing') return;
   if (shieldCd > 0) return;
 
-  shieldCd = 1.25;
-  lotusShield.timer = 0.78;
+  shieldCd = 1.05;
+  lotusShield.timer = 1.00;
   lotusShield.x = sx;
   lotusShield.y = sy;
   audio.playLotusShield();
 
   let deflected = 0;
+  let anyPerfect = false;
   const fbSnap = fireballs.slice();
   for (let i = 0; i < fbSnap.length; i++) {
     const fb = fbSnap[i];
     if (!fb || fb.reflected) continue;
-    if (fullScreenDeflect || Math.hypot(fb.x - sx, fb.y - sy) <= 155) {
-      reflectFireball(fb);
+    if (fullScreenDeflect || Math.hypot(fb.x - sx, fb.y - sy) <= 175) {
+      const wasPerfect = reflectFireball(fb, fb.z >= 0.56, deflected > 0);
+      if (wasPerfect) anyPerfect = true;
       deflected += 1;
     }
   }
-  if (deflected === 0) {
-    spawnFloater(sx, Math.max(140, sy - 42), '青莲剑盾护体', '#7BF7EC');
+
+  // 完美弹反额外释放 4 道青莲追魂反击剑光！
+  if (anyPerfect) {
+    const targets = enemies.filter((e) => e.type !== 'lotus' && e.type !== 'thunder' && e.type !== 'frost').slice(0, 4);
+    for (let k = 0; k < targets.length; k++) {
+      const t = targets[k];
+      rainBolts.push({
+        x0: sx + (k - 1.5) * 28,
+        y0: sy,
+        x1: t.x,
+        y1: t.y,
+        t: -k * 0.04,
+        dur: 0.24,
+        golden: true,
+      });
+      if (t.type === 'boss') {
+        damageBoss(t, 1, '逆反剑光 +220', 220);
+      } else {
+        hitEnemy(t, Math.atan2(t.y - sy, t.x - sx), 2, true, true, true);
+      }
+    }
+  }
+
+  // 护体震退：将贴脸俯冲的妖鸦/九尾震退安全距离，关键时刻真正能救命！
+  let pushed = 0;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (e.type !== 'boss' && e.type !== 'lotus' && e.type !== 'thunder' && e.type !== 'frost' && e.z > 0.62) {
+      e.z = Math.max(0.28, e.z - 0.36);
+      e.stunTimer = 0.7;
+      pushed += 1;
+    }
+  }
+  if (pushed > 0) {
+    spawnImpact(sx, sy, { kind: 'cyan', scale: 1.4, maxR: 112 });
+    spawnFloater(sx, Math.max(150, sy - 54), `莲盾震退 x${pushed}！`, '#7BF7EC');
+  } else if (deflected === 0) {
+    spawnFloater(sx, Math.max(140, sy - 42), '青莲剑盾护体（1秒自动弹反）', '#7BF7EC');
   }
   advanceGuide(2);
   syncHUD();
@@ -1346,64 +1500,132 @@ function triggerFistGather(fx, fy) {
   spawnFloater(fx, Math.max(140, fy - 34), '剑阵归心', '#7BF7EC');
 }
 
-// 法诀四：「万剑归宗」（天降二十二道青金星河剑雨！）
+// 法诀四：「万剑归宗」（1.65s 电影级分阶段演武：万剑天门 -> 30柄实绘金剑逐波贯杀 -> 太虚巨剑镇霄！）
 function triggerUltimate() {
-  if (mode !== 'playing' || ultCharge < 100) return;
+  if (mode !== 'playing' || ultCharge < 100 || ultimateSeq.active) return;
   ultCharge = 0;
+  ultimateSeq.active = true;
+  ultimateSeq.t = 0;
+  ultimateSeq.dur = 1.65;
+  ultimateSeq.nextSalvo = 0;
+  ultimateSeq.giantSlammed = false;
+  ultimateSeq.swept = 0;
+
   audio.playUltimate();
-  flashColor = '#BDFCF6';
-  flashAlpha = 0.42;
-  shakeTime = 0.36;
-  shakeAmp = 10;
-  hitstopTime = 0.05;
-  showCutIn('万剑归宗！', '奥义', true, '#E6BE68', 1.3);
-
-  for (let k = 0; k < 22; k++) {
-    const sx = 16 + (k / 21) * (DESIGN_W - 32);
-    const sy = 96 + (k % 4) * 26;
-    const ex = sx + (k % 2 === 0 ? 48 : -48);
-    const ey = 540 + (k % 3) * 55;
-    rainBolts.push({ x0: sx, y0: sy, x1: ex, y1: ey, t: -k * 0.025, dur: 0.30, golden: k % 2 === 0 });
-  }
-
-  const fbSnap = fireballs.slice();
-  for (let i = 0; i < fbSnap.length; i++) {
-    if (fbSnap[i] && !fbSnap[i].reflected) reflectFireball(fbSnap[i]);
-  }
-
-  const enemySnap = enemies.slice();
-  let swept = 0;
-  for (let i = enemySnap.length - 1; i >= 0; i--) {
-    const e = enemySnap[i];
-    if (!e || enemies.indexOf(e) === -1) continue;
-    if (e.type === 'lotus') continue;
-    spawnImpact(e.x, e.y, { kind: 'gold', scale: 1.2, maxR: 72, angle: -0.7 });
-    if (e.type === 'boss') {
-      for (let n = 0; n < e.nodes.length; n++) e.nodes[n].alive = false;
-      damageBoss(e, 2, '万剑镇魔 +460', 460);
-      swept += 1;
-    } else {
-      const curIdx = enemies.indexOf(e);
-      if (curIdx !== -1) enemies.splice(curIdx, 1);
-      burstCelestialFX(e.x, e.y, '#FFF0B8', 18);
-      kills += 1;
-      combo += 1;
-      if (combo > maxCombo) maxCombo = combo;
-      addArrayExp(1);
-      score += 150;
-      swept += 1;
-    }
-  }
-
-  spawnFloater(DESIGN_W * 0.5, DESIGN_H * 0.44, `万剑伏魔 x${Math.max(1, swept)}`, '#FFF0B8');
+  flashColor = '#FFF2C2';
+  flashAlpha = 0.34;
+  shakeTime = 0.30;
+  shakeAmp = 8.5;
+  hitstopTime = 0.055;
+  showCutIn('万剑归宗！', '奥义', true, '#FFE488', 1.45);
   advanceGuide(3);
   syncHUD();
 }
 
+function updateUltimateSeq(dt) {
+  if (!ultimateSeq.active) return;
+  ultimateSeq.t += dt;
+
+  // 5 波天门实绘金剑齐射（共 30 柄仙剑逐波贯杀，弹幕逆转、金钟罩碎裂、敌妖层层爆散！）
+  const salvoTimes = [0.14, 0.34, 0.54, 0.74, 0.94];
+  while (ultimateSeq.nextSalvo < salvoTimes.length && ultimateSeq.t >= salvoTimes[ultimateSeq.nextSalvo]) {
+    const si = ultimateSeq.nextSalvo;
+    ultimateSeq.nextSalvo += 1;
+
+    for (let k = 0; k < 6; k++) {
+      const sx = 120 + (k / 5) * 150 + (Math.random() - 0.5) * 26;
+      const sy = 126 + (k % 2) * 18;
+      const ex = 26 + (k / 5) * (DESIGN_W - 52) + (si % 2 === 0 ? 18 : -18);
+      const ey = 540 + (k % 3) * 52;
+      rainBolts.push({
+        x0: sx,
+        y0: sy,
+        x1: ex,
+        y1: ey,
+        t: -k * 0.025,
+        dur: 0.28,
+        golden: (k + si) % 2 === 0,
+      });
+    }
+
+    audio.playSwordSlice(combo + si * 2);
+    shakeTime = Math.max(shakeTime, 0.14);
+    shakeAmp = Math.max(shakeAmp, 5.5 + si * 0.8);
+
+    // 逆返当前所有魔弹
+    const fbSnap = fireballs.slice();
+    for (let i = 0; i < fbSnap.length; i++) {
+      if (fbSnap[i] && !fbSnap[i].reflected) reflectFireball(fbSnap[i], true, true);
+    }
+
+    // 每波击破最多 3 只在场敌妖或 1 枚 Boss 劫眼，营造极致的逐波连爆节奏！
+    let waveHits = 0;
+    const snap = enemies.slice();
+    for (let i = snap.length - 1; i >= 0 && waveHits < 3; i--) {
+      const e = snap[i];
+      if (!e || enemies.indexOf(e) === -1 || e.type === 'lotus') continue;
+      if (e.type === 'boss') {
+        if (e.armor > 0) {
+          e.armor = 0;
+          audio.playArmorCrack();
+        }
+        const aliveNode = e.nodes.find((n) => n.alive);
+        if (aliveNode) {
+          aliveNode.alive = false;
+          damageBoss(e, 1, '万剑碎劫眼 +280', 280);
+          ultimateSeq.swept += 1;
+          waveHits += 1;
+        }
+        continue;
+      }
+      e.armor = 0;
+      hitEnemy(e, Math.PI * 0.5, 3, true, true, true);
+      ultimateSeq.swept += 1;
+      waveHits += 1;
+    }
+  }
+
+  // 终结一击：「太虚巨剑镇霄」（t >= 1.20s 垂天巨剑重锤云海，清屏并重创 Boss！）
+  if (!ultimateSeq.giantSlammed && ultimateSeq.t >= 1.20) {
+    ultimateSeq.giantSlammed = true;
+    audio.playThunderChain();
+    flashColor = '#FFF4C8';
+    flashAlpha = 0.48;
+    shakeTime = 0.40;
+    shakeAmp = 13;
+    hitstopTime = 0.06;
+    spawnImpact(195, 470, { kind: 'gold', scale: 2.2, maxR: 168 });
+    burstCelestialFX(195, 460, '#FFF0B8', 36);
+
+    const snap = enemies.slice();
+    for (let i = snap.length - 1; i >= 0; i--) {
+      const e = snap[i];
+      if (!e || enemies.indexOf(e) === -1 || e.type === 'lotus') continue;
+      if (e.type === 'boss') {
+        e.armor = 0;
+        for (let n = 0; n < e.nodes.length; n++) e.nodes[n].alive = false;
+        damageBoss(e, 3, '太虚巨剑镇霄 +680！', 680);
+        ultimateSeq.swept += 1;
+      } else {
+        e.armor = 0;
+        hitEnemy(e, Math.PI * 0.5, 4, true, true, true);
+        ultimateSeq.swept += 1;
+      }
+    }
+    spawnFloater(DESIGN_W * 0.5, 405, `太虚巨剑镇霄 · 诛魔 x${Math.max(1, ultimateSeq.swept)}`, '#FFF0B8');
+    syncHUD();
+  }
+
+  if (ultimateSeq.t >= ultimateSeq.dur) {
+    ultimateSeq.active = false;
+  }
+}
+
 function loseHeart(reason) {
+  if (ultimateSeq.active) return; // 奥义演武期间剑仙护体无敌！
   hearts = Math.max(0, hearts - 1);
   combo = 0;
-  addArrayExp(-4);
+  addArrayExp(-6);
   shakeTime = 0.26;
   shakeAmp = 8.5;
   flashColor = '#FF5C6C';
@@ -1524,7 +1746,13 @@ window.addEventListener('keydown', (ev) => {
 // 按钮绑定
 btnStartTouch.addEventListener('click', () => startPlay(false));
 btnStartGesture.addEventListener('click', () => startPlay(true));
-btnLotus.addEventListener('click', () => { audio.unlock(); triggerLotusBurst(aim.x, aim.y, false); });
+btnLotus.addEventListener('click', () => {
+  audio.unlock();
+  const armored = enemies.find((e) => e.armor > 0) || enemies.find((e) => e.type === 'boss');
+  const tx = armored ? armored.x : aim.x;
+  const ty = armored ? armored.y : aim.y;
+  triggerLotusBurst(tx, ty, false);
+});
 btnShield.addEventListener('click', () => { audio.unlock(); triggerLotusShield(aim.x, aim.y, true); });
 btnUlt.addEventListener('click', () => { audio.unlock(); triggerUltimate(); });
 btnPause.addEventListener('click', () => openPause());
@@ -1578,10 +1806,10 @@ function updateSpiritSwords(dt) {
       goalX = aim.x + Math.cos(ang) * r;
       goalY = aim.y + Math.sin(ang) * r;
 
-      let bestDist = 104;
+      let bestDist = 66;
       for (let k = 0; k < enemies.length; k++) {
         const e = enemies[k];
-        if (e.type === 'boss') continue;
+        if (e.type === 'boss' || e.armor > 0) continue;
         const d = Math.hypot(e.x - aim.x, e.y - aim.y);
         if (d < bestDist && e.sliceCooldown <= 0) {
           bestDist = d;
@@ -1626,6 +1854,16 @@ function updateSpiritSwords(dt) {
       const e = enemySnap[k];
       if (!e || enemies.indexOf(e) === -1) continue;
       if (e.type === 'boss') {
+        if (e.armor > 0) {
+          if (Math.hypot(sw.x - e.x, sw.y - e.y) <= 78 && e.hitFlash <= 0) {
+            e.hitFlash = 0.14;
+            audio.playArmorCrack();
+            spawnFloater(e.x, e.y - 68, '魔尊魔甲！须「青莲破云」碎甲', '#FFE488');
+            sw.vx = -sw.vx * 0.6;
+            sw.vy = -sw.vy * 0.6;
+          }
+          continue;
+        }
         for (let n = 0; n < e.nodes.length; n++) {
           const node = e.nodes[n];
           if (!node.alive || node.cd > 0) continue;
@@ -1641,9 +1879,13 @@ function updateSpiritSwords(dt) {
       }
       if (e.sliceCooldown > 0) continue;
       const scale = 0.48 + e.z * 0.78;
-      const hitR = e.radius * scale * 1.05 + (i === 0 ? 22 : 17);
+      const hitR = e.radius * scale * 1.02 + (i === 0 ? 20 : 14);
       if (Math.hypot(sw.x - e.x, sw.y - e.y) <= hitR) {
-        hitEnemy(e, sw.angle, 1, aim.swordSealBonus || activeCount >= 5, false);
+        if (e.armor > 0) {
+          sw.vx = -sw.vx * 0.55;
+          sw.vy = -sw.vy * 0.55;
+        }
+        hitEnemy(e, sw.angle, 1, aim.swordSealBonus || activeCount >= 5, false, false);
       }
     }
   }
@@ -1684,11 +1926,11 @@ function update(dt, nowMs) {
     lotusShield.timer = Math.max(0, lotusShield.timer - dt);
     lotusShield.x = aim.x;
     lotusShield.y = aim.y;
-    // 莲盾持续期间自动弹反一切靠近魔弹！
+    // 莲盾持续 1.0s 期间，自动拦截并逆返进入战场的魔弹！
     for (let i = 0; i < fireballs.length; i++) {
       const fb = fireballs[i];
-      if (!fb.reflected && Math.hypot(fb.x - lotusShield.x, fb.y - lotusShield.y) <= 102) {
-        reflectFireball(fb);
+      if (!fb.reflected && fb.z > 0.34) {
+        reflectFireball(fb, fb.z >= 0.56, false);
       }
     }
   }
@@ -1714,6 +1956,9 @@ function update(dt, nowMs) {
     hitstopTime = Math.max(0, hitstopTime - dt);
     return;
   }
+
+  // 驱动电影级「万剑归宗」分阶段演武
+  updateUltimateSeq(dt);
 
   // 驱动实时御剑游龙群
   updateSpiritSwords(dt);
@@ -1746,7 +1991,7 @@ function update(dt, nowMs) {
     }
   }
 
-  const worldDt = dt * (slowMoTimer > 0 ? 0.36 : 1.0);
+  const worldDt = dt * (ultimateSeq.active ? 0.15 : (slowMoTimer > 0 ? 0.36 : 1.0));
 
   waveTimer -= worldDt;
   if (waveTimer <= 0) {
@@ -1773,31 +2018,50 @@ function update(dt, nowMs) {
     if (e.type === 'boss') {
       if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
       if (e.z < e.targetZ) e.z = Math.min(e.targetZ, e.z + e.vz * worldDt);
-      e.x = HORIZON_X + Math.sin(elapsedTime * 0.72) * 56;
-      e.y = HORIZON_Y - 12 + Math.cos(elapsedTime * 1.12) * 24;
+      e.x = HORIZON_X + Math.sin(elapsedTime * (e.phase2 ? 1.05 : 0.76)) * 66;
+      e.y = HORIZON_Y - 12 + Math.cos(elapsedTime * (e.phase2 ? 1.45 : 1.12)) * 28;
       for (let n = 0; n < e.nodes.length; n++) {
-        e.nodes[n].ang += worldDt * (e.stunTimer > 0 ? 0.32 : 1.08);
+        e.nodes[n].ang += worldDt * (e.stunTimer > 0 ? 0.32 : (e.phase2 ? 1.48 : 1.12));
         if (e.nodes[n].cd > 0) e.nodes[n].cd = Math.max(0, e.nodes[n].cd - dt);
+      }
+      if (e.armor <= 0 && e.stunTimer <= 0) {
+        e.armorTimer -= worldDt;
+        if (e.armorTimer <= 0) {
+          e.armor = 5;
+          e.armorTimer = e.phase2 ? 7.5 : 10.5;
+          spawnFloater(e.x, e.y - 72, '魔尊重铸紫霄魔甲！', '#FFE488');
+        }
       }
       e.fireballTimer -= worldDt;
       if (e.fireballTimer <= 0 && e.stunTimer <= 0) {
-        e.fireballTimer = 3.0;
-        spawnFireball(e.x, e.y + 18, true);
+        e.fireballTimer = e.phase2 ? 1.85 : 2.35;
+        spawnVolley(e.x, e.y + 18, e.phase2 ? 5 : 3, true, e.phase2 ? 1.12 : 1.0, 'demon');
       }
       continue;
     }
 
-    e.z += e.vz * worldDt;
-    const sway = e.type === 'fox' ? Math.sin(e.phase * 1.4) * 44 : Math.sin(e.phase) * 14;
+    if (e.stunTimer > 0) {
+      e.stunTimer = Math.max(0, e.stunTimer - dt);
+    } else {
+      const diveBoost = e.type === 'crow' && e.z > 0.64 ? 1.48 : 1.0;
+      e.z += e.vz * diveBoost * worldDt;
+    }
+    const sway = e.type === 'fox' ? Math.sin(e.phase * 1.55) * 52 : Math.sin(e.phase) * 16;
     const persp = 0.24 + e.z * 0.86;
     e.x = Math.max(44, Math.min(DESIGN_W - 44, HORIZON_X + e.laneX * persp + sway * e.z));
     e.y = Math.max(138, Math.min(DESIGN_H - 210, HORIZON_Y + e.laneY * persp + Math.cos(e.phase) * 8));
 
-    if (e.type === 'cauldron' && e.z > 0.3 && e.z < 0.86) {
+    if (e.type === 'cauldron' && e.z > 0.26 && e.z < 0.88 && e.stunTimer <= 0) {
       e.fireballTimer -= worldDt;
       if (e.fireballTimer <= 0) {
-        e.fireballTimer = 3.4;
-        spawnFireball(e.x, e.y, false);
+        e.fireballTimer = 2.05;
+        spawnVolley(e.x, e.y, actIdx >= 1 ? 3 : 2, false, 1.0, 'demon');
+      }
+    } else if (e.type === 'fox' && e.z > 0.34 && e.z < 0.86 && e.stunTimer <= 0) {
+      e.fireballTimer -= worldDt;
+      if (e.fireballTimer <= 0) {
+        e.fireballTimer = 2.45;
+        spawnFireball(e.x, e.y, false, 1.0, 'fox', (Math.random() - 0.5) * 80);
       }
     }
 
@@ -1811,24 +2075,57 @@ function update(dt, nowMs) {
     }
   }
 
-  // 更新魔弹
+  // 更新魔弹（逆返仙珠真正自动追踪在场 Boss / 活体敌妖并造成穿甲爆炸反杀！）
   for (let i = fireballs.length - 1; i >= 0; i--) {
     const fb = fireballs[i];
-    fb.phase += dt * 11;
+    fb.phase += dt * 12;
     fb.z += fb.vz * (fb.reflected ? dt : worldDt);
 
     if (fb.reflected) {
       const boss = enemies.find((e) => e.type === 'boss');
-      const targetX = boss ? boss.x : fb.sx;
-      const targetY = boss ? boss.y : fb.sy;
-      fb.x += (targetX - fb.x) * Math.min(1, dt * 8.5);
-      fb.y += (targetY - fb.y) * Math.min(1, dt * 8.5);
-      if (fb.z <= 0.26 || (boss && Math.hypot(fb.x - boss.x, fb.y - boss.y) < 48)) {
+      let target = boss;
+      if (!target) {
+        let bestD = Infinity;
+        for (let k = 0; k < enemies.length; k++) {
+          const cand = enemies[k];
+          if (cand.type === 'lotus' || cand.type === 'thunder' || cand.type === 'frost') continue;
+          const d = Math.hypot(cand.x - fb.x, cand.y - fb.y);
+          if (d < bestD) {
+            bestD = d;
+            target = cand;
+          }
+        }
+      }
+      const targetX = target ? target.x : fb.sx;
+      const targetY = target ? target.y : fb.sy;
+      const seekK = Math.min(1, dt * (fb.super ? 14 : 10.5));
+      fb.x += (targetX - fb.x) * seekK;
+      fb.y += (targetY - fb.y) * seekK;
+
+      const hitTarget = target && Math.hypot(fb.x - target.x, fb.y - target.y) < (target.type === 'boss' ? 54 : 38);
+      if (hitTarget || fb.z <= 0.22) {
         fireballs.splice(i, 1);
-        if (boss) {
-          damageBoss(boss, 2, '莲盾反魔重创 +400！', 400);
-        } else {
-          burstCelestialFX(fb.x, fb.y, '#5EF0DA', 16);
+        const splashR = fb.super ? 98 : 66;
+        spawnImpact(fb.x, fb.y, { kind: fb.super ? 'gold' : 'cyan', scale: fb.super ? 1.65 : 1.2, maxR: splashR });
+        burstCelestialFX(fb.x, fb.y, fb.super ? '#FFF0B8' : '#5EF0DA', fb.super ? 26 : 16);
+        if (target && enemies.indexOf(target) !== -1) {
+          if (target.type === 'boss') {
+            if (fb.super && target.armor > 0) target.armor = 0;
+            const dmg = fb.super ? 3 : 2;
+            damageBoss(target, dmg, fb.super ? '完美逆杀重创 +520！' : '莲盾反魔重创 +380！', fb.super ? 520 : 380);
+          } else {
+            hitEnemy(target, Math.atan2(target.y - fb.y, target.x - fb.x), fb.super ? 3 : 2, true, true, true);
+          }
+        }
+        // 逆返仙珠溅射波及周边敌妖
+        const snap = enemies.slice();
+        for (let k = snap.length - 1; k >= 0; k--) {
+          const other = snap[k];
+          if (!other || other === target || enemies.indexOf(other) === -1 || other.type === 'boss') continue;
+          if (other.type === 'lotus' || other.type === 'thunder' || other.type === 'frost') continue;
+          if (Math.hypot(other.x - fb.x, other.y - fb.y) <= splashR) {
+            hitEnemy(other, Math.atan2(other.y - fb.y, other.x - fb.x), 2, true, true, fb.super);
+          }
         }
       }
     } else {
@@ -1837,7 +2134,7 @@ function update(dt, nowMs) {
       fb.y = fb.sy + (fb.ty - fb.sy) * prog;
       if (fb.z >= 1.0) {
         fireballs.splice(i, 1);
-        loseHeart('遭魔煞火球击中！');
+        loseHeart(fb.kind === 'fox' ? '遭幽冥狐火击中！' : '遭魔煞火球击中！');
         if (mode !== 'playing') break;
       }
     }
@@ -1941,8 +2238,8 @@ function render() {
     } else if (e.type === 'fox') {
       drawSpiritFox(ctx, e.x, e.y, scale, e.phase, e.hitFlash, glowViolet, assets);
     } else if (e.type === 'cauldron') {
-      const chargeRatio = e.fireballTimer < 1.1 ? (1 - e.fireballTimer / 1.1) : 0;
-      drawDemonCauldron(ctx, e.x, e.y, scale, e.phase, e.hp, e.hitFlash, chargeRatio, glowViolet, glowCrimson, assets);
+      const chargeRatio = e.fireballTimer < 1.05 ? (1 - e.fireballTimer / 1.05) : 0;
+      drawDemonCauldron(ctx, e.x, e.y, scale, e.phase, e.armor, e.hitFlash, chargeRatio, glowViolet, glowCrimson, assets);
     } else if (e.type === 'thunder') {
       drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'thunder', glowGold);
     } else if (e.type === 'frost') {
@@ -1952,12 +2249,13 @@ function render() {
     }
   }
 
-  // 5. 魔煞火球 / 弹反仙珠
+  // 5. 魔煞火球 / 狐火灵矢 / 弹反仙珠
   for (let i = 0; i < fireballs.length; i++) {
-    drawCelestialOrb(ctx, fireballs[i], glowCyan, glowCrimson);
+    drawCelestialOrb(ctx, fireballs[i], glowCyan, glowCrimson, glowGold, glowViolet);
   }
 
-  // 6. 九霄紫金天雷分叉电弧 & 星芒冲击波
+  // 6. 九霄紫金天雷分叉电弧 & 星芒冲击波 & 万剑天门太虚巨剑
+  drawUltimateHeavenGate(ctx, ultimateSeq, elapsedTime, glowCyan, glowGold, assets);
   for (let i = 0; i < lightningArcs.length; i++) {
     drawForkedLightning(ctx, lightningArcs[i], glowGold, glowViolet);
   }
