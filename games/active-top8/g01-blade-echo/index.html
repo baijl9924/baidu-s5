@@ -67,6 +67,25 @@
         </div>
       </div>
 
+      <!-- 第二折实战演练面板（连续划斩 + 飞矢弹反，支持随时一键跳过） -->
+      <div id="drill-panel" class="drill-panel hidden" role="status" aria-live="polite">
+        <div class="drill-top-row">
+          <div class="drill-badge-wrap">
+            <span class="drill-seal" id="drill-seal" aria-hidden="true">练</span>
+            <div class="drill-titles">
+              <div class="drill-step-title" id="drill-step-title">实战演练 1/2 · 连续划斩</div>
+              <div class="drill-step-hint" id="drill-step-hint">划屏穿敌命中后立即续划第二刀</div>
+            </div>
+          </div>
+          <button type="button" class="drill-skip-btn" id="btn-skip-drill" aria-label="跳过实战演练">跳过演练</button>
+        </div>
+        <div class="drill-prog-row">
+          <span class="drill-prog-label" id="drill-prog-label">连斩进度</span>
+          <div class="drill-pips" id="drill-pips" aria-hidden="true"></div>
+          <span class="drill-feedback-tag" id="drill-feedback-tag"></span>
+        </div>
+      </div>
+
       <!-- 底部操作微提示（自适应移动端/桌面端文案，完成两次挥刃自动柔隐） -->
       <div id="control-tip" class="hidden"></div>
 
@@ -232,6 +251,7 @@
 
           <div class="card-actions">
             <button type="button" class="btn-primary" id="btn-resume">继续挥刃</button>
+            <button type="button" class="btn-secondary hidden" id="btn-start-drill">连斩与弹反演练</button>
             <button type="button" class="btn-secondary" id="btn-restart-stage">重战本折</button>
             <button type="button" class="btn-ghost" id="btn-back-title">返回卷首</button>
             <button type="button" class="btn-danger-ghost hidden" id="btn-reset-save">重归初鞘 · 清除本地战绩</button>
@@ -286,6 +306,7 @@
             </div>
             <p class="seal-draft-sub" id="seal-draft-sub">择一入鞘 · 点选或按 1 / 2 / 3</p>
           </div>
+          <div id="seal-draft-current" class="seal-draft-current" aria-label="当前墨印与属性概览"></div>
           <div id="seal-draft-list" class="seal-draft-list" role="group" aria-label="墨印三选一"></div>
         </div>
       </section>

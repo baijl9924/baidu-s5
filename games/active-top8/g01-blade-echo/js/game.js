@@ -28,7 +28,17 @@
     activeSealsStrip: document.getElementById('active-seals-strip'),
     screenSealDraft: document.getElementById('screen-seal-draft'),
     sealDraftSub: document.getElementById('seal-draft-sub'),
+    sealDraftCurrent: document.getElementById('seal-draft-current'),
     sealDraftList: document.getElementById('seal-draft-list'),
+    drillPanel: document.getElementById('drill-panel'),
+    drillSeal: document.getElementById('drill-seal'),
+    drillStepTitle: document.getElementById('drill-step-title'),
+    drillStepHint: document.getElementById('drill-step-hint'),
+    drillProgLabel: document.getElementById('drill-prog-label'),
+    drillPips: document.getElementById('drill-pips'),
+    drillFeedbackTag: document.getElementById('drill-feedback-tag'),
+    btnSkipDrill: document.getElementById('btn-skip-drill'),
+    btnStartDrill: document.getElementById('btn-start-drill'),
     bossHud: document.getElementById('boss-hud'),
     bossTitleText: document.getElementById('boss-title-text'),
     bossBarFill: document.getElementById('boss-bar-fill'),
@@ -135,7 +145,8 @@
     difficulty: 'gentle',
     haptics: true,
     reduceShake: false,
-    reduceFlash: false
+    reduceFlash: false,
+    ch2DrillDone: false
   };
 
   var INK_SEALS = [
@@ -144,7 +155,16 @@
       char: '回',
       name: '回刃印',
       school: '凝神流',
+      roleTag: '慢镜高频',
       brief: '回神+45% · 减冷',
+      deltas: ['回神 +45%', '弹反冷 -25%'],
+      synergies: [
+        { withId: 'zhe', note: '联动【惊蛰印】：雷环群破绽→瞬满慢镜' },
+        { withId: 'chang', note: '联动【长锋印】：3.6s 破绽窗稳续慢镜' }
+      ],
+      compareNote: function () {
+        return '对比当前：弹反冷 0.42s→0.31s · 破绽回神 55%→90%';
+      },
       desc: '弹反与居合破绽斩额外回复 +45% 凝神慢镜，并缩短弹反冷却 25%'
     },
     {
@@ -152,7 +172,17 @@
       char: '长',
       name: '长锋印',
       school: '居合流',
+      roleTag: '手感拓宽',
       brief: '斩距+22% · 延破绽',
+      deltas: ['斩距 +22%', '刀宽 +8px', '破绽 +1.2s'],
+      synergies: [
+        { withId: 'zhe', note: '联动【惊蛰印】：群体破绽延长至 3.6s' },
+        { withId: 'xue', note: '联动【血墨印】：宽容破绽窗稳凑归瓣' },
+        { withId: 'lian', note: '联动【双莲印】：长距更易交错织出墨莲' }
+      ],
+      compareNote: function () {
+        return '对比当前：基础斩距 185→226px · 破绽 2.4s→3.6s';
+      },
       desc: '划斩贯距 +22%、判定宽幅 +8px，「破绽」印记持续延长 +1.2 秒'
     },
     {
@@ -160,7 +190,23 @@
       char: '血',
       name: '血墨印',
       school: '续航流',
+      roleTag: '回血保命',
       brief: '三破绽斩 · 归瓣',
+      deltas: ['3破绽斩 → +1瓣', '满血赠 2.5s 慢镜'],
+      synergies: [
+        { withId: 'zhe', note: '联动【惊蛰印】：一弹群破绽极速触发归瓣' },
+        { withId: 'chang', note: '联动【长锋印】：3.6s 破绽窗稳收 3 次破绽斩' }
+      ],
+      compareNote: function () {
+        var p = state && state.player;
+        if (state && state.runDifficulty === 'shura') {
+          return '对比当前：修罗 1 瓣档 · 每 3 次破绽斩赠 2.5s 无尽慢镜';
+        }
+        if (p && p.hp < p.maxHp) {
+          return '对比当前：花瓣 ' + p.hp + '/' + p.maxHp + '（缺血）· 选此可稳定回瓣续命';
+        }
+        return '对比当前：当前满瓣 · 触发改赠 2.5s 无尽慢镜剑意';
+      },
       desc: '每触发 3 次「居合破绽斩」回复 1 瓣花瓣（满血或修罗档改赠 2.5 秒无尽慢镜）'
     },
     {
@@ -168,7 +214,16 @@
       char: '莲',
       name: '双莲印',
       school: '织痕流',
+      roleTag: '爆发清场',
       brief: '三刀剑波 · 莲伤+1',
+      deltas: ['每3刀金色剑波', '墨莲 +28px', '莲伤 +1'],
+      synergies: [
+        { withId: 'hong', note: '联动【孤鸿印】：空中连划极速叠满 3 刀剑波' },
+        { withId: 'chang', note: '联动【长锋印】：贯距拉长更易交叉引爆双莲' }
+      ],
+      compareNote: function () {
+        return '对比当前：墨莲爆伤 1 → 2 · 爆裂半径 74px → 102px';
+      },
       desc: '每第 3 刀命中释出金色回响剑波，墨莲绽放范围 +28px 且伤害 +1'
     },
     {
@@ -176,7 +231,17 @@
       char: '蛰',
       name: '惊蛰印',
       school: '弹反流',
+      roleTag: '群控破阵',
       brief: '弹反雷环 · 群破绽',
+      deltas: ['弹反 165px 雷环', '群体烙破绽'],
+      synergies: [
+        { withId: 'xue', note: '联动【血墨印】：群破绽斩循环极速回瓣' },
+        { withId: 'hui', note: '联动【回刃印】：短冷高频弹反不断起雷环' },
+        { withId: 'chang', note: '联动【长锋印】：雷环群体破绽延至 3.6s' }
+      ],
+      compareNote: function () {
+        return '对比当前：单目标反击 → 升级 165px 雷墨震环群体破绽';
+      },
       desc: '成功弹反迸发 165px 惊蛰雷墨环，震伤周围敌阵并悉数烙「破绽」印'
     },
     {
@@ -184,7 +249,16 @@
       char: '鸿',
       name: '孤鸿印',
       school: '滞空流',
+      roleTag: '空中连斩',
       brief: '滞空+45% · 斩伤+1',
+      deltas: ['滞空 +45%', '空斩伤 +1', '5连 +80分'],
+      synergies: [
+        { withId: 'lian', note: '联动【双莲印】：滞空连斩频发金色剑波' },
+        { withId: 'chang', note: '联动【长锋印】：高空远距连斩不断档' }
+      ],
+      compareNote: function () {
+        return '对比当前：滞空 0.36s → 0.52s · 滞空斩伤 1 → 2';
+      },
       desc: '空中命中续滞空 +45%，滞空斩杀伤害 +1 且连斩 ≥5 时额外 +80 分'
     }
   ];
@@ -339,6 +413,7 @@
           if (typeof parsed.haptics === 'boolean') saveData.haptics = parsed.haptics;
           if (typeof parsed.reduceShake === 'boolean') saveData.reduceShake = parsed.reduceShake;
           if (typeof parsed.reduceFlash === 'boolean') saveData.reduceFlash = parsed.reduceFlash;
+          if (typeof parsed.ch2DrillDone === 'boolean') saveData.ch2DrillDone = parsed.ch2DrillDone;
         }
       }
     } catch (e) {}
@@ -405,6 +480,7 @@
     firstArrowFired: false,
     firstArrowCue: false, cueTimer: 0,
     ch2CoachActive: false, ch2CoachArrow: null,
+    drill: null,
     slowMoHoldReal: 0,
     focusWarnedThisPress: false,
     keySlowMo: false,
@@ -1274,6 +1350,12 @@
     state.firstArrowCue = false;
     state.ch2CoachActive = false;
     state.ch2CoachArrow = null;
+    state.drill = null;
+    if (ui.drillPanel) {
+      ui.drillPanel.classList.add('hidden');
+      ui.drillPanel.classList.remove('dragging');
+    }
+    if (ui.comboBadge) ui.comboBadge.classList.remove('drill-active');
     state.slowMoHoldReal = 0;
     state.focusWarnedThisPress = false;
     state.keySlowMo = false;
@@ -1318,8 +1400,248 @@
     syncActiveSealsUI();
   }
 
+  function syncDrillUI() {
+    if (!ui.drillPanel) return;
+    var d = state.drill;
+    if (!d || !d.active || state.mode === 'title' || state.mode === 'result') {
+      ui.drillPanel.classList.add('hidden');
+      if (ui.comboBadge) ui.comboBadge.classList.remove('drill-active');
+      return;
+    }
+    ui.drillPanel.classList.remove('hidden');
+    if (ui.comboBadge) ui.comboBadge.classList.add('drill-active');
+    var isChain = d.step === 'chain';
+    var isParry = d.step === 'parry';
+    var prog = isChain ? d.chainProgress : d.parryProgress;
+    var target = isChain ? d.chainTarget : d.parryTarget;
+    if (ui.drillSeal) ui.drillSeal.textContent = isChain ? '斩' : (isParry ? '弹' : '成');
+    if (ui.drillStepTitle) {
+      ui.drillStepTitle.textContent = isChain
+        ? '实战演练 1/2 · 连续划斩'
+        : (isParry ? '实战演练 2/2 · 飞矢弹反' : '实战演练完成 · 准备破阵');
+    }
+    if (ui.drillStepHint) {
+      if (isChain) {
+        ui.drillStepHint.textContent = isTouchPrimary
+          ? '划屏穿敌命中后趁滞空续划第二刀，连续斩破木傀'
+          : '拖动划斩（或方向+J）命中后立即续划第二刀';
+      } else if (isParry) {
+        ui.drillStepHint.textContent = isTouchPrimary
+          ? '箭尖入红金圈闪亮瞬间轻点（或迎箭划斩）弹回飞矢'
+          : '箭尖入红金圈闪亮瞬间按空格/轻点（或迎箭划斩）弹箭';
+      } else {
+        ui.drillStepHint.textContent = '演练通关！即将正式踏入第二折实战';
+      }
+    }
+    if (ui.drillProgLabel) {
+      ui.drillProgLabel.textContent = isChain
+        ? ('连斩进度 ' + prog + '/' + target)
+        : (isParry ? ('弹反进度 ' + prog + '/' + target) : '演练通关');
+    }
+    if (ui.drillPips) {
+      var pips = '';
+      for (var i = 0; i < target; i++) {
+        pips += '<span class="drill-pip' + (i < prog ? ' done' : '') + '"></span>';
+      }
+      ui.drillPips.innerHTML = pips;
+    }
+    if (ui.drillFeedbackTag) {
+      ui.drillFeedbackTag.textContent = d.feedbackText || (isChain ? '命中后紧接下一划' : '待箭入红金圈');
+      ui.drillFeedbackTag.className = 'drill-feedback-tag' +
+        (d.feedbackTone === 'good' ? ' is-good' : (d.feedbackTone === 'warn' ? ' is-warn' : ''));
+    }
+  }
+
+  function spawnDrillChainDummies() {
+    state.enemies = [];
+    state.projectiles = [];
+    state.pendingSpawns = [];
+    var defs = [
+      { type: 'footman', x: 162, y: 432 },
+      { type: 'footman', x: 288, y: 432 },
+      { type: 'footman', x: 225, y: 267 }
+    ];
+    for (var i = 0; i < defs.length; i++) {
+      var en = createEnemy(defs[i]);
+      en.isDrillDummy = true;
+      en.aiState = 'idle';
+      en.aiTimer = 99;
+      state.enemies.push(en);
+      spawnParticles(en.x, en.y, 10, '#2a3038', 35, 120, 2, 4.5, 70);
+    }
+  }
+
+  function spawnDrillParryArcher() {
+    state.enemies = [];
+    state.projectiles = [];
+    state.pendingSpawns = [];
+    var p = state.player;
+    if (p) {
+      p.x = 225;
+      p.y = 644;
+      p.vx = 0;
+      p.vy = 0;
+      p.grounded = true;
+      p.dashAnim = null;
+      p.focus = 1.0;
+      p.parryCooldown = 0;
+      p.dashCooldown = 0;
+    }
+    var en = createEnemy({ type: 'archer', x: 112, y: 432 });
+    en.isDrillArcher = true;
+    en.hp = 1;
+    en.maxHp = 1;
+    en.aiState = 'idle';
+    en.aiTimer = 0.72;
+    state.enemies.push(en);
+    spawnParticles(en.x, en.y, 12, '#d69824', 40, 140, 2, 5, 75);
+  }
+
+  function startCh2Drill(fromPause, returnChapterIndex) {
+    var ch = global.BladeLevels.CHAPTERS[1];
+    state.platforms = ch.platforms.slice();
+    if (!state.player || fromPause) {
+      state.player = createPlayer(ch.playerStart.x, ch.playerStart.y);
+    }
+    state.player.x = ch.playerStart.x;
+    state.player.y = ch.playerStart.y;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.grounded = true;
+    state.player.focus = 1.0;
+    state.drill = {
+      active: true,
+      chapterIndex: 1,
+      returnChapterIndex: typeof returnChapterIndex === 'number' ? returnChapterIndex : 1,
+      step: 'chain',
+      chainProgress: 0,
+      chainTarget: 2,
+      chainWindowTimer: 0,
+      parryProgress: 0,
+      parryTarget: 2,
+      transitionTimer: 0,
+      respawnTimer: 0,
+      feedbackText: '先划向左上木傀，再趁滞空连划第二刀',
+      feedbackTone: 'neutral'
+    };
+    state.enemies = [];
+    state.pendingSpawns = [];
+    state.projectiles = [];
+    state.echoTrails = [];
+    state.lotusNodes = [];
+    state.ch2CoachActive = false;
+    state.ch2CoachArrow = null;
+    state.cueTimer = 0;
+    ui.banner.classList.add('hidden');
+    state.bannerTimer = 0;
+    spawnDrillChainDummies();
+    syncDrillUI();
+    syncHud();
+  }
+
+  function completeCh2Drill(skipped) {
+    var retIdx = (state.drill && typeof state.drill.returnChapterIndex === 'number') ? state.drill.returnChapterIndex : 1;
+    var ch = global.BladeLevels.CHAPTERS[retIdx] || global.BladeLevels.CHAPTERS[1];
+    state.drill = null;
+    saveData.ch2DrillDone = true;
+    persistSave();
+    if (ui.drillPanel) {
+      ui.drillPanel.classList.add('hidden');
+      ui.drillPanel.classList.remove('dragging');
+    }
+    if (ui.comboBadge) ui.comboBadge.classList.remove('drill-active');
+    if (retIdx !== 1) {
+      loadChapter(retIdx, 'retry');
+      if (!skipped && state.player) {
+        spawnFloatingText(state.player.x, state.player.y - 54, '演练成势 · 回归战局！', '#b4261a', 1.16);
+      }
+      return;
+    }
+    state.enemies = [];
+    state.pendingSpawns = [];
+    state.projectiles = [];
+    state.echoTrails = [];
+    state.lotusNodes = [];
+    state.ch2CoachActive = false;
+    state.ch2CoachArrow = null;
+    state.cueTimer = 0;
+    state.waveIndex = 0;
+    state.combo = 0;
+    state.comboTimer = 0;
+    resetComboMilestones();
+    if (state.checkpoint) {
+      state.score = state.checkpoint.score || 0;
+    }
+    state.platforms = ch.platforms.slice();
+    state.player = createPlayer(ch.playerStart.x, ch.playerStart.y);
+    grantSpawnShield(1.3);
+    // 跳过演练时保留 PR #25 第二折首箭慢镜保护；完成演练后直接流畅进入实速破阵
+    if (skipped) {
+      state.firstArrowFired = false;
+      state.firstArrowCue = false;
+    } else {
+      state.firstArrowFired = true;
+      state.firstArrowCue = true;
+    }
+    state.mode = 'playing';
+    showChapterBanner(ch.seal, ch.name, ch.hint);
+    queueWaveTelegraph(ch.waves[0], 0.55, true);
+    if (!skipped && state.player) {
+      spawnFloatingText(state.player.x, state.player.y - 54, '演练成势 · 正式破阵！', '#b4261a', 1.18);
+    }
+    syncHud();
+  }
+
+  function updateDrillState(dt) {
+    var d = state.drill;
+    if (!d || !d.active || state.mode !== 'playing') return;
+    if (d.transitionTimer > 0) {
+      d.transitionTimer = Math.max(0, d.transitionTimer - dt);
+      if (d.transitionTimer <= 0) {
+        if (d.step === 'chain' && d.chainProgress >= d.chainTarget) {
+          d.step = 'parry';
+          d.feedbackText = '箭尖进入红金圈闪亮瞬间弹反';
+          d.feedbackTone = 'neutral';
+          spawnDrillParryArcher();
+          syncDrillUI();
+        } else if (d.step === 'done') {
+          completeCh2Drill(false);
+          return;
+        }
+      }
+      return;
+    }
+
+    if (d.step === 'chain') {
+      if (d.chainWindowTimer > 0) {
+        d.chainWindowTimer = Math.max(0, d.chainWindowTimer - dt);
+        if (d.chainWindowTimer <= 0 && d.chainProgress > 0 && d.chainProgress < d.chainTarget) {
+          d.chainProgress = 0;
+          d.feedbackText = '间隔略长 · 命中后立即续划下一刀！';
+          d.feedbackTone = 'warn';
+          if (state.enemies.length < 2) spawnDrillChainDummies();
+          syncDrillUI();
+        }
+      }
+      if (state.enemies.length === 0 && d.chainProgress < d.chainTarget) {
+        d.respawnTimer = (d.respawnTimer || 0) + dt;
+        if (d.respawnTimer >= 0.35) {
+          d.respawnTimer = 0;
+          spawnDrillChainDummies();
+        }
+      } else {
+        d.respawnTimer = 0;
+      }
+    } else if (d.step === 'parry') {
+      if (state.enemies.length === 0 && d.parryProgress < d.parryTarget) {
+        spawnDrillParryArcher();
+      }
+    }
+  }
+
   function loadChapter(index, resetMode, opts) {
     var seamlessCut = !!(opts && opts.seamlessCut);
+    var forceDrill = !!(opts && opts.forceDrill);
     var savedPtr = (opts && opts.savedPtr) ? opts.savedPtr : null;
     var carry = resetMode === 'next' && (
       (opts && typeof opts.carryCombo === 'number' && opts.carryCombo > 0) ||
@@ -1361,6 +1683,7 @@
     grantSpawnShield(1.3);
     global.BladeAudio.setBossMode(!!ch.isBoss);
     global.BladeAudio.setRainIntensity(ch.palette.rain);
+    var shouldStartDrill = state.runType === 'story' && index === 1 && (forceDrill || (!saveData.ch2DrillDone && resetMode !== 'retry'));
     if (seamlessCut) {
       // 纯非阻塞「一刃劈幕」视觉分屏：不离开 playing、不藏 HUD、不断手指连划，节奏舒缓清晰
       state.bladeCut = { age: 0, dur: 0.96 };
@@ -1386,17 +1709,25 @@
         state.holdSlowMo = savedPtr.holdSlowMo;
         state.aimAngle = savedPtr.aimAngle;
       }
-      queueWaveTelegraph(ch.waves[0], 1.05, true);
-    } else if (resetMode === 'next') {
-      queueWaveTelegraph(ch.waves[0], 0.50, true);
-    } else {
-      spawnWaveImmediate(ch.waves[0]);
+      if (!shouldStartDrill) {
+        queueWaveTelegraph(ch.waves[0], 1.05, true);
+      }
+    } else if (!shouldStartDrill) {
+      if (resetMode === 'next') {
+        queueWaveTelegraph(ch.waves[0], 0.50, true);
+      } else {
+        spawnWaveImmediate(ch.waves[0]);
+      }
     }
     state.mode = 'playing';
-    showChapterBanner(ch.seal, ch.name, ch.hint);
     ui.hudBar.classList.remove('hidden');
     ui.controlTip.classList.remove('hidden');
     if (ui.btnParrySeal) ui.btnParrySeal.classList.remove('hidden');
+    if (shouldStartDrill) {
+      startCh2Drill(false, (opts && typeof opts.returnChapterIndex === 'number') ? opts.returnChapterIndex : index);
+    } else {
+      showChapterBanner(ch.seal, ch.name, ch.hint);
+    }
     syncHud();
   }
 
@@ -2022,6 +2353,38 @@
       triggerEchoResonance(false, newTrail);
     }
 
+    // 第二折实战演练 Step 1：连续划斩进度判定（命中后趁滞空/连段窗口续划第二刀！）
+    if (state.drill && state.drill.active && state.drill.step === 'chain' && state.drill.transitionTimer <= 0) {
+      var dr = state.drill;
+      if (res.killCount > 0) {
+        if (dr.chainProgress === 0) {
+          dr.chainProgress = 1;
+          dr.chainWindowTimer = 2.3;
+          dr.feedbackText = '连斩 1/2 · 趁滞空再划一刀！';
+          dr.feedbackTone = 'good';
+          spawnFloatingText(endX, endY - 46, '连斩 1/2 · 续划下一刀！', '#d69824', 1.12);
+          if (state.enemies.length === 0) {
+            spawnDrillChainDummies();
+          }
+        } else if (dr.chainWindowTimer > 0) {
+          dr.chainProgress = dr.chainTarget;
+          dr.chainWindowTimer = 0;
+          dr.transitionTimer = 0.85;
+          dr.feedbackText = '连斩成势！即将进入弹反演练';
+          dr.feedbackTone = 'good';
+          state.enemies = [];
+          global.BladeAudio.playLotusBurst();
+          spawnParticles(endX, endY, 22, '#e8b954', 75, 240, 2.5, 5.5, 95);
+          spawnFloatingText(endX, endY - 52, '连斩成势！', '#b4261a', 1.24);
+        }
+        syncDrillUI();
+      } else if (!res.hitSomething && dr.chainProgress > 0) {
+        dr.feedbackText = '空挥露破绽 · 瞄准木傀再划！';
+        dr.feedbackTone = 'warn';
+        syncDrillUI();
+      }
+    }
+
     syncHud();
     return true;
   }
@@ -2255,7 +2618,7 @@
 
     for (var i = 0; i < state.projectiles.length; i++) {
       var pr = state.projectiles[i];
-      var prParryR = (pr.isCoachArrow && state.ch2CoachActive) ? 98 : 88;
+      var prParryR = (pr.isDrillArrow || (pr.isCoachArrow && state.ch2CoachActive)) ? 104 : 88;
       if (!pr.deflected && Math.hypot(pr.x - p.x, pr.y - p.y) <= prParryR) {
         deflectProjectile(pr, true, false);
         deflectedCount++;
@@ -2331,12 +2694,22 @@
         }
       }
       if (earlyThreat) {
-        spawnFloatingText(p.x, p.y - 44, '偏早', '#b86b1b', 1.08);
-        if (state.ch2CoachActive) {
-          p.parryCooldown = Math.min(p.parryCooldown, 0.16);
+        spawnFloatingText(p.x, p.y - 44, (state.drill && state.drill.active) ? '偏早 · 等箭入圈' : '偏早', '#b86b1b', 1.12);
+        if (state.ch2CoachActive || (state.drill && state.drill.active && state.drill.step === 'parry')) {
+          p.parryCooldown = Math.min(p.parryCooldown, 0.14);
+          if (state.drill && state.drill.active) {
+            state.drill.feedbackText = '偏早 · 等箭进入红金圈再按！';
+            state.drill.feedbackTone = 'warn';
+            syncDrillUI();
+          }
         }
       } else if (lateArrow || (performance.now() - state.lastHurtMs <= 340)) {
-        spawnFloatingText(p.x, p.y - 44, '偏晚', '#a62519', 1.08);
+        spawnFloatingText(p.x, p.y - 44, (state.drill && state.drill.active) ? '偏晚 · 提前半拍' : '偏晚', '#a62519', 1.12);
+        if (state.drill && state.drill.active && state.drill.step === 'parry') {
+          state.drill.feedbackText = '偏晚 · 箭入红金圈即刻弹反！';
+          state.drill.feedbackTone = 'warn';
+          syncDrillUI();
+        }
       }
     }
     return true;
@@ -2348,10 +2721,13 @@
       state.ch2CoachActive = false;
       state.ch2CoachArrow = null;
     }
-    state.parries += count;
+    var inDrillParry = !!(state.drill && state.drill.active);
+    if (!inDrillParry) {
+      state.parries += count;
+      if (perfect) state.perfectParryCount += count;
+    }
     if (perfect) {
-      state.perfectParryCount += count;
-      spawnFloatingText(p.x, p.y - 46, '完美弹反!', '#d69824', 1.20);
+      spawnFloatingText(p.x, p.y - 46, '完美弹反!', '#d69824', 1.24);
     }
     p.charges = p.maxCharges;
     if (wakeAllEchoes) {
@@ -2375,7 +2751,9 @@
     state.comboTimer = 3.4;
     if (state.combo > state.maxCombo) state.maxCombo = state.combo;
     updateComboMilestones();
-    state.score += Math.round(((perfect ? 180 : 120) * count + state.combo * 25) * getRunDiffConfig().scoreMult);
+    if (!inDrillParry) {
+      state.score += Math.round(((perfect ? 180 : 120) * count + state.combo * 25) * getRunDiffConfig().scoreMult);
+    }
     state.camTargetZoom = 1.075;
     var parryHs = perfect ? 0.085 : 0.06;
     state.lastParryHitstopMs = Math.round(parryHs * 1000);
@@ -2419,6 +2797,21 @@
       state.ch2CoachActive = false;
       state.ch2CoachArrow = null;
       state.cueTimer = 0;
+    }
+    if (state.drill && state.drill.active && state.drill.step === 'parry' && pr.isDrillArrow) {
+      pr.isDrillArrow = false;
+      var drp = state.drill;
+      drp.parryProgress = Math.min(drp.parryTarget, drp.parryProgress + 1);
+      if (drp.parryProgress >= drp.parryTarget) {
+        drp.step = 'done';
+        drp.transitionTimer = 0.95;
+        drp.feedbackText = '完美弹反 2/2！演练通关';
+        drp.feedbackTone = 'good';
+      } else {
+        drp.feedbackText = '完美弹反 1/2！再来一箭感受实速';
+        drp.feedbackTone = 'good';
+      }
+      syncDrillUI();
     }
     pr.color = '#d69824';
     var nearest = null;
@@ -2487,6 +2880,15 @@
   }
 
   function damageEnemy(en, idx, dmg, hitAngle, fromEcho) {
+    if (en.isDrillArcher && state.drill && state.drill.active && state.drill.step === 'parry') {
+      en.hurtFlash = 0.16;
+      en.scaleX = 1.24;
+      en.scaleY = 0.80;
+      global.BladeAudio.playClangBlocked();
+      spawnParticles(en.x, en.y, 12, '#e8b954', 55, 175, 2, 4.5, 110);
+      spawnFloatingText(en.x, en.y - 36, '弹反飞矢破敌！', '#b86b1b', 1.02);
+      return { pushback: null };
+    }
     var prevHp = en.hp;
     var phasePush = null;
     en.hp -= dmg;
@@ -2503,14 +2905,17 @@
       }
       var actualIdx = state.enemies[idx] === en ? idx : state.enemies.indexOf(en);
       if (actualIdx !== -1) state.enemies.splice(actualIdx, 1);
-      state.kills += 1;
-      if (fromEcho) state.echoKills += 1;
+      var inDrill = !!(state.drill && state.drill.active);
+      if (!inDrill) {
+        state.kills += 1;
+        if (fromEcho) state.echoKills += 1;
+      }
       state.finalStrike = { x: en.x, y: en.y, angle: hitAngle, boss: en.type === 'boss' };
       state.combo += 1;
       state.comboTimer = 3.4;
-      if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+      if (!inDrill && state.combo > state.maxCombo) state.maxCombo = state.combo;
       updateComboMilestones();
-      var pts = Math.round(((en.type === 'boss' ? 1200 : (en.type === 'umbrella' || en.type === 'assassin' ? 220 : 120)) + state.combo * 30) * getRunDiffConfig().scoreMult);
+      var pts = inDrill ? 0 : Math.round(((en.type === 'boss' ? 1200 : (en.type === 'umbrella' || en.type === 'assassin' ? 220 : 120)) + state.combo * 30) * getRunDiffConfig().scoreMult);
       state.score += pts;
 
       var batch = state.dashBatch;
@@ -2625,6 +3030,19 @@
         if (aIdx !== -1) counterAttackEnemy(attacker, aIdx, p);
       }
       grantParryReward(p, true, 1, true);
+      return;
+    }
+
+    if (state.drill && state.drill.active) {
+      state.ch2CoachActive = false;
+      state.ch2CoachArrow = null;
+      state.cueTimer = 0;
+      p.hurtFlash = 0.14;
+      spawnParticles(p.x, p.y, 12, '#355e52', 45, 150, 2, 4.5, 80);
+      spawnFloatingText(p.x, p.y - 46, '偏晚 · 演练免伤再来', '#a62519', 1.12);
+      state.drill.feedbackText = '偏晚 · 箭尖进红金圈立刻轻点/空格';
+      state.drill.feedbackTone = 'warn';
+      syncDrillUI();
       return;
     }
 
@@ -2793,18 +3211,67 @@
     if (ui.sealDraftSub) {
       ui.sealDraftSub.textContent = subtitleText || '择一入鞘 · 点选或按 1 / 2 / 3';
     }
+    if (ui.sealDraftCurrent) {
+      var pCur = state.player;
+      var heldHtml = '';
+      if (state.activeSeals.length === 0) {
+        heldHtml = '<span class="seal-curr-empty">尚未择印 · 开启首个流派</span>';
+      } else {
+        for (var hs = 0; hs < state.activeSeals.length; hs++) {
+          var hm = getSealMeta(state.activeSeals[hs]);
+          if (hm) heldHtml += '<span class="seal-curr-chip">' + hm.char + '·' + hm.name + '</span>';
+        }
+      }
+      var hpTxt = pCur ? (pCur.hp + '/' + pCur.maxHp) : (getRunDiffConfig().maxHp + '/' + getRunDiffConfig().maxHp);
+      var reachTxt = hasSeal('chang') ? '226px' : '185px';
+      var parryCdTxt = hasSeal('hui') ? '0.31s' : '0.42s';
+      ui.sealDraftCurrent.innerHTML =
+        '<div class="seal-curr-left"><span class="seal-curr-label">已持 (' + state.activeSeals.length + '/4)：</span>' + heldHtml + '</div>' +
+        '<div class="seal-curr-stats">' +
+        '<span class="seal-curr-stat">花瓣 ' + hpTxt + '</span>' +
+        '<span class="seal-curr-stat">斩距 ' + reachTxt + '</span>' +
+        '<span class="seal-curr-stat">弹冷 ' + parryCdTxt + '</span>' +
+        '</div>';
+    }
     var html = '';
     for (var c = 0; c < choices.length; c++) {
       var sc = choices[c];
-      html += '<button type="button" class="seal-choice-btn" style="--slip-i:' + c + '" data-seal-idx="' + c + '" data-seal-id="' + sc.id + '" title="' + sc.name + ' · ' + sc.desc + '" aria-label="' + sc.name + '（' + sc.school + '）：' + sc.desc + '">' +
-        '<span class="seal-choice-top">' +
-        '<span class="seal-choice-school">' + sc.school + '</span>' +
-        '<span class="seal-choice-key" aria-hidden="true">' + (c + 1) + '</span>' +
-        '</span>' +
+      var matchedSyn = null;
+      if (sc.synergies && state.activeSeals.length > 0) {
+        for (var sy = 0; sy < sc.synergies.length; sy++) {
+          if (hasSeal(sc.synergies[sy].withId)) {
+            matchedSyn = sc.synergies[sy];
+            break;
+          }
+        }
+      }
+      var synMeta = matchedSyn ? getSealMeta(matchedSyn.withId) : null;
+      var tagHtml = synMeta
+        ? '<span class="seal-choice-tag is-synergy">联动【' + synMeta.char + '】</span>'
+        : '<span class="seal-choice-tag is-role">' + (sc.roleTag || sc.school) + '</span>';
+      var deltaHtml = '';
+      var deltaList = sc.deltas || [sc.brief || sc.desc];
+      for (var di = 0; di < deltaList.length; di++) {
+        deltaHtml += '<span class="seal-delta-pill">' + deltaList[di] + '</span>';
+      }
+      var compareText = matchedSyn
+        ? matchedSyn.note
+        : (typeof sc.compareNote === 'function' ? sc.compareNote() : ('增益：' + (sc.brief || sc.desc)));
+      html += '<button type="button" class="seal-choice-btn' + (matchedSyn ? ' has-synergy' : '') + '" style="--slip-i:' + c + '" data-seal-idx="' + c + '" data-seal-id="' + sc.id + '" title="' + sc.name + ' · ' + sc.desc + '" aria-label="' + sc.name + '（' + sc.school + '）：' + sc.desc + '">' +
+        '<span class="seal-choice-aside">' +
         '<span class="seal-choice-stamp" aria-hidden="true">' + sc.char + '</span>' +
+        '<span class="seal-choice-key" aria-hidden="true">按 ' + (c + 1) + '</span>' +
+        '</span>' +
+        '<span class="seal-choice-body">' +
+        '<span class="seal-choice-head">' +
         '<span class="seal-choice-name">' + sc.name + '</span>' +
-        '<span class="seal-choice-rule" aria-hidden="true"></span>' +
-        '<span class="seal-choice-desc">' + (sc.brief || sc.desc) + '</span>' +
+        '<span class="seal-choice-school">' + sc.school + '</span>' +
+        tagHtml +
+        '</span>' +
+        '<span class="seal-delta-row">' + deltaHtml + '</span>' +
+        '<span class="seal-choice-desc">' + sc.desc + '</span>' +
+        '<span class="seal-compare-note' + (matchedSyn ? ' is-synergy' : '') + '">' + compareText + '</span>' +
+        '</span>' +
         '</button>';
     }
     ui.sealDraftList.innerHTML = html;
@@ -2842,6 +3309,7 @@
   }
 
   function checkWaveProgression() {
+    if (state.drill && state.drill.active) return;
     if (state.enemies.length > 0 || state.pendingSpawns.length > 0 || state.waveReinforceQueue.length > 0 || state.pendingChapterSwap || state.pendingSealDraft || state.mode !== 'playing') return;
 
     if (state.runType === 'endless') {
@@ -3337,8 +3805,24 @@
       }
     }
 
+    // 第二折实战演练：箭矢弹反慢镜辅助（第 1 箭 0.34× 慢镜导引，第 2 箭 0.76× 接近实速）
+    if (state.drill && state.drill.active && state.drill.step === 'parry' && p) {
+      for (var da = 0; da < state.projectiles.length; da++) {
+        var dpr = state.projectiles[da];
+        if (!dpr.deflected && dpr.isDrillArrow) {
+          var dDist = Math.hypot(dpr.x - p.x, dpr.y - p.y);
+          var dDot = (p.x - dpr.x) * dpr.vx + (p.y - dpr.y) * dpr.vy;
+          if (dDot > 0 && dDist <= 205) {
+            state.ch2CoachActive = true;
+            state.ch2CoachArrow = dpr;
+            state.cueTimer = Math.max(state.cueTimer, 2.2);
+            break;
+          }
+        }
+      }
+    }
     // 第二折首箭弹反教学：来箭临近弹反圈时触发一次性 0.35× 慢镜 + 金圈提示
-    if (state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowCue && p) {
+    if (!(state.drill && state.drill.active) && state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowCue && p) {
       for (var ca = 0; ca < state.projectiles.length; ca++) {
         var cpr = state.projectiles[ca];
         if (!cpr.deflected && cpr.isCoachArrow) {
@@ -3368,10 +3852,16 @@
         state.ch2CoachActive = false;
         state.ch2CoachArrow = null;
         state.cueTimer = 0;
-        spawnFloatingText(p.x, p.y - 44, '偏晚', '#a62519', 1.08);
+        spawnFloatingText(p.x, p.y - 44, (state.drill && state.drill.active) ? '偏晚 · 再来一箭' : '偏晚', '#a62519', 1.10);
+        if (state.drill && state.drill.active && state.drill.step === 'parry') {
+          state.drill.feedbackText = '偏晚 · 箭尖进红金圈再按！';
+          state.drill.feedbackTone = 'warn';
+          syncDrillUI();
+        }
       } else {
         state.cueTimer = Math.max(0, state.cueTimer - dt);
-        targetScale = Math.min(targetScale, 0.35);
+        var drillSlow = (state.drill && state.drill.active && state.drill.parryProgress >= 1) ? 0.76 : 0.34;
+        targetScale = Math.min(targetScale, drillSlow);
       }
     } else if (state.cueTimer > 0) {
       state.cueTimer = Math.max(0, state.cueTimer - dt);
@@ -3389,6 +3879,9 @@
     state.gameTime += gdt;
 
     updateAmbient(gdt);
+    if (state.drill && state.drill.active) {
+      updateDrillState(dt);
+    }
     // 波间预告用真实时间，避免瞄准时把等待拉长五倍。
     if (!state.pendingSpawns.length && state.surgeTime > 0) {
       state.surgeTime = Math.max(0, state.surgeTime - dt);
@@ -3832,6 +4325,35 @@
         en.facing = wantFacing;
       }
 
+      if (en.isDrillDummy) {
+        continue;
+      }
+      if (en.isDrillArcher) {
+        if (state.drill && state.drill.active && state.drill.step === 'parry' && state.drill.transitionTimer <= 0) {
+          if (en.aiState === 'idle') {
+            if (state.projectiles.length === 0) {
+              en.aiTimer -= dt;
+              if (en.aiTimer <= 0) {
+                en.aiState = 'aim';
+                en.telegraphMax = 0.62;
+                en.telegraphTimer = 0.62;
+                en.aimAngle = Math.atan2(dy, dx);
+              }
+            }
+          } else if (en.aiState === 'aim') {
+            en.aimAngle = Math.atan2(dy, dx);
+            en.telegraphTimer -= dt;
+            if (en.telegraphTimer <= 0) {
+              var drillSp = state.drill.parryProgress === 0 ? 300 : 350;
+              fireArrow(en.x, en.y - 4, en.aimAngle, drillSp, false, true);
+              en.aiState = 'idle';
+              en.aiTimer = 0.92;
+            }
+          }
+        }
+        continue;
+      }
+
       if (en.type === 'footman' || en.type === 'umbrella') {
         var eb = getEnemyXBounds(en);
         var pMinX = eb.minX;
@@ -4092,10 +4614,12 @@
     }
   }
 
-  function fireArrow(x, y, angle, speed, isGold) {
+  function fireArrow(x, y, angle, speed, isGold, isDrillArrow) {
     var coachArrow = false;
     var effSpeed = speed;
-    if (!isGold && state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowFired) {
+    if (isDrillArrow) {
+      coachArrow = true;
+    } else if (!isGold && state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowFired) {
       state.firstArrowFired = true;
       coachArrow = true;
       effSpeed = speed * 0.78;
@@ -4104,10 +4628,12 @@
       x: x, y: y,
       vx: Math.cos(angle) * effSpeed,
       vy: Math.sin(angle) * effSpeed,
-      r: (isGold || coachArrow) ? 9 : 7,
+      r: (isGold || coachArrow || isDrillArrow) ? 9 : 7,
       deflected: false,
       isCoachArrow: coachArrow,
-      color: (isGold || coachArrow) ? '#d69824' : '#d43828',
+      isDrillArrow: !!isDrillArrow,
+      isGold: !!isGold,
+      color: (isGold || coachArrow || isDrillArrow) ? '#ffd24d' : '#ff321e',
       life: 3.5
     });
   }
@@ -4127,7 +4653,7 @@
       }
 
       if (!pr.deflected) {
-        var activeParryR = (pr.isCoachArrow && state.ch2CoachActive) ? 94 : 84;
+        var activeParryR = (pr.isDrillArrow || (pr.isCoachArrow && state.ch2CoachActive)) ? 104 : 86;
         if (p.parryTimer > 0 && Math.hypot(pr.x - p.x, pr.y - p.y) <= activeParryR) {
           deflectProjectile(pr, true, true);
           i = Math.min(i, state.projectiles.length);
@@ -4135,7 +4661,7 @@
           continue;
         }
         if (Math.hypot(pr.x - p.x, pr.y - p.y) <= pr.r + p.r - 3) {
-          var hitCoach = !!pr.isCoachArrow;
+          var hitCoach = !!(pr.isCoachArrow || pr.isDrillArrow);
           state.projectiles.splice(i, 1);
           hurtPlayer(pr.x, null, hitCoach);
           i = Math.min(i, state.projectiles.length);
@@ -4148,7 +4674,17 @@
           if (!en || en.hp <= 0) continue;
           if (Math.hypot(pr.x - en.x, pr.y - en.y) <= pr.r + en.r + 8) {
             state.projectiles.splice(i, 1);
-            if (en.type === 'umbrella' && en.shieldIntact) {
+            if (en.isDrillArcher) {
+              en.hurtFlash = 0.22;
+              en.scaleX = 1.32;
+              en.scaleY = 0.72;
+              spawnParticles(en.x, en.y, 18, '#ffd24d', 75, 240, 2.5, 5.5, 130);
+              spawnFloatingText(en.x, en.y - 34, '弹反命中！', '#d69824', 1.15);
+              if (state.drill && state.drill.step === 'done') {
+                state.enemies.splice(j, 1);
+                spawnParticles(en.x, en.y, 26, '#161a21', 80, 280, 3, 7, 160);
+              }
+            } else if (en.type === 'umbrella' && en.shieldIntact) {
               en.shieldIntact = false;
               global.BladeAudio.playUmbrellaBreak();
               spawnFloatingText(en.x, en.y - 30, '红伞碎裂！', '#d69824', 1.2);
@@ -5253,58 +5789,123 @@
       drawCalligraphicArc(34, state.realTime * 6 + Math.PI, 1.96, 2, '#a8321b', 0.9);
       ctx.translate(-p.x, -p.y);
     }
+    // 第二折演练 Step 1（连续划斩）与第一折首波轻导引：国风虚线剑路指引
+    if (state.drill && state.drill.active && state.drill.step === 'chain' && state.drill.transitionTimer <= 0 && state.enemies.length > 0) {
+      var drNext = null;
+      var drBestD = Infinity;
+      for (var di = 0; di < state.enemies.length; di++) {
+        var de = state.enemies[di];
+        if (!de || de.hp <= 0) continue;
+        var dd = Math.hypot(de.x - p.x, de.y - p.y);
+        if (dd < drBestD) { drBestD = dd; drNext = de; }
+      }
+      if (drNext) {
+        var drPulse = 0.5 + 0.5 * Math.sin(state.realTime * 10);
+        // 目标木傀朱金锁定圈
+        ctx.strokeStyle = 'rgba(20, 16, 13, 0.85)';
+        ctx.lineWidth = 4.6;
+        ctx.beginPath();
+        ctx.arc(drNext.x, drNext.y, drNext.r + 12 + drPulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = state.drill.chainProgress > 0 ? '#ffd84d' : '#ff402a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(drNext.x, drNext.y, drNext.r + 12 + drPulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 剑路虚线弧（墨底 + 金朱芯）
+        var mx = (p.x + drNext.x) * 0.5;
+        var my = (p.y + drNext.y) * 0.5 - 22;
+        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = 'rgba(22, 18, 15, 0.72)';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.quadraticCurveTo(mx, my, drNext.x, drNext.y);
+        ctx.stroke();
+        ctx.strokeStyle = state.drill.chainProgress > 0 ? '#ffe066' : '#ff4d36';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.quadraticCurveTo(mx, my, drNext.x, drNext.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        var stepTag = state.drill.chainProgress > 0 ? '趁滞空 · 立即续划第二刀！' : '向木傀划屏出刀';
+        var tagCX = clamp(drNext.x, 96, LOGICAL_W - 96);
+        var tagCY = Math.max(156, drNext.y - 44);
+        ctx.fillStyle = state.drill.chainProgress > 0 ? 'rgba(168, 34, 22, 0.94)' : 'rgba(24, 19, 15, 0.90)';
+        ctx.fillRect(tagCX - 86, tagCY - 13, 172, 23);
+        ctx.strokeStyle = '#ffe07d';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(tagCX - 84.5, tagCY - 11.5, 169, 20);
+        ctx.fillStyle = '#fff9ea';
+        ctx.font = '800 11.5px "STSong", "Songti SC", "PingFang SC", serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(stepTag, tagCX, tagCY + 2);
+      }
+    }
+
     if (state.ch2CoachActive && state.ch2CoachArrow) {
       var cArrow = state.ch2CoachArrow;
       var cDist = Math.hypot(cArrow.x - p.x, cArrow.y - p.y);
-      var inZone = cDist <= 96;
-      var ringR = 86;
-      var pulse = 0.5 + 0.5 * Math.sin(state.realTime * (inZone ? 26 : 12));
+      var inZone = cDist <= 104;
+      var ringR = 92;
+      var pulse = 0.5 + 0.5 * Math.sin(state.realTime * (inZone ? 28 : 12));
 
-      // 发光金色弹反圈（进入可弹区即亮金闪烁，未到前配外圈收缩示距）
-      var glowG = ctx.createRadialGradient(p.x, p.y, ringR - 14, p.x, p.y, ringR + 14);
-      glowG.addColorStop(0, 'rgba(240, 190, 79, 0)');
-      glowG.addColorStop(0.5, inZone ? ('rgba(255, 214, 102, ' + (0.32 + pulse * 0.28).toFixed(2) + ')') : 'rgba(224, 174, 68, 0.16)');
-      glowG.addColorStop(1, 'rgba(240, 190, 79, 0)');
-      ctx.fillStyle = glowG;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, ringR + 14, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = inZone ? ('rgba(255, 224, 128, ' + (0.85 + pulse * 0.15).toFixed(2) + ')') : 'rgba(214, 152, 36, 0.72)';
-      ctx.lineWidth = inZone ? 4.2 : 2.6;
+      // 高对比松烟墨描边 + 发光红金弹反圈（宣纸底上极其醒目）
+      ctx.strokeStyle = 'rgba(20, 16, 13, 0.88)';
+      ctx.lineWidth = inZone ? 8.2 : 5.4;
       ctx.beginPath();
       ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = inZone ? 'rgba(255, 252, 234, 0.96)' : 'rgba(255, 245, 212, 0.65)';
-      ctx.lineWidth = inZone ? 1.8 : 1.1;
+      ctx.strokeStyle = inZone
+        ? ('rgba(255, 224, 96, ' + (0.90 + pulse * 0.10).toFixed(2) + ')')
+        : 'rgba(228, 162, 42, 0.88)';
+      ctx.lineWidth = inZone ? 4.4 : 2.8;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, ringR - 3.5, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
       ctx.stroke();
 
-      if (cDist > ringR) {
-        ctx.strokeStyle = 'rgba(212, 56, 40, 0.52)';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([6, 5]);
+      if (inZone) {
+        ctx.strokeStyle = 'rgba(255, 52, 34, ' + (0.72 + pulse * 0.28).toFixed(2) + ')';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.min(185, cDist), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, ringR + 5.5 + pulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (cDist > ringR) {
+        ctx.strokeStyle = 'rgba(20, 16, 13, 0.72)';
+        ctx.lineWidth = 4.0;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.min(188, cDist), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ff3624';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.min(188, cDist), 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      // 宣纸乌丝题签提示（高对比清晰可读，纯国风水墨样式）
-      var coachLabel = '金圈闪亮时划刃/按空格弹反';
-      var coachX = clamp(p.x, 122, LOGICAL_W - 122);
-      var coachY = Math.max(136, p.y - 108);
-      ctx.fillStyle = inZone ? 'rgba(166, 37, 25, 0.94)' : 'rgba(26, 21, 17, 0.88)';
-      ctx.fillRect(coachX - 108, coachY - 15, 216, 26);
-      ctx.strokeStyle = inZone ? '#ffe394' : 'rgba(223, 186, 107, 0.85)';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(coachX - 106.5, coachY - 13.5, 213, 23);
-      ctx.fillStyle = '#fff8e6';
-      ctx.font = '800 12px "STSong", "Songti SC", "PingFang SC", serif';
+      // 宣纸乌丝题签提示（区分「等待入圈」与「此刻弹反！」）
+      var coachLabel = inZone
+        ? (isTouchPrimary ? '此刻！轻点或迎箭划斩弹反' : '此刻！按空格/轻点/迎箭划斩')
+        : '箭尖入红金圈时弹反';
+      var coachX = clamp(p.x, 126, LOGICAL_W - 126);
+      var coachY = Math.max(152, p.y - 114);
+      ctx.fillStyle = inZone ? 'rgba(176, 30, 20, 0.96)' : 'rgba(24, 19, 15, 0.92)';
+      ctx.fillRect(coachX - 112, coachY - 15, 224, 27);
+      ctx.strokeStyle = inZone ? '#ffe678' : 'rgba(232, 188, 92, 0.90)';
+      ctx.lineWidth = inZone ? 1.8 : 1.4;
+      ctx.strokeRect(coachX - 110.5, coachY - 13.5, 221, 24);
+      ctx.fillStyle = '#fff9eb';
+      ctx.font = '800 12.5px "STSong", "Songti SC", "PingFang SC", serif';
       ctx.textAlign = 'center';
-      ctx.fillText(coachLabel, coachX, coachY + 2.5);
+      ctx.fillText(coachLabel, coachX, coachY + 3);
     } else if (p.canCounter && !p.dashAnim) {
       var pulseR = 37 + Math.sin(state.realTime * 22) * 2.5;
       ctx.strokeStyle = 'rgba(182, 42, 28, 0.90)';
@@ -6603,7 +7204,7 @@
         ctx.fill();
 
         // 精英怪（红伞铁傀 / 影刃刺客）多格血珠清晰提示
-        if (en.maxHp > 1) {
+        if (en.maxHp > 1 && !en.isDrillArcher) {
           ctx.scale(en.facing, 1);
           for (var hpI = 0; hpI < en.maxHp; hpI++) {
             var hx = (hpI - (en.maxHp - 1) * 0.5) * 8;
@@ -6656,31 +7257,93 @@
   }
 
   function drawProjectiles() {
+    var p = state.player;
     for (var i = 0; i < state.projectiles.length; i++) {
       var pr = state.projectiles[i];
       var ang = Math.atan2(pr.vy, pr.vx);
+      var isGolden = !!(pr.deflected || pr.isGold || pr.isCoachArrow || pr.isDrillArrow);
+      var inParryZone = !pr.deflected && p && Math.hypot(pr.x - p.x, pr.y - p.y) <= ((pr.isDrillArrow || pr.isCoachArrow) ? 108 : 96);
+      var pulse = 0.5 + 0.5 * Math.sin(state.realTime * 30);
+
       ctx.save();
       ctx.translate(pr.x, pr.y);
       ctx.rotate(ang);
 
-      var grad = ctx.createLinearGradient(-34, 0, 10, 0);
-      grad.addColorStop(0, 'rgba(214, 152, 36, 0)');
-      grad.addColorStop(1, pr.deflected ? 'rgba(214, 152, 36, 0.95)' : 'rgba(212, 56, 40, 0.95)');
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = pr.deflected ? 6 : 4.5;
+      // 1. 高对比松烟墨拖尾衬底 + 炽烈朱砂/鎏金流光箭尾（在浅宣纸底上轮廓分明）
       ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(20, 16, 13, 0.88)';
+      ctx.lineWidth = isGolden ? 9.4 : 8.2;
       ctx.beginPath();
-      ctx.moveTo(-32, 0);
-      ctx.lineTo(8, 0);
+      ctx.moveTo(-36, 0);
+      ctx.lineTo(10, 0);
       ctx.stroke();
 
-      ctx.fillStyle = '#fff9eb';
+      var trailCol = pr.deflected
+        ? '#ffd95e'
+        : (isGolden ? '#ffae24' : '#ff2e1c');
+      ctx.strokeStyle = trailCol;
+      ctx.lineWidth = isGolden ? 5.2 : 4.4;
       ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.lineTo(-2, -4.5);
-      ctx.lineTo(-2, 4.5);
+      ctx.moveTo(-34, 0);
+      ctx.lineTo(9, 0);
+      ctx.stroke();
+
+      // 尾部延长渐隐风痕
+      ctx.strokeStyle = pr.deflected ? 'rgba(255, 217, 94, 0.42)' : 'rgba(220, 38, 24, 0.40)';
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(-50, 0);
+      ctx.lineTo(-30, 0);
+      ctx.stroke();
+
+      // 2. 清晰箭羽（松烟墨描边 + 朱金羽片）
+      ctx.strokeStyle = '#181411';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(-22, 0); ctx.lineTo(-30, -7);
+      ctx.moveTo(-22, 0); ctx.lineTo(-30, 7);
+      ctx.moveTo(-15, 0); ctx.lineTo(-22, -5.5);
+      ctx.moveTo(-15, 0); ctx.lineTo(-22, 5.5);
+      ctx.stroke();
+      ctx.strokeStyle = isGolden ? '#ffe588' : '#ff563f';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // 3. 锋利倒刺菱形箭簇（粗黑墨外框 + 高亮朱砂/鎏金簇身 + 象牙白高光刃脊）
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(1, -7.2);
+      ctx.lineTo(4.5, 0);
+      ctx.lineTo(1, 7.2);
       ctx.closePath();
+      ctx.fillStyle = isGolden ? '#ffe26a' : '#ff2f1d';
       ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#15110e';
+      ctx.stroke();
+
+      // 箭身象牙白高光芯线
+      ctx.strokeStyle = '#fffdf5';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(13, 0);
+      ctx.stroke();
+
+      // 4. 进入可弹反窗时箭簇爆发高对比红金闪光星芒环！
+      if (inParryZone) {
+        var bR = 14 + pulse * 4;
+        ctx.strokeStyle = 'rgba(20, 16, 13, 0.90)';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.arc(7, 0, bR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffe77a';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(7, 0, bR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -6723,27 +7386,76 @@
       ctx.save();
       ctx.translate(en.x, en.y);
       if (en.type === 'archer' && en.aiState === 'aim') {
-        var txA = Math.cos(en.aimAngle) * 320;
-        var tyA = Math.sin(en.aimAngle) * 320;
-        ctx.setLineDash([7, 5]);
-        ctx.strokeStyle = 'rgba(24, 20, 16, 0.82)';
-        ctx.lineWidth = en.telegraphTimer < 0.22 ? 4.2 : 3.2;
+        var aimLen = 360;
+        var txA = Math.cos(en.aimAngle) * aimLen;
+        var tyA = Math.sin(en.aimAngle) * aimLen;
+        var imminent = en.telegraphTimer < 0.22;
+        var aimPulse = 0.5 + 0.5 * Math.sin(state.realTime * (imminent ? 38 : 16));
+
+        // 1. 浅朱红危险通道底带（宣纸底上瞬间锁定弹道走向）
+        ctx.strokeStyle = imminent ? 'rgba(225, 36, 22, 0.26)' : 'rgba(212, 44, 28, 0.14)';
+        ctx.lineWidth = imminent ? 11 : 7.5;
         ctx.beginPath();
-        ctx.moveTo(0, -4); ctx.lineTo(txA, tyA);
+        ctx.moveTo(0, -4); ctx.lineTo(txA, -4 + tyA);
         ctx.stroke();
-        ctx.strokeStyle = en.telegraphTimer < 0.22 ? '#ffe484' : 'rgba(246, 213, 122, 0.96)';
-        ctx.lineWidth = 1.7;
+
+        // 2. 松烟浓墨虚线外框 + 高饱和朱砂/亮金芯线（双层强对比）
+        ctx.setLineDash(imminent ? [12, 5] : [9, 6]);
+        ctx.strokeStyle = 'rgba(20, 16, 13, 0.92)';
+        ctx.lineWidth = imminent ? 6.2 : 4.8;
         ctx.beginPath();
-        ctx.moveTo(0, -4); ctx.lineTo(txA, tyA);
+        ctx.moveTo(0, -4); ctx.lineTo(txA, -4 + tyA);
+        ctx.stroke();
+
+        ctx.strokeStyle = imminent
+          ? (aimPulse > 0.5 ? '#ffe778' : '#ff2e1c')
+          : '#ff3420';
+        ctx.lineWidth = imminent ? 3.0 : 2.3;
+        ctx.beginPath();
+        ctx.moveTo(0, -4); ctx.lineTo(txA, -4 + tyA);
         ctx.stroke();
         ctx.setLineDash([]);
-        var gxA = Math.cos(en.aimAngle) * 20;
-        var gyA = -4 + Math.sin(en.aimAngle) * 20;
-        ctx.fillStyle = '#ffe484';
+
+        // 3. 弹道中段方向箭头标（清晰标示飞矢来向）
+        var dirCos = Math.cos(en.aimAngle);
+        var dirSin = Math.sin(en.aimAngle);
+        for (var chI = 1; chI <= 2; chI++) {
+          var cd = chI * 115;
+          var cxA = dirCos * cd;
+          var cyA = -4 + dirSin * cd;
+          ctx.save();
+          ctx.translate(cxA, cyA);
+          ctx.rotate(en.aimAngle);
+          ctx.strokeStyle = '#181411';
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.moveTo(-6, -6); ctx.lineTo(4, 0); ctx.lineTo(-6, 6);
+          ctx.stroke();
+          ctx.strokeStyle = imminent ? '#ffe778' : '#ff3d24';
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 4. 箭簇蓄力星芒（墨框 + 炽烈朱金十字闪光，临发前剧烈闪烁）
+        var gxA = dirCos * 22;
+        var gyA = -4 + dirSin * 22;
+        var starR = imminent ? (8.5 + aimPulse * 4.5) : (6.5 + aimPulse * 2);
+        ctx.fillStyle = '#181411';
         ctx.beginPath();
-        ctx.moveTo(gxA, gyA - 5); ctx.lineTo(gxA + 5, gyA); ctx.lineTo(gxA, gyA + 5); ctx.lineTo(gxA - 5, gyA);
+        ctx.arc(gxA, gyA, starR * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = imminent ? '#ffe778' : '#ff3420';
+        ctx.beginPath();
+        ctx.moveTo(gxA, gyA - starR); ctx.lineTo(gxA + starR * 0.42, gyA - starR * 0.42);
+        ctx.lineTo(gxA + starR, gyA); ctx.lineTo(gxA + starR * 0.42, gyA + starR * 0.42);
+        ctx.lineTo(gxA, gyA + starR); ctx.lineTo(gxA - starR * 0.42, gyA + starR * 0.42);
+        ctx.lineTo(gxA - starR, gyA); ctx.lineTo(gxA - starR * 0.42, gyA - starR * 0.42);
         ctx.closePath();
         ctx.fill();
+        ctx.strokeStyle = '#181411';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
       } else if ((en.type === 'footman' || en.type === 'umbrella') && en.aiState === 'windup') {
         var urg = 1 - clamp(en.telegraphTimer / 0.55, 0, 1);
         // 外层宣纸白描边衬底，在任何黑墨刀光上都极其清晰！
@@ -7003,6 +7715,7 @@
     state.aimLockedTarget = null;
     if (wasDrag) state.lastDragEndMs = performance.now();
     if (ui.hudBar) ui.hudBar.classList.remove('dragging');
+    if (ui.drillPanel) ui.drillPanel.classList.remove('dragging');
     global.BladeAudio.setSlowMo(false);
   }
 
@@ -7030,6 +7743,7 @@
     state.slowMoHoldReal = 0;
     state.focusWarnedThisPress = false;
     if (ui.hudBar) ui.hudBar.classList.add('dragging');
+    if (ui.drillPanel) ui.drillPanel.classList.add('dragging');
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
   });
 
@@ -7295,6 +8009,9 @@
       ui.btnResume.textContent = '继续挥刃';
       ui.btnRestartStage.textContent = state.runType === 'endless' ? '从第一波重开' : '重战本折';
       ui.btnRestartStage.classList.remove('hidden');
+      if (ui.btnStartDrill) {
+        ui.btnStartDrill.classList.toggle('hidden', state.runType !== 'story' || !!(state.drill && state.drill.active));
+      }
       ui.btnBackTitle.classList.remove('hidden');
       if (ui.btnResetSave) ui.btnResetSave.classList.add('hidden');
       syncSettingsUI();
@@ -7424,6 +8141,7 @@
     refreshPauseSubtitle();
     ui.btnResume.textContent = '收起设置';
     ui.btnRestartStage.classList.add('hidden');
+    if (ui.btnStartDrill) ui.btnStartDrill.classList.add('hidden');
     ui.btnBackTitle.classList.add('hidden');
     if (ui.btnResetSave) ui.btnResetSave.classList.remove('hidden');
     syncSettingsUI();
@@ -7464,6 +8182,27 @@
     scheduleFrame();
   });
 
+  if (ui.btnSkipDrill) {
+    ui.btnSkipDrill.addEventListener('click', function () {
+      if (!state.drill || !state.drill.active) return;
+      if (this && typeof this.blur === 'function') this.blur();
+      playUiFoley('default');
+      completeCh2Drill(true);
+    });
+  }
+
+  if (ui.btnStartDrill) {
+    ui.btnStartDrill.addEventListener('click', function () {
+      var prevCh = state.chapterIndex;
+      playUiFoley('primary');
+      ui.screenPause.classList.add('hidden');
+      state.runType = 'story';
+      loadChapter(1, 'retry', { forceDrill: true, returnChapterIndex: prevCh });
+      lastTime = performance.now();
+      scheduleFrame();
+    });
+  }
+
   function returnToTitle() {
     clearTransientState();
     lastTime = performance.now();
@@ -7486,6 +8225,8 @@
     ui.bossHud.classList.add('hidden');
     ui.comboBadge.classList.add('hidden');
     ui.banner.classList.add('hidden');
+    if (ui.drillPanel) ui.drillPanel.classList.add('hidden');
+    if (ui.comboBadge) ui.comboBadge.classList.remove('drill-active');
     ui.controlTip.classList.add('hidden');
     if (ui.btnParrySeal) ui.btnParrySeal.classList.add('hidden');
     ui.screenTitle.classList.remove('hidden');
@@ -7619,6 +8360,7 @@
       saveData.bestEndlessScore = 0;
       saveData.bestEndlessWave = 0;
       saveData.chapterRanks = {};
+      saveData.ch2DrillDone = false;
       try {
         var store = getSafeStorage();
         if (store && typeof store.removeItem === 'function') store.removeItem(STORAGE_KEY);
