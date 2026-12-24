@@ -484,14 +484,38 @@
     stageRect.width = vw;
     stageRect.height = vh;
 
+    var willBePavilion = vw >= 960 && (vw / vh) >= 1.15;
+    if (!willBePavilion && hudTop.classList.contains('is-desktop-pavilion')) {
+      hudTop.classList.remove('is-desktop-pavilion');
+      hudTop.style.left = '';
+      hudTop.style.top = '';
+      hudTop.style.right = '';
+      hudTop.style.width = '';
+    }
+
     var hudBottom = 0;
-    if (!hudTop.classList.contains('is-hidden')) {
+    if (!willBePavilion && !hudTop.classList.contains('is-hidden')) {
       var hr = hudTop.getBoundingClientRect();
       if (hr.height > 0) {
         hudBottom = Math.ceil(hr.bottom - stageRect.top);
       }
     }
     renderer.resize(vw, vh, window.devicePixelRatio || 1, hudBottom);
+
+    if (renderer.layout.isDesktopPavilion && renderer.layout.rightPanel) {
+      var rp = renderer.layout.rightPanel;
+      hudTop.classList.add('is-desktop-pavilion');
+      hudTop.style.left = (rp.x + rp.pad) + 'px';
+      hudTop.style.top = (rp.y + rp.pad) + 'px';
+      hudTop.style.width = (rp.w - rp.pad * 2) + 'px';
+      hudTop.style.right = 'auto';
+    } else {
+      hudTop.classList.remove('is-desktop-pavilion');
+      hudTop.style.left = '';
+      hudTop.style.top = '';
+      hudTop.style.right = '';
+      hudTop.style.width = '';
+    }
   }
 
   function pauseGame(fromBackground) {

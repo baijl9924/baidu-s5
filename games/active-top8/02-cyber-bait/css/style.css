@@ -861,12 +861,428 @@ html, body {
   }
 }
 
-/* 宽屏桌面微调：顶栏横排更利落 */
+/* 宽屏桌面微调：顶栏横排更利落（中等横屏 / 手机横屏保留顶栏横排） */
 @media (min-width: 720px) {
-  .hud-top {
+  .hud-top:not(.is-desktop-pavilion) {
     flex-direction: row;
     align-items: center;
     gap: 8px;
+  }
+}
+
+/* 桌面茶亭右栏内嵌 HUD（与 Canvas 右侧水产簿精确对齐，大字清晰易点） */
+.hud-top.is-desktop-pavilion {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.hud-top.is-desktop-pavilion .hud-controls,
+.hud-top.is-desktop-pavilion .hud-metrics {
+  width: 100%;
+  gap: 8px;
+}
+
+.hud-top.is-desktop-pavilion .stamp-btn {
+  min-width: 64px;
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 14px;
+  box-shadow: 2.5px 2.5px 0 rgba(27, 34, 36, 0.88);
+}
+
+.hud-top.is-desktop-pavilion .stamp-btn:hover {
+  background: #fffaf0;
+  border-color: var(--celadon-deep);
+}
+
+.hud-top.is-desktop-pavilion .hud-tag {
+  flex: 1;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  font-size: 14px;
+  border-width: 2px;
+  background: #1b4349;
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.hud-top.is-desktop-pavilion .hud-pill {
+  flex: 1;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  font-size: 14px;
+  border-width: 1.8px;
+  background: #fbf6e8;
+}
+
+.hud-top.is-desktop-pavilion .hud-koi {
+  background: #fff4df;
+  border-color: #a6410c;
+  color: #a6410c;
+}
+
+@media (max-height: 560px) {
+  .hud-top.is-desktop-pavilion {
+    gap: 6px;
+  }
+
+  .hud-top.is-desktop-pavilion .stamp-btn {
+    min-width: 54px;
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+
+  .hud-top.is-desktop-pavilion .hud-tag {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+
+  .hud-top.is-desktop-pavilion .hud-pill {
+    min-height: 28px;
+    padding: 3px 8px;
+    font-size: 12.5px;
+  }
+}
+
+/* 桌面端弹窗与排版升级（1280x720 / 1440x900 100% 缩放：宽敞青瓷宣纸框 + 清晰字阶 + 多栏择签/战报） */
+@media (min-width: 960px) and (min-height: 580px) {
+  .overlay {
+    padding-top: 28px;
+    padding-right: 28px;
+    padding-bottom: 28px;
+    padding-left: 28px;
+    background: rgba(16, 34, 38, 0.42);
+  }
+
+  #overlay-title {
+    background: rgba(16, 34, 38, 0.24);
+  }
+
+  .paper-card {
+    max-width: 560px;
+    padding: 26px 30px 24px;
+    border-width: 3px;
+    box-shadow: 8px 8px 0 rgba(27, 34, 36, 0.88);
+  }
+
+  .title-card {
+    max-width: 600px;
+    padding: 28px 32px 24px;
+  }
+
+  .seal-mark {
+    top: 20px;
+    right: 24px;
+    width: 46px;
+    height: 46px;
+    font-size: 15px;
+    border-width: 2.5px;
+  }
+
+  .seal-mini {
+    padding: 5px 10px;
+    font-size: 14px;
+  }
+
+  .eyebrow {
+    margin-bottom: 6px;
+    font-size: 13px;
+    letter-spacing: 0.12em;
+  }
+
+  .game-title {
+    margin: 0 56px 10px 0;
+    font-size: 32px;
+  }
+
+  .game-sub {
+    margin-bottom: 18px;
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+
+  .guide-strip {
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .guide-step {
+    padding: 12px 10px;
+    gap: 5px;
+    border-width: 2px;
+    box-shadow: 2.5px 2.5px 0 rgba(27, 34, 36, 0.22);
+  }
+
+  .step-num {
+    padding: 3px 9px;
+    font-size: 12.5px;
+  }
+
+  .step-txt {
+    font-size: 15px;
+  }
+
+  .step-sub {
+    font-size: 13px;
+  }
+
+  .best-line {
+    margin-bottom: 14px;
+    padding: 7px 12px;
+    font-size: 14px;
+  }
+
+  .micro-hint {
+    margin-top: 14px;
+    font-size: 13px;
+  }
+
+  .card-head,
+  .receipt-top {
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1.5px dashed rgba(27, 34, 36, 0.22);
+  }
+
+  .card-title {
+    font-size: 26px;
+  }
+
+  .card-desc,
+  .pick-tip {
+    margin-bottom: 16px;
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+
+  /* 桌面竹签择技：宽敞三列横排卡片 */
+  .pick-card {
+    max-width: 700px;
+    padding: 24px 28px 24px;
+  }
+
+  .pick-card .slip-list {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+
+  .pick-card .slip-card {
+    min-height: 176px;
+    padding: 14px 14px 13px;
+    gap: 8px;
+    box-shadow: 4px 4px 0 var(--celadon-deep);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+  }
+
+  .pick-card .slip-card:hover {
+    transform: translate(-1px, -2px);
+    box-shadow: 5px 6px 0 var(--celadon-deep);
+  }
+
+  .pick-card .slip-card.has-resonance {
+    box-shadow: 4px 4px 0 var(--vermilion);
+  }
+
+  .pick-card .slip-card.has-resonance:hover {
+    box-shadow: 5px 6px 0 var(--vermilion);
+  }
+
+  .pick-card .slip-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 7px;
+  }
+
+  .pick-card .slip-key {
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+  }
+
+  .pick-card .slip-name {
+    font-size: 16.5px;
+    line-height: 1.25;
+  }
+
+  .pick-card .slip-badge,
+  .pick-card .slip-code {
+    padding: 2px 8px;
+    font-size: 12.5px;
+  }
+
+  .pick-card .slip-desc {
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  .pick-card .slip-syn {
+    margin-top: auto;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(196, 55, 38, 0.35);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  /* 桌面暂停卡：清晰头/身/脚分层 */
+  .pause-card {
+    max-width: 490px;
+    padding: 26px 30px 24px;
+  }
+
+  .pause-card .btn-stack {
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1.5px dashed rgba(27, 34, 36, 0.22);
+  }
+
+  .pause-card .btn-row {
+    gap: 12px;
+  }
+
+  .owned-slips {
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+
+  .owned-chip {
+    padding: 4px 9px;
+    font-size: 13px;
+  }
+
+  .vermilion-btn,
+  .gold-btn,
+  .ink-ghost-btn {
+    min-height: 48px;
+    padding: 11px 18px;
+    font-size: 16.5px;
+    border-width: 2.2px;
+    transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
+  }
+
+  .ink-ghost-btn {
+    min-height: 44px;
+    font-size: 14.5px;
+  }
+
+  .vermilion-btn:hover {
+    background: #d43e2c;
+  }
+
+  .gold-btn:hover {
+    background: #f9dd8c;
+  }
+
+  .ink-ghost-btn:hover {
+    background: #f0e6cf;
+  }
+
+  /* 桌面水产战报：双栏青瓷账簿 + 240x180 (严格4:3) 拍立得 */
+  .receipt-card {
+    max-width: 700px;
+    padding: 22px 26px 20px;
+  }
+
+  .receipt-seal {
+    padding: 5px 12px;
+    font-size: 16px;
+  }
+
+  .receipt-body {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 22px;
+    margin-top: 4px;
+  }
+
+  .receipt-details {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .polaroid-wrap {
+    margin: 0;
+    padding: 8px 8px 7px;
+    flex-shrink: 0;
+  }
+
+  /* 240x180 = 严格 4:3，与 280x210 缓冲完全等比 (1.000) */
+  #polaroid-canvas {
+    width: 240px;
+    height: 180px;
+  }
+
+  .polaroid-caption {
+    margin-top: 6px;
+    font-size: 13px;
+  }
+
+  .bounty-strip {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .bounty-stamp {
+    padding: 6px 5px;
+    font-size: 12.5px;
+  }
+
+  .receipt-quip {
+    margin-bottom: 10px;
+    font-size: 14px;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .stat-grid {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .stat-cell {
+    padding: 7px 11px;
+  }
+
+  .stat-k {
+    font-size: 13px;
+  }
+
+  .stat-v {
+    font-size: 16px;
+  }
+
+  .res-hook {
+    margin-bottom: 12px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    text-align: left;
+  }
+
+  .result-actions {
+    padding-top: 10px;
+    border-top: 1.5px dashed rgba(27, 34, 36, 0.22);
+    gap: 10px;
+  }
+
+  .result-safe-note {
+    font-size: 13px;
+  }
+
+  .result-actions .gold-btn,
+  .result-actions .result-retry-btn {
+    min-width: 132px;
+    min-height: 46px;
+    font-size: 15.5px;
   }
 }
 

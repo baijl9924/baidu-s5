@@ -216,24 +216,24 @@
     }
     this.pondTileCanvas = pt;
 
-    // 3. Pre-bake all 6 Wave Water + Tile Composite Bases ONCE at startup (1 opaque blit per frame!)
+    // 3. Pre-bake all 6 Wave Water + Tile Composite Bases ONCE at startup (1 opaque blit per frame, 720x960 for crisp desktop scaling!)
     this.waterBaseCanvases = [];
     for (var w = 0; w < WAVE_MOODS.length; w++) {
       var wm = WAVE_MOODS[w];
-      var wc = makeOffscreen(540, 720);
+      var wc = makeOffscreen(720, 960);
       var wctx = wc.getContext('2d', { alpha: false });
-      var wgrad = wctx.createLinearGradient(0, 0, 0, 720);
+      var wgrad = wctx.createLinearGradient(0, 0, 0, 960);
       wgrad.addColorStop(0, 'rgb(' + wm.top[0] + ',' + wm.top[1] + ',' + wm.top[2] + ')');
       wgrad.addColorStop(1, 'rgb(' + wm.bot[0] + ',' + wm.bot[1] + ',' + wm.bot[2] + ')');
       wctx.fillStyle = wgrad;
-      wctx.fillRect(0, 0, 540, 720);
+      wctx.fillRect(0, 0, 720, 960);
       // Subtle ceramic glaze center luminance baked once per wave
-      var cg = wctx.createRadialGradient(270, 302, 36, 270, 360, 446);
+      var cg = wctx.createRadialGradient(360, 402, 48, 360, 480, 594);
       cg.addColorStop(0, 'rgba(232, 255, 250, 0.09)');
       cg.addColorStop(1, 'rgba(8, 26, 34, 0.14)');
       wctx.fillStyle = cg;
-      wctx.fillRect(0, 0, 540, 720);
-      wctx.drawImage(pt, 0, 0, 540, 720);
+      wctx.fillRect(0, 0, 720, 960);
+      wctx.drawImage(pt, 0, 0, 720, 960);
       this.waterBaseCanvases.push(wc);
     }
 
@@ -300,41 +300,67 @@
     }
 
     var isWide = this.vw >= 740 && this.vw > this.vh;
-    var isShortLandscape = isWide && this.vh <= 440;
-    var barH = isShortLandscape ? 14 : (this.vh <= 540 ? 16 : 18);
-    var barGap = isShortLandscape ? 3 : 4;
-    var hudGap = isShortLandscape ? 6 : (this.vh <= 540 ? 10 : 12);
-    var fallbackHudBot = this.vw < 720 ? 70 : (isShortLandscape ? 42 : 46);
-    var measuredHud = (typeof hudBottomPx === 'number' && hudBottomPx > 12) ? hudBottomPx : fallbackHudBot;
+    var isDesktopPavilion = this.vw >= 960 && (this.vw / this.vh) >= 1.15;
+    var isCompactDesktop = isDesktopPavilion && this.vh <= 560;
+    var isShortLandscape = isWide && !isDesktopPavilion && this.vh <= 440;
 
-    // On portrait/tablet where pond width reaches near right edge, also stay cleanly below 56px top-right capsule!
-    var capsuleClear = isWide ? 42 : 58;
-    var topClearY = Math.max(measuredHud, capsuleClear);
-
-    var bottomSafe = 90;
-    var trayH = this.vh <= 680 ? 38 : 40;
-    var sideReserve = isWide ? Math.min(260, Math.round(this.vw * 0.22)) : 16;
-    var availW = Math.max(180, this.vw - sideReserve * 2);
-
-    // 2-pass curb convergence so thick tablet curbs (e.g. 15px on 768x1024) NEVER push gauge into .hud-top!
-    var curb = isShortLandscape ? 6 : 10;
+    var barH;
+    var barGap;
+    var curb;
     var scale = 1;
     var minPondY = 100;
     var botPad = 140;
     var availH = 300;
+    var trayH = this.vh <= 680 ? 38 : 40;
 
-    for (var pass = 0; pass < 2; pass++) {
-      minPondY = Math.ceil(topClearY + hudGap + barH + barGap + curb);
-      if (isShortLandscape) {
-        botPad = 36 + curb;
-      } else {
-        botPad = isWide
-          ? (bottomSafe + curb + 24)
-          : (bottomSafe + trayH + curb + 8);
+    if (isDesktopPavilion) {
+      // Desktop Tea-Pavilion Triptych: generous 85-88% viewport-height pond flanked by framed side ledgers!
+      barH = isCompactDesktop ? 19 : (this.vh >= 860 ? 26 : 24);
+      barGap = isCompactDesktop ? 4 : (this.vh >= 860 ? 7 : 6);
+      var topMargin = isCompactDesktop ? 10 : (this.vh >= 860 ? 22 : 16);
+      var botMargin = isCompactDesktop ? 12 : (this.vh >= 860 ? 28 : 20);
+      var minSideReserve = this.vw >= 1200 ? 288 : 236;
+      var availW = Math.max(220, this.vw - minSideReserve * 2);
+
+      curb = isCompactDesktop ? 8 : 11;
+      for (var dp = 0; dp < 2; dp++) {
+        minPondY = Math.ceil(topMargin + barH + barGap + curb);
+        botPad = botMargin + curb;
+        availH = Math.max(200, this.vh - minPondY - botPad);
+        scale = Math.min(availW / POND_W, availH / POND_H);
+        curb = Math.max(isCompactDesktop ? 7 : 9, Math.min(15, Math.round(9 * scale)));
       }
-      availH = Math.max(isShortLandscape ? 140 : 190, this.vh - minPondY - botPad);
-      scale = Math.min(availW / POND_W, availH / POND_H);
-      curb = Math.max(isShortLandscape ? 5 : 7, Math.round(9 * scale));
+    } else {
+      // Mobile Portrait / Tablet Portrait / Short Mobile Landscape: 100% preserved layout & safe-area discipline!
+      barH = isShortLandscape ? 14 : (this.vh <= 540 ? 16 : 18);
+      barGap = isShortLandscape ? 3 : 4;
+      var hudGap = isShortLandscape ? 6 : (this.vh <= 540 ? 10 : 12);
+      var fallbackHudBot = this.vw < 720 ? 70 : (isShortLandscape ? 42 : 46);
+      var measuredHud = (typeof hudBottomPx === 'number' && hudBottomPx > 12) ? hudBottomPx : fallbackHudBot;
+
+      // On portrait/tablet where pond width reaches near right edge, also stay cleanly below 56px top-right capsule!
+      var capsuleClear = isWide ? 42 : 58;
+      var topClearY = Math.max(measuredHud, capsuleClear);
+
+      var bottomSafe = 90;
+      var sideReserve = isWide ? Math.min(260, Math.round(this.vw * 0.22)) : 16;
+      var availWMob = Math.max(180, this.vw - sideReserve * 2);
+
+      // 2-pass curb convergence so thick tablet curbs (e.g. 15px on 768x1024) NEVER push gauge into .hud-top!
+      curb = isShortLandscape ? 6 : 10;
+      for (var pass = 0; pass < 2; pass++) {
+        minPondY = Math.ceil(topClearY + hudGap + barH + barGap + curb);
+        if (isShortLandscape) {
+          botPad = 36 + curb;
+        } else {
+          botPad = isWide
+            ? (bottomSafe + curb + 24)
+            : (bottomSafe + trayH + curb + 8);
+        }
+        availH = Math.max(isShortLandscape ? 140 : 190, this.vh - minPondY - botPad);
+        scale = Math.min(availWMob / POND_W, availH / POND_H);
+        curb = Math.max(isShortLandscape ? 5 : 7, Math.round(9 * scale));
+      }
     }
 
     var pondPxW = POND_W * scale;
@@ -343,6 +369,35 @@
     var pondY = Math.max(minPondY, Math.round(minPondY + (availH - pondPxH) * 0.5));
     var gaugeY = pondY - curb - barH - barGap;
     var trayY = pondY + pondPxH + curb + 6;
+
+    var leftPanel = null;
+    var rightPanel = null;
+    if (isDesktopPavilion) {
+      var sideAvail = pondX - curb;
+      var panelGap = this.vw >= 1400 ? 24 : 20;
+      var outerPad = this.vw >= 1400 ? 24 : 20;
+      var maxPanelW = this.vw >= 1600 ? 378 : (this.vw >= 1400 ? 364 : 346);
+      var panelW = Math.round(clamp(sideAvail - panelGap - outerPad, 200, maxPanelW));
+      var panelY = gaugeY;
+      var panelH = Math.round((pondY + pondPxH + curb) - gaugeY);
+      var pad = isCompactDesktop ? 10 : 14;
+      var hudSlotH = isCompactDesktop ? 86 : 114;
+      leftPanel = {
+        x: Math.round(pondX - curb - panelGap - panelW),
+        y: panelY,
+        w: panelW,
+        h: panelH,
+        pad: pad
+      };
+      rightPanel = {
+        x: Math.round(pondX + pondPxW + curb + panelGap),
+        y: panelY,
+        w: panelW,
+        h: panelH,
+        pad: pad,
+        hudSlotH: hudSlotH
+      };
+    }
 
     this.layout = {
       pondX: pondX,
@@ -356,6 +411,10 @@
       gaugeY: gaugeY,
       trayH: trayH,
       isDesktopWide: isWide && pondX >= 116,
+      isDesktopPavilion: isDesktopPavilion,
+      isCompactDesktop: isCompactDesktop,
+      leftPanel: leftPanel,
+      rightPanel: rightPanel,
       sideSpace: pondX,
       trayY: trayY
     };
@@ -500,7 +559,10 @@
     this._drawTopCurbGauges(ctx, sim, L, shX, shY);
     this._drawActiveResonanceSeals(ctx, sim, L, shX, shY);
 
-    if (L.isDesktopWide) {
+    if (L.isDesktopPavilion && L.leftPanel && L.rightPanel) {
+      this._drawDesktopLeftPavilion(ctx, sim, L);
+      this._drawDesktopRightPavilion(ctx, sim, L);
+    } else if (L.isDesktopWide) {
       this._drawDesktopRiceVat(ctx, sim, L);
       this._drawDesktopRescueBasket(ctx, sim, L);
       this._drawDesktopHint(ctx, L);
@@ -2595,7 +2657,10 @@
       : (isTutFrozen
         ? '水位 0% · 教学护堤'
         : ('水位 ' + Math.round(sim.flood) + '%' + (sim.flood >= 72 ? ' 险沸×1.5' : '')));
-    ctx.font = (barW < 260 ? '800 9.5px' : '800 10.5px') + ' "PingFang SC", "Microsoft YaHei", sans-serif';
+    var gaugeFontPx = L.isDesktopPavilion
+      ? (L.isCompactDesktop ? 12 : (barH >= 25 ? 14 : 13))
+      : (barW < 260 ? 9.5 : 10.5);
+    ctx.font = '800 ' + gaugeFontPx + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     if (sim.flood >= 72) {
@@ -2744,6 +2809,655 @@
       ctx.beginPath();
       ctx.arc(0, 0, r - 3, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * clamp(fillFrac, 0, 1));
       ctx.stroke();
+    }
+
+    ctx.restore();
+  };
+
+  // ==================== DESKTOP CELADON TEA-PAVILION SIDE LEDGERS ====================
+
+  CyberPondRender.prototype._drawPavilionFrame = function (ctx, x, y, w, h, isFever) {
+    // Lithograph drop shadow
+    ctx.fillStyle = 'rgba(20, 28, 30, 0.24)';
+    ctx.fillRect(x + 5, y + 6, w, h);
+
+    // Warm Xuan-paper ledger surface
+    ctx.fillStyle = isFever ? '#fbf3df' : '#f4ecd8';
+    ctx.fillRect(x, y, w, h);
+
+    // Subtle paper grain rules (cached-cheap spaced hairlines)
+    ctx.fillStyle = 'rgba(27, 34, 36, 0.025)';
+    for (var ly = y + 12; ly < y + h - 8; ly += 14) {
+      ctx.fillRect(x + 6, ly, w - 12, 1);
+    }
+
+    // Outer crisp ink frame + inner celadon porcelain double hairline
+    ctx.strokeStyle = '#1b2224';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(x, y, w, h);
+
+    ctx.strokeStyle = isFever ? 'rgba(201, 134, 23, 0.65)' : 'rgba(46, 109, 113, 0.48)';
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+
+    // Corner celadon bracket ticks
+    ctx.strokeStyle = isFever ? '#c98617' : '#1b4349';
+    ctx.lineWidth = 2;
+    var cs = 10;
+    ctx.beginPath();
+    ctx.moveTo(x + 5, y + 5 + cs); ctx.lineTo(x + 5, y + 5); ctx.lineTo(x + 5 + cs, y + 5);
+    ctx.moveTo(x + w - 5 - cs, y + 5); ctx.lineTo(x + w - 5, y + 5); ctx.lineTo(x + w - 5, y + 5 + cs);
+    ctx.moveTo(x + 5, y + h - 5 - cs); ctx.lineTo(x + 5, y + h - 5); ctx.lineTo(x + 5 + cs, y + h - 5);
+    ctx.moveTo(x + w - 5 - cs, y + h - 5); ctx.lineTo(x + w - 5, y + h - 5); ctx.lineTo(x + w - 5, y + h - 5 - cs);
+    ctx.stroke();
+  };
+
+  CyberPondRender.prototype._drawKeycap = function (ctx, x, y, text, accentBg, accentFg) {
+    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    var tw = Math.ceil(ctx.measureText(text).width);
+    var bw = Math.max(24, tw + 12);
+    var bh = 21;
+    ctx.fillStyle = accentBg || '#e7dcc4';
+    ctx.fillRect(x, y, bw, bh);
+    ctx.strokeStyle = '#1b2224';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x, y, bw, bh);
+    ctx.fillStyle = 'rgba(27, 34, 36, 0.2)';
+    ctx.fillRect(x + 1, y + bh - 2, bw - 2, 2);
+    ctx.fillStyle = accentFg || '#1b2224';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + bw * 0.5, y + bh * 0.5 + 0.5);
+    return bw;
+  };
+
+  CyberPondRender.prototype._drawDesktopLeftPavilion = function (ctx, sim, L) {
+    var P = L.leftPanel;
+    var pad = P.pad;
+    var compact = L.isCompactDesktop;
+    var isFever = sim.feverTimer > 0;
+    var ix = P.x + pad;
+    var iw = P.w - pad * 2;
+
+    ctx.save();
+    this._drawPavilionFrame(ctx, P.x, P.y, P.w, P.h, isFever);
+
+    // 1. Header Plaque: 「青花米缸」 + Scoops status pill
+    var headH = compact ? 30 : 38;
+    var headY = P.y + pad;
+    ctx.fillStyle = '#1b4349';
+    ctx.fillRect(ix, headY, iw, headH);
+    ctx.strokeStyle = '#1b2224';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(ix, headY, iw, headH);
+
+    ctx.fillStyle = '#f6efe0';
+    ctx.font = '900 ' + (compact ? 14 : 16) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('青花米缸', ix + 12, headY + headH * 0.5 + 0.5);
+
+    var pillW = compact ? 82 : 96;
+    var pillH = compact ? 22 : 26;
+    var pillX = ix + iw - pillW - 6;
+    var pillY = headY + (headH - pillH) * 0.5;
+    ctx.fillStyle = isFever ? '#ffe066' : (sim.scoops === 0 ? '#f6d2c9' : '#f6efe0');
+    ctx.fillRect(pillX, pillY, pillW, pillH);
+    ctx.strokeStyle = isFever ? '#975a00' : '#1b2224';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(pillX, pillY, pillW, pillH);
+    ctx.fillStyle = isFever ? '#5c3300' : (sim.scoops === 0 ? '#b42b1c' : '#2056c2');
+    ctx.font = '900 ' + (compact ? 12 : 13.5) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isFever ? '沸塘快勺!' : ('余勺 ' + sim.scoops + '/3'), pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
+
+    // 2. Bottom Controls & Rules Ledger («清塘手札») — reserve height first so Vat Well gets maximum vertical room!
+    var guideH = compact ? 132 : (P.h >= 760 ? 252 : 226);
+    var guideY = P.y + P.h - pad - guideH;
+
+    // 3. Recessed Blue-and-White Rice Vat & Ladle Well
+    var wellY = headY + headH + (compact ? 8 : 12);
+    var wellH = Math.max(150, guideY - wellY - (compact ? 8 : 12));
+    ctx.fillStyle = '#e8dfc9';
+    ctx.fillRect(ix, wellY, iw, wellH);
+    ctx.strokeStyle = 'rgba(27, 67, 73, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(ix, wellY, iw, wellH);
+
+    // Center [rice vat + bamboo ladle rack] cleanly inside recessed well (matches right basket symmetry!)
+    var vatCx = ix + iw * 0.5;
+    var shakeX = sim.ladleShake > 0 ? Math.sin(sim.time * 55) * 4 : 0;
+    var ladleR = compact ? 12 : 15;
+    var ladleGapFromVat = compact ? 22 : 30;
+    var captionReserve = compact ? 8 : 26;
+    var usableWellH = wellH - captionReserve - 16;
+    var maxVatByH = Math.floor((usableWellH - ladleGapFromVat - ladleR - 8) * 0.5);
+    var maxVatByW = Math.floor(iw * 0.35);
+    var vatR = Math.round(clamp(Math.min(maxVatByH, maxVatByW), 44, 94));
+    var assemblyH = vatR * 2 + ladleGapFromVat + ladleR + 4;
+    var assemblyTop = wellY + 8 + Math.max(0, Math.round((usableWellH - assemblyH) * 0.5));
+    var vatCy = assemblyTop + vatR;
+
+    ctx.save();
+    ctx.translate(vatCx + shakeX, vatCy);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(20, 28, 30, 0.22)';
+    ctx.beginPath();
+    ctx.arc(4, 6, vatR + 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer porcelain rim
+    ctx.fillStyle = '#f5f9fc';
+    ctx.strokeStyle = '#1b3668';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, vatR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cobalt decorative band
+    ctx.strokeStyle = '#245fd1';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, vatR - 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#245fd1';
+    for (var pd = 0; pd < 16; pd++) {
+      var pda = (pd / 16) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(Math.cos(pda) * (vatR - 3.5), Math.sin(pda) * (vatR - 3.5), 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Rice mound interior
+    ctx.fillStyle = '#fffdf4';
+    ctx.beginPath();
+    ctx.arc(0, 0, vatR - 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    var innerR = Math.max(14, vatR - 19);
+    for (var g = 0; g < 44; g++) {
+      var frac = Math.sqrt((g + 0.5) / 44);
+      var ga = g * 2.39996;
+      var gx = Math.cos(ga) * frac * innerR;
+      var gy = Math.sin(ga) * frac * innerR;
+      ctx.fillStyle = g % 3 === 0 ? '#ede3cc' : '#f7f1e0';
+      ctx.strokeStyle = 'rgba(138, 124, 98, 0.35)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, 4.0, 2.1, ga + 0.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Rising steamed-rice aroma wisps
+    ctx.strokeStyle = isFever ? 'rgba(255, 224, 118, 0.7)' : 'rgba(255, 253, 246, 0.62)';
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+    for (var st = 0; st < 3; st++) {
+      var stPhase = (sim.time * 0.85 + st * 0.33) % 1;
+      var sx = (st - 1) * (vatR * 0.28) + Math.sin(sim.time * 2.2 + st * 2) * 4;
+      var sy = -stPhase * (vatR * 0.55);
+      ctx.save();
+      ctx.globalAlpha = Math.sin(stPhase * Math.PI) * 0.72;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy + 10);
+      ctx.quadraticCurveTo(sx + 5, sy + 3, sx - 2, sy - 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Bamboo ladle rack & 3 porcelain ladles inside well
+    var ladleY = vatCy + vatR + ladleGapFromVat;
+    var rackW = Math.min(iw - 28, Math.max(172, vatR * 2.15));
+    ctx.fillStyle = '#d8b778';
+    ctx.strokeStyle = '#5c3e16';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(vatCx - rackW * 0.5, ladleY + ladleR - 2, rackW, 5);
+    ctx.strokeRect(vatCx - rackW * 0.5, ladleY + ladleR - 2, rackW, 5);
+
+    var ladleGap = Math.min(62, rackW * 0.31);
+    for (var i = 0; i < 3; i++) {
+      var lx = vatCx + (i - 1) * ladleGap;
+      this._drawPorcelainLadleIcon(ctx, lx, ladleY, ladleR, i < sim.scoops, i === sim.scoops ? sim.scoopTimer / 1.75 : 0, isFever);
+    }
+
+    // Refill status micro-caption under rack (readable 12.5-13px!)
+    if (!compact) {
+      var refillTxt = isFever
+        ? '沸塘暴走：无限快勺连投！'
+        : (sim.scoops >= 3
+          ? '满勺待发 · 点空水丢白米聚蓝鱼'
+          : ('添米中 ' + Math.round((sim.scoopTimer / 1.75) * 100) + '% · 直线划过鱼团爆涡'));
+      ctx.fillStyle = isFever ? '#975a00' : '#3d4a4c';
+      ctx.font = '800 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(refillTxt, vatCx, wellY + wellH - 13);
+    }
+
+    // 4. Framed 「清塘手札」 Desktop Controls & Quick-Rule Card
+    ctx.fillStyle = '#fbf6e8';
+    ctx.fillRect(ix, guideY, iw, guideH);
+    ctx.strokeStyle = '#1b2224';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(ix, guideY, iw, guideH);
+
+    // Card header bar
+    var ghH = compact ? 24 : 30;
+    ctx.fillStyle = '#e7dcc4';
+    ctx.fillRect(ix + 1, guideY + 1, iw - 2, ghH);
+    ctx.strokeStyle = '#d4c5a5';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ix + 1, guideY + ghH);
+    ctx.lineTo(ix + iw - 1, guideY + ghH);
+    ctx.stroke();
+
+    ctx.fillStyle = '#1b4349';
+    ctx.font = '900 ' + (compact ? 12.5 : 14) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('清塘手札 · 键鼠操作', ix + 10, guideY + ghH * 0.5 + 0.5);
+
+    if (compact) {
+      var cy0 = guideY + ghH + 17;
+      ctx.font = '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#1b2224';
+      ctx.fillText('• 左键点空水丢米  • 拖拽/右键划过爆涡', ix + 10, cy0);
+      ctx.fillText('• 点/划金环捞活人  • 伪人旁丢米拆穿', ix + 10, cy0 + 24);
+      ctx.fillStyle = '#2e6d71';
+      ctx.fillText('键位: WASD移位  空格丢米  K划水  1-3选签', ix + 10, cy0 + 50);
+      ctx.fillText('快捷: P暂停  M静音', ix + 10, cy0 + 74);
+    } else {
+      var rows = [
+        { tag: '点空水', bg: '#2056c2', fg: '#fffdf4', desc: '丢白米聚蓝鱼，同点续米升级' },
+        { tag: '直线划', bg: '#1b4349', fg: '#fffdf4', desc: '划过鱼团爆涡（右键直划）' },
+        { tag: '点金环', bg: '#c45616', fg: '#fffdf4', desc: '落单活人即入篓，防误捞伪人' }
+      ];
+      var ry = guideY + ghH + 12;
+      var rowStep = guideH >= 245 ? 39 : 34;
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var kw = this._drawKeycap(ctx, ix + 10, ry, row.tag, row.bg, row.fg);
+        ctx.fillStyle = '#1b2224';
+        ctx.font = '700 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(row.desc, ix + 10 + kw + 8, ry + 11);
+        ry += rowStep;
+      }
+
+      // Dashed ink divider before keyboard shortcuts
+      var divY = guideY + guideH - (guideH >= 245 ? 82 : 76);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = 'rgba(27, 34, 36, 0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(ix + 10, divY);
+      ctx.lineTo(ix + iw - 10, divY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Evenly distributed 3-column keyboard shortcut keycaps (reset textAlign='left' after each keycap!)
+      var keyRows = [
+        [{ k: 'WASD', lbl: '移位' }, { k: '空格', lbl: '丢米' }, { k: 'K', lbl: '划水' }],
+        [{ k: '1-3', lbl: '选签' }, { k: 'P', lbl: '暂停' }, { k: 'M', lbl: '静音' }]
+      ];
+      var colW = Math.floor((iw - 20) / 3);
+      for (var kr = 0; kr < keyRows.length; kr++) {
+        var rowY = divY + 10 + kr * 31;
+        for (var kc = 0; kc < keyRows[kr].length; kc++) {
+          var item = keyRows[kr][kc];
+          var cellX = ix + 10 + kc * colW;
+          var kwItem = this._drawKeycap(ctx, cellX, rowY, item.k);
+          ctx.fillStyle = '#3d4a4c';
+          ctx.font = '800 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(item.lbl, cellX + kwItem + 6, rowY + 11);
+        }
+      }
+    }
+
+    ctx.restore();
+  };
+
+  CyberPondRender.prototype._drawDesktopRightPavilion = function (ctx, sim, L) {
+    var P = L.rightPanel;
+    var pad = P.pad;
+    var compact = L.isCompactDesktop;
+    var isFever = sim.feverTimer > 0;
+    var ix = P.x + pad;
+    var iw = P.w - pad * 2;
+
+    ctx.save();
+    this._drawPavilionFrame(ctx, P.x, P.y, P.w, P.h, isFever);
+
+    // 1. Top Telemetry & Control Slot (hosts DOM .hud-top during playing, or calm crest plaque on title/menus!)
+    var hudSlotH = P.hudSlotH || (compact ? 86 : 114);
+    var slotDivY = P.y + hudSlotH;
+
+    if (sim.mode !== 'playing') {
+      // Calm ceramic title ledger header while .hud-top is hidden
+      var plY = P.y + pad;
+      var plH = hudSlotH - pad - 10;
+      ctx.fillStyle = '#1b4349';
+      ctx.fillRect(ix, plY, iw, plH);
+      ctx.strokeStyle = '#1b2224';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(ix, plY, iw, plH);
+
+      ctx.fillStyle = '#f6efe0';
+      ctx.font = '900 ' + (compact ? 15 : 17) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('清塘水产簿', ix + 14, plY + plH * 0.36);
+
+      ctx.fillStyle = '#b9dcd8';
+      ctx.font = '700 ' + (compact ? 12 : 13) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var subNote = sim.bestScore > 0
+        ? ('历史最高：' + sim.bestScore.toLocaleString('zh-CN') + ' 分')
+        : '青瓷水产 · 活人存证局';
+      ctx.fillText(subNote, ix + 14, plY + plH * 0.70);
+
+      // Mini vermilion seal on right
+      ctx.save();
+      ctx.translate(ix + iw - 34, plY + plH * 0.5);
+      ctx.rotate(-0.12);
+      ctx.fillStyle = 'rgba(246, 239, 224, 0.94)';
+      ctx.fillRect(-20, -13, 40, 26);
+      ctx.strokeStyle = '#c43726';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-20, -13, 40, 26);
+      ctx.fillStyle = '#c43726';
+      ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('存证', 0, 1);
+      ctx.restore();
+    }
+
+    // Divider line below top HUD slot
+    ctx.strokeStyle = 'rgba(27, 67, 73, 0.42)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ix, slotDivY);
+    ctx.lineTo(ix + iw, slotDivY);
+    ctx.stroke();
+
+    // 2. Bottom Active Slips & Wave Telemetry Box (reserve height first)
+    var ledgerH = compact ? 122 : (P.h >= 760 ? 226 : 198);
+    var ledgerY = P.y + P.h - pad - ledgerH;
+
+    // 3. Recessed Living Fish Basket Well
+    var wellY = slotDivY + (compact ? 8 : 12);
+    var wellH = Math.max(150, ledgerY - wellY - (compact ? 8 : 12));
+    ctx.fillStyle = '#e8dfc9';
+    ctx.fillRect(ix, wellY, iw, wellH);
+    ctx.strokeStyle = 'rgba(27, 67, 73, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(ix, wellY, iw, wellH);
+
+    // Basket Title Tag at top of well
+    var tagH = compact ? 24 : 28;
+    ctx.fillStyle = '#f6efe0';
+    ctx.fillRect(ix + 10, wellY + 8, iw - 20, tagH);
+    ctx.strokeStyle = '#1b2224';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(ix + 10, wellY + 8, iw - 20, tagH);
+
+    ctx.fillStyle = '#a6410c';
+    ctx.font = '900 ' + (compact ? 12.5 : 14) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('活水鱼篓', ix + 20, wellY + 8 + tagH * 0.5 + 0.5);
+
+    ctx.fillStyle = '#1b2224';
+    ctx.textAlign = 'right';
+    ctx.fillText('已入篓 ' + sim.rescuedKoi.length + ' 条', ix + iw - 20, wellY + 8 + tagH * 0.5 + 0.5);
+
+    var bCx = ix + iw * 0.5;
+    var availBasketH = wellH - tagH - 22;
+    var basketR = Math.round(clamp(Math.min(availBasketH * 0.45, iw * 0.36), 44, 92));
+    var bCy = Math.round(wellY + 12 + tagH + availBasketH * 0.5);
+
+    ctx.save();
+    ctx.translate(bCx, bCy);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(20, 28, 30, 0.24)';
+    ctx.beginPath();
+    ctx.arc(4, 6, basketR + 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Woven bamboo rim
+    ctx.fillStyle = '#d8b778';
+    ctx.strokeStyle = '#4f3615';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, basketR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(92, 62, 22, 0.45)';
+    ctx.lineWidth = 1.6;
+    for (var bw = 0; bw < 20; bw++) {
+      var ba = (bw / 20) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ba) * (basketR - 9), Math.sin(ba) * (basketR - 9));
+      ctx.lineTo(Math.cos(ba + 0.14) * basketR, Math.sin(ba + 0.14) * basketR);
+      ctx.stroke();
+    }
+
+    // Clear celadon living water inside basket
+    ctx.fillStyle = '#2d7076';
+    ctx.strokeStyle = '#d8ece8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, basketR - 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Expanding living water ripples + fresh rescue golden splash
+    ctx.strokeStyle = 'rgba(224, 252, 248, 0.34)';
+    ctx.lineWidth = 1.5;
+    var r1 = ((sim.time * 0.45) % 1) * (basketR - 14);
+    var r2 = (((sim.time * 0.45) + 0.5) % 1) * (basketR - 14);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(4, r1), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(4, r2), 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (sim.basketSplashTimer > 0) {
+      var spP = 1 - sim.basketSplashTimer / 0.75;
+      ctx.save();
+      ctx.globalAlpha = 1 - spP;
+      ctx.strokeStyle = '#ffd147';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10 + spP * (basketR - 16), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, basketR - 12, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Drifting lotus petal
+    ctx.fillStyle = 'rgba(246, 185, 188, 0.88)';
+    ctx.beginPath();
+    ctx.ellipse(
+      -basketR * 0.36 + Math.sin(sim.time * 0.9) * 3,
+      -basketR * 0.30 + Math.cos(sim.time * 0.7) * 2,
+      5.5, 3.0, 0.6 + Math.sin(sim.time) * 0.15, 0, Math.PI * 2
+    );
+    ctx.fill();
+
+    for (var k = 0; k < sim.rescuedKoi.length; k++) {
+      var rk = sim.rescuedKoi[k];
+      var rr = Math.min(rk.orbitR * 1.15, basketR - 22);
+      var kx = Math.cos(rk.angle) * rr;
+      var ky = Math.sin(rk.angle) * rr;
+      var heading = rk.angle + (rk.speed >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+
+      ctx.save();
+      ctx.translate(kx, ky);
+      ctx.rotate(heading);
+      ctx.fillStyle = rk.isDragon ? '#ffe46b' : '#ff7b24';
+      ctx.strokeStyle = '#1b2224';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 9.5, 4.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd866';
+      ctx.beginPath();
+      ctx.moveTo(-8, 0);
+      ctx.lineTo(-16, -5 + Math.sin(rk.phase) * 2);
+      ctx.lineTo(-12.5, Math.sin(rk.phase) * 1.2);
+      ctx.lineTo(-16, 5 + Math.sin(rk.phase) * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (sim.rescuedKoi.length === 0) {
+      ctx.fillStyle = 'rgba(246, 239, 224, 0.72)';
+      ctx.font = '800 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('静候活人入篓', 0, 0);
+    }
+    ctx.restore();
+    ctx.restore();
+
+    // 4. Bottom Framed 「囊中竹签 · 塘情简报」 Ledger
+    ctx.fillStyle = '#fbf6e8';
+    ctx.fillRect(ix, ledgerY, iw, ledgerH);
+    ctx.strokeStyle = '#1b2224';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(ix, ledgerY, iw, ledgerH);
+
+    var lhH = compact ? 24 : 30;
+    ctx.fillStyle = '#e7dcc4';
+    ctx.fillRect(ix + 1, ledgerY + 1, iw - 2, lhH);
+    ctx.strokeStyle = '#d4c5a5';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ix + 1, ledgerY + lhH);
+    ctx.lineTo(ix + iw - 1, ledgerY + lhH);
+    ctx.stroke();
+
+    ctx.fillStyle = '#1b4349';
+    ctx.font = '900 ' + (compact ? 12.5 : 14) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('囊中竹签 · 塘情', ix + 10, ledgerY + lhH * 0.5 + 0.5);
+
+    var def = sim.getWaveDef(sim.wave);
+    ctx.fillStyle = '#a6410c';
+    ctx.font = '800 ' + (compact ? 11.5 : 12.5) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(def.name, ix + iw - 10, ledgerY + lhH * 0.5 + 0.5);
+
+    var bodyY = ledgerY + lhH + (compact ? 8 : 12);
+    if (sim.ownedSlips && sim.ownedSlips.length > 0) {
+      // Draw owned bamboo slips & active resonances in crisp 2-column chips!
+      var cols = 2;
+      var cGap = 8;
+      var chipW = Math.floor((iw - 20 - cGap) / cols);
+      var chipH = compact ? 24 : 28;
+      var curY = bodyY;
+
+      for (var sIdx = 0; sIdx < sim.ownedSlips.length; sIdx++) {
+        var sl = sim.SLIPS[sim.ownedSlips[sIdx]];
+        if (!sl) continue;
+        var col = sIdx % cols;
+        var rowIdx = Math.floor(sIdx / cols);
+        var cxp = ix + 10 + col * (chipW + cGap);
+        var cyp = curY + rowIdx * (chipH + 6);
+        if (cyp + chipH > ledgerY + ledgerH - 28) break;
+        ctx.fillStyle = '#1b4349';
+        ctx.fillRect(cxp, cyp, chipW, chipH);
+        ctx.strokeStyle = '#1b2224';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(cxp, cyp, chipW, chipH);
+        ctx.fillStyle = '#f6efe0';
+        ctx.font = '800 ' + (compact ? 11.5 : 12.5) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sl.code + '·' + sl.name, cxp + chipW * 0.5, cyp + chipH * 0.5 + 0.5);
+      }
+
+      if (sim.activeResonances && sim.activeResonances.length > 0) {
+        var resRows = Math.ceil(sim.ownedSlips.length / cols);
+        var resY = curY + resRows * (chipH + 6) + 2;
+        for (var rIdx = 0; rIdx < sim.activeResonances.length; rIdx++) {
+          var resObj = sim.getResonanceDef(sim.activeResonances[rIdx]);
+          if (!resObj || resY + chipH > ledgerY + ledgerH - 6) break;
+          ctx.fillStyle = '#c43726';
+          ctx.fillRect(ix + 10, resY, iw - 20, chipH);
+          ctx.strokeStyle = '#1b2224';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(ix + 10, resY, iw - 20, chipH);
+          ctx.fillStyle = '#fffaf0';
+          ctx.font = '900 ' + (compact ? 12 : 13) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('★共振·' + resObj.name, ix + iw * 0.5, resY + chipH * 0.5 + 0.5);
+          resY += chipH + 6;
+        }
+      }
+    } else {
+      // Clear wave target & tactical tips before first bamboo slip is drafted
+      var lineStep = compact ? 22 : 28;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#1b2224';
+      ctx.font = '800 ' + (compact ? 12.5 : 13.5) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var goalTxt = def.hasBoss
+        ? '本波目标：震碎扩音环 · 破塘王瓷甲'
+        : ('本波目标：捞起 ' + def.koiQuota + ' 条金环真活人');
+      ctx.fillText(goalTxt, ix + 12, bodyY + 10);
+
+      ctx.fillStyle = '#3d4a4c';
+      ctx.font = '700 ' + (compact ? 12 : 13) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('• 过波赠竹签，双签可激起共振奇效', ix + 12, bodyY + 10 + lineStep);
+      ctx.fillText('• 水位 ≥72% 触发「险沸 ×1.5 分」', ix + 12, bodyY + 10 + lineStep * 2);
+      if (!compact) {
+        ctx.fillStyle = '#c43726';
+        ctx.font = '800 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText('• 一划同时爆涡+捞活人＝清浊双绝!', ix + 12, bodyY + 10 + lineStep * 3);
+      }
+    }
+
+    // Bottom live stats strip inside ledger
+    if (!compact) {
+      var stY = ledgerY + ledgerH - 28;
+      ctx.strokeStyle = 'rgba(27, 34, 36, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ix + 10, stY - 4);
+      ctx.lineTo(ix + iw - 10, stY - 4);
+      ctx.stroke();
+
+      ctx.fillStyle = '#505859';
+      ctx.font = '800 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('清蓝鱼 ' + sim.stats.blueCleared + ' · 连吞极值 ' + sim.stats.maxSwallow, ix + 12, stY + 10);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#2e6d71';
+      ctx.fillText('倍率 ×' + sim.multiplier, ix + iw - 12, stY + 10);
     }
 
     ctx.restore();
