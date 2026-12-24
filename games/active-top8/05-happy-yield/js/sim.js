@@ -102,6 +102,7 @@
 
     var bestScore = parseInt(storage.get('s5_serenestep_best', '0'), 10) || 0;
     var runCount = parseInt(storage.get('s5_serenestep_runs', '0'), 10) || 0;
+    var drillDone = storage.get('s5_serenestep_drill_done', '0') === '1';
 
     var state = {
       mode: 'TITLE_LIVE', // TITLE_LIVE | PLAYING | PAUSED | GAMEOVER
@@ -119,6 +120,26 @@
       recordBrokenThisRun: false,
       hearts: 3,
       maxHearts: 3,
+
+      // Single-source-of-truth remaining clearable targets (ARROW + PAIR + IRON)
+      remainingTargets: 0,
+      remainingArrows: 0,
+      remainingIrons: 0,
+      remainingPairs: 0,
+      waveInitialTargets: 0,
+
+      // 5-Step Operable Interactive Walkthrough (Drill)
+      drill: {
+        active: false,
+        step: 0,
+        total: 5,
+        stepId: '',
+        stepSuccess: false,
+        advanceTimer: 0,
+        teaUsed: false,
+        flipped: false,
+        completed: drillDone
+      },
 
       streakTier: 0, // index into MULT_TIERS
       sereneMeter: 0, // 0..100
@@ -166,7 +187,9 @@
         highlightCell: null,
         baitCell: null,
         showSwipeArc: false,
-        showTeaReady: false
+        showTeaReady: false,
+        showLaneChevrons: false,
+        highlightHappy: false
       },
 
       // Visible tea-bait effect radius & lured-target tracking
@@ -396,23 +419,273 @@
       return false;
     }
 
-    function beginPlay() {
+    function computeRemainingTargets() {
+      var arrows = 0;
+      var pairs = 0;
+      var irons = 0;
+      for (var i = 0; i < state.entities.length; i++) {
+        var e = state.entities[i];
+        if (!e.alive) continue;
+        if (e.type === 'ARROW') {
+          arrows++;
+        } else if (e.type === 'PAIR') {
+          arrows++;
+          pairs++;
+        } else if (e.type === 'IRON') {
+          irons++;
+        }
+      }
+      var total = arrows + irons;
+      var changed = (total !== state.remainingTargets || irons !== state.remainingIrons || arrows !== state.remainingArrows);
+      state.remainingArrows = arrows;
+      state.remainingPairs = pairs;
+      state.remainingIrons = irons;
+      state.remainingTargets = total;
+      if (changed) state.uiDirty = true;
+      return {
+        total: total,
+        arrows: arrows,
+        pairs: pairs,
+        irons: irons,
+        flying: state.flying.length,
+        waveTotal: state.waveInitialTargets
+      };
+    }
+
+    function beginPlay(forceDirect) {
       if (state.mode !== 'TITLE_LIVE') return;
+      if (!forceDirect && !state.drill.completed) {
+        startDrill();
+        return;
+      }
       runCount++;
       storage.set('s5_serenestep_runs', String(runCount));
       state.runNumber = runCount;
       state.ticketSerialNum = 1000 + ((runCount * 17 + 95) % 8999);
+      state.drill.active = false;
+      state.drill.step = 0;
       state.mode = 'PLAYING';
       state.graceTimer = GRACE_DURATION;
       state.happy.invulnTimer = Math.max(state.happy.invulnTimer, GRACE_DURATION);
       audio.unlock();
       audio.setMood(false, false);
       audio.startBgm();
+      computeRemainingTargets();
       computePreviews();
       state.uiDirty = true;
     }
 
+    function loadDrillStep(stepNum) {
+      var defs = [
+        // Step 1: 箭头路线 (Arrow Trajectory / Lane Preview)
+        {
+          id: 'route',
+          size: 5,
+          happy: { r: 2, c: 2 },
+          pieces: [
+            { type: 'ARROW', r: 2, c: 0, dir: 1, primed: true, chargeMax: 2.5, chargeTime: 1.95 },
+            { type: 'ARROW', r: 2, c: 4, dir: 2 },
+            { type: 'ARROW', r: 4, c: 4, dir: 3 }
+          ]
+        },
+        // Step 2: 金光时退让 (Yield/Dodge on Golden Flash)
+        {
+          id: 'golden',
+          size: 5,
+          happy: { r: 2, c: 1 },
+          pieces: [
+            { type: 'ARROW', r: 2, c: 0, dir: 1, primed: true, chargeMax: 1.75, chargeTime: 1.65 },
+            { type: 'IRON', r: 2, c: 3 },
+            { type: 'ARROW', r: 1, c: 3, dir: 0 },
+            { type: 'ARROW', r: 3, c: 3, dir: 2 }
+          ]
+        },
+        // Step 3: 互撞清场 (Mutual Collision Chain Clear)
+        {
+          id: 'crossfire',
+          size: 5,
+          happy: { r: 2, c: 2 },
+          pieces: [
+            { type: 'ARROW', r: 2, c: 0, dir: 1, primed: true, chargeMax: 2.0, chargeTime: 1.08 },
+            { type: 'ARROW', r: 0, c: 2, dir: 2, primed: true, chargeMax: 2.0, chargeTime: 1.08 },
+            { type: 'IRON', r: 1, c: 1 },
+            { type: 'IRON', r: 1, c: 3 },
+            { type: 'ARROW', r: 3, c: 1, dir: 2 },
+            { type: 'ARROW', r: 3, c: 3, dir: 1 }
+          ]
+        },
+        // Step 4: 蓝牌改道 (Blue Tile Sign Redirect)
+        {
+          id: 'reflector',
+          size: 5,
+          happy: { r: 2, c: 1 },
+          pieces: [
+            { type: 'ARROW', r: 2, c: 0, dir: 1, primed: true, chargeMax: 2.5, chargeTime: 1.90 },
+            { type: 'REFLECTOR', r: 2, c: 4, slash: '/' },
+            { type: 'ARROW', r: 4, c: 4, dir: 3 },
+            { type: 'ARROW', r: 4, c: 0, dir: 0 }
+          ]
+        },
+        // Step 5: 喝茶引箭 (Tea Sip Lures Arrows)
+        {
+          id: 'tea',
+          size: 5,
+          happy: { r: 2, c: 2 },
+          pieces: [
+            { type: 'ARROW', r: 2, c: 0, dir: 1 },
+            { type: 'ARROW', r: 0, c: 2, dir: 2 },
+            { type: 'IRON', r: 1, c: 1 },
+            { type: 'ARROW', r: 1, c: 3, dir: 1 },
+            { type: 'ARROW', r: 3, c: 1, dir: 2 }
+          ]
+        }
+      ];
+
+      var idx = Math.max(1, Math.min(defs.length, stepNum)) - 1;
+      var def = defs[idx];
+
+      state.drill.active = true;
+      state.drill.step = idx + 1;
+      state.drill.total = defs.length;
+      state.drill.stepId = def.id;
+      state.drill.stepSuccess = false;
+      state.drill.advanceTimer = 0;
+      state.drill.teaUsed = false;
+      state.drill.flipped = false;
+
+      state.size = def.size;
+      state.archetype = 'drill_' + def.id;
+      state.stageIdx = 0;
+      state.prevStageIdx = 0;
+      state.stageFade = 1.0;
+      state.stepCleared = 0;
+      state.waveClearDelay = 0;
+      state.sweepDelay = 0;
+      state.sweepQueue.length = 0;
+      state.sweepTick = 0;
+      state.wavePlayerActed = true;
+      state.waveClearedCount = 0;
+      state.waveGrazeRewards = 0;
+      state.waveCrossfireRewards = 0;
+      state.waveRestoreCount = 0;
+      state.stalemateTimer = 0;
+      state.waveHadIronOrAngry = true;
+      state.calmIdleTimer = 0;
+      state.graceTimer = 0;
+      state.resumeFreezeTimer = 0;
+      state.dominoQueue.length = 0;
+      state.flying.length = 0;
+      state.speedPads.length = 0;
+      state.entities.length = 0;
+      state.punchX = 0;
+      state.punchY = 0;
+      state.teaBait.active = false;
+      state.teaBait.timer = 0;
+      state.teaBait.targetIds.length = 0;
+      state.teaBait.targetCount = 0;
+      state.teaReadyCount = 0;
+
+      for (var cl = 0; cl < MAX_CALLOUTS; cl++) callouts[cl].active = false;
+      for (var pt = 0; pt < MAX_PARTICLES; pt++) particles[pt].active = false;
+      for (var so = 0; so < MAX_SPINOFFS; so++) spinoffs[so].active = false;
+
+      state.grid = [];
+      for (var r = 0; r < state.size; r++) {
+        var row = [];
+        for (var c = 0; c < state.size; c++) row.push(null);
+        state.grid.push(row);
+      }
+
+      state.happy.r = def.happy.r;
+      state.happy.c = def.happy.c;
+      state.happy.vx = def.happy.c;
+      state.happy.vy = def.happy.r;
+      state.happy.fromX = def.happy.c;
+      state.happy.fromY = def.happy.r;
+      state.happy.slideT = 1;
+      state.happy.landSquash = 0;
+      state.happy.teaTimer = 0;
+      state.happy.teaCooldown = 0;
+      state.happy.teaTriggerTimer = 0;
+      state.happy.teaAnchor = null;
+      state.happy.hitAnimTimer = 0;
+      state.happy.invulnTimer = 0;
+
+      var initTargets = 0;
+      for (var i = 0; i < def.pieces.length; i++) {
+        var p = def.pieces[i];
+        var ent = {
+          id: nextEntityId++,
+          type: p.type,
+          r: p.r,
+          c: p.c,
+          alive: true,
+          isRespawned: false,
+          respawnCount: 0,
+          dir: p.dir !== undefined ? p.dir : 0,
+          slash: p.slash || '/',
+          prevSlash: p.slash || '/',
+          flipAnim: 1,
+          flipLockTimer: 0,
+          bouncePop: 0,
+          pairKey: null,
+          partnerId: 0,
+          chargeState: p.primed ? 'CHARGING' : 'CALM',
+          chargePhase: 'NONE',
+          chargeTime: p.primed ? (p.chargeTime || 1.9) : 0,
+          chargeMax: p.primed ? (p.chargeMax || 2.5) : 2.5,
+          goldenCue1: false,
+          goldenCue2: false,
+          tauntGroup: 0,
+          wiggleTimer: 0,
+          bounceVisTimer: 0,
+          bounceFromR: p.r,
+          bounceFromC: p.c,
+          ironState: 'SOLID',
+          crackTimer: 0,
+          steamPhase: Math.random() * 6.28
+        };
+        ent.chargePhase = computeChargePhase(ent);
+        if (p.type === 'ARROW' || p.type === 'PAIR' || p.type === 'IRON') {
+          initTargets++;
+        }
+        state.entities.push(ent);
+        state.grid[ent.r][ent.c] = ent;
+      }
+      state.waveInitialTargets = initTargets;
+      computeRemainingTargets();
+      computePreviews();
+      state.uiDirty = true;
+    }
+
+    function startDrill() {
+      state.score = 0;
+      state.hearts = state.maxHearts;
+      state.streakTier = 0;
+      state.sereneMeter = 0;
+      state.sereneTimer = 0;
+      state.hitstopTimer = 0;
+      state.camZoom = 1.0;
+      state.bufferedSwipeDir = -1;
+      state.bufferedSwipeTimer = 0;
+      state.mode = 'PLAYING';
+      audio.unlock();
+      audio.setMood(false, false);
+      audio.startBgm();
+      loadDrillStep(1);
+      state.uiDirty = true;
+    }
+
+    function skipDrill() {
+      state.drill.active = false;
+      state.drill.step = 0;
+      state.drill.completed = true;
+      storage.set('s5_serenestep_drill_done', '1');
+      startNewRun(true);
+    }
+
     function addScore(basePoints) {
+      if (state.drill.active) return;
       var mult = MULT_TIERS[state.streakTier] || 1;
       var sereneBonus = state.sereneTimer > 0 ? 1.5 : 1.0;
       var gained = Math.round(basePoints * mult * sereneBonus);
@@ -432,6 +705,7 @@
     }
 
     function addSereneMeter(amount) {
+      if (state.drill.active) return;
       if (state.sereneTimer > 0) return;
       state.sereneMeter = Math.min(100, state.sereneMeter + amount);
       if (state.sereneMeter >= 100) {
@@ -794,6 +1068,7 @@
       state.happy.hitAnimTimer = 0;
 
       var pairLookup = {};
+      var waveTargetCount = 0;
       for (var i = 0; i < def.pieces.length; i++) {
         var p = def.pieces[i];
         var ent = {
@@ -840,6 +1115,7 @@
         }
         if (p.type === 'ARROW' || p.type === 'PAIR' || p.type === 'IRON') {
           state.totalSpawned++;
+          waveTargetCount++;
         }
 
         if (p.pairKey) {
@@ -856,6 +1132,8 @@
         state.grid[ent.r][ent.c] = ent;
       }
 
+      state.waveInitialTargets = waveTargetCount;
+      computeRemainingTargets();
       computePreviews();
       state.uiDirty = true;
     }
@@ -896,6 +1174,10 @@
       for (var j = 0; j < MAX_CALLOUTS; j++) callouts[j].active = false;
       for (var k = 0; k < MAX_SPINOFFS; k++) spinoffs[k].active = false;
 
+      state.drill.active = false;
+      state.drill.step = 0;
+      state.drill.stepSuccess = false;
+      state.drill.advanceTimer = 0;
       state.mode = enterPlaying ? 'PLAYING' : 'TITLE_LIVE';
       loadWave(1);
       if (enterPlaying) {
@@ -1036,23 +1318,21 @@
       c.baitCell = null;
       c.showSwipeArc = false;
       c.showTeaReady = false;
+      c.showLaneChevrons = false;
+      c.highlightHappy = false;
 
       if (state.mode === 'GAMEOVER') return;
 
-      var livingPairs = 0;
+      var rem = computeRemainingTargets();
+      var livingPairs = rem.pairs;
       var livingIrons = 0;
-      var livingArrows = 0;
+      var livingArrows = rem.arrows;
       var chargers = [];
       for (var i = 0; i < state.entities.length; i++) {
         var e = state.entities[i];
         if (!e.alive) continue;
-        if (e.type === 'PAIR') {
-          livingPairs++;
-          livingArrows++;
-          if (e.chargeState === 'CHARGING') chargers.push(e);
-        } else if (e.type === 'ARROW') {
-          livingArrows++;
-          if (e.chargeState === 'CHARGING') chargers.push(e);
+        if ((e.type === 'PAIR' || e.type === 'ARROW') && e.chargeState === 'CHARGING') {
+          chargers.push(e);
         } else if (e.type === 'IRON' && e.ironState !== 'CRACKING') {
           livingIrons++;
         }
@@ -1074,16 +1354,88 @@
         primaryCharger = chargers[0];
       }
 
+      // =====================================================================
+      // 5-STEP INTERACTIVE WALKTHROUGH (DRILL) COACH
+      // =====================================================================
+      if (state.drill.active) {
+        var ds = state.drill.step;
+        if (state.drill.stepSuccess) {
+          c.badge = '演练 ' + ds + '/5 完成';
+          c.text = ds < 5 ? '操作漂亮！即将进入下一步演练…' : '五项核心规则全部掌握，正在进入第 1 波！';
+          c.tone = 'green';
+        } else if (ds === 1) {
+          c.badge = '1/5 箭头路线';
+          c.text = '虚线就是红箭冲锋路线！上下滑步或按方向键让开，看它沿线清场';
+          c.tone = 'green';
+          c.showSwipeArc = true;
+          c.showLaneChevrons = true;
+        } else if (ds === 2) {
+          var d2Arrow = primaryCharger || gridAt(2, 0);
+          if (d2Arrow && !chargerHitsHappy) {
+            c.baitCell = { r: 2, c: 1 };
+            c.badge = '2/5 金光退让';
+            c.text = '先走回虚线诱饵格，等左箭与脚下亮起金光再滑步！';
+            c.tone = 'ink';
+          } else if (d2Arrow && computeChargePhase(d2Arrow) === 'GOLD') {
+            c.badge = '2/5 金光亮起';
+            c.text = '就是现在！向上或向下滑步退让，金光暴走撞碎铁块！';
+            c.tone = 'gold';
+            c.phase = 'GOLD';
+          } else {
+            c.badge = '2/5 金光退让';
+            c.text = '先稳住别动！等红箭亮起耀眼金光再上下滑步';
+            c.tone = 'orange';
+            c.phase = 'ORANGE';
+          }
+        } else if (ds === 3) {
+          c.badge = '3/5 互撞清场';
+          c.text = '两支红箭在脚下交汇！向右或向下滑步让开，看它们互撞炸清全场！';
+          c.tone = 'gold';
+          c.phase = 'GOLD';
+        } else if (ds === 4) {
+          var d4Ref = gridAt(2, 4);
+          if (d4Ref && d4Ref.alive && d4Ref.slash === '/') {
+            c.badge = '4/5 蓝牌改道';
+            c.text = '轻点亮圈蓝牌翻面（不移主角），把路线拐向下方目标';
+            c.tone = 'teal';
+            c.highlightCell = { r: 2, c: 4 };
+          } else {
+            c.badge = '4/5 滑步清场';
+            c.text = '路线已成功拐弯！现在上下滑步让开，顺势清掉全排！';
+            c.tone = 'green';
+            c.showSwipeArc = true;
+          }
+        } else if (ds === 5) {
+          if (!state.drill.teaUsed) {
+            c.badge = '5/5 喝茶引箭';
+            c.text = '点主角或按空格喝口热茶，把横竖两支暴躁箭引过来！';
+            c.tone = 'green';
+            c.showTeaReady = true;
+            c.highlightHappy = true;
+          } else {
+            c.badge = '5/5 退让收官';
+            c.text = '两支箭已被茶香引来锁定！向右或向下滑步引爆互撞，完成演练！';
+            c.tone = 'gold';
+            c.phase = 'GOLD';
+          }
+        }
+        if (c.text && c.text !== state.tip) {
+          state.tip = c.text;
+          state.uiDirty = true;
+        }
+        return;
+      }
+
       // Wave 1: 1-swipe intro
       if (state.wave === 1) {
         if (!state.hintWave1Done && state.flying.length === 0 && livingArrows > 0) {
-          c.badge = '第 1 步';
-          c.text = '向上或向下滑步退让，让暴躁箭连锁清场';
+          c.badge = '第 1 波';
+          c.text = '向上或向下滑步，看暴躁箭连锁清场';
           c.tone = 'green';
           c.showSwipeArc = true;
         } else if (livingArrows > 0) {
-          c.badge = '继续退让';
-          c.text = '躲开红箭路线，借势清空剩余目标';
+          c.badge = '剩余 ' + rem.total;
+          c.text = '躲开红箭路线，清空全部暴躁箭即过关（剩 ' + rem.total + '）';
           c.tone = 'green';
         }
       } else if (state.wave === 2) {
@@ -1097,7 +1449,7 @@
           c.highlightCell = { r: 2, c: 4 };
         } else if (livingArrows > 0 && state.flying.length === 0) {
           c.badge = '2/2 滑步清场';
-          c.text = '五连路线已连通！向上或向下滑步引爆清场';
+          c.text = '五连路线已连通！向上或向下滑步引爆清场（剩 ' + rem.total + '）';
           c.tone = 'green';
         }
       } else if (state.wave === 3) {
@@ -1105,12 +1457,10 @@
         if (livingIrons > 0) {
           var w3Arrow = primaryCharger;
           if (!w3Arrow) {
-            // Find any arrow on row 2 aimed toward iron
             var a20 = gridAt(2, 0);
             if (a20 && a20.alive && a20.type === 'ARROW') w3Arrow = a20;
           }
           if (w3Arrow && !chargerHitsHappy) {
-            // Find the clearest empty bait cell along w3Arrow's ray before iron
             var bRay = traceRayFromArrow(w3Arrow, true);
             for (var bi = 0; bi < bRay.cells.length; bi++) {
               var bc = bRay.cells[bi];
@@ -1144,8 +1494,8 @@
             c.tone = 'ink';
           }
         } else if (livingArrows > 0) {
-          c.badge = '清扫站台';
-          c.text = '铁块已碎！滑步避开残余红箭完成清场';
+          c.badge = '剩余 ' + rem.total;
+          c.text = '铁块已碎！清空残余红箭即过关 · 剩余 ' + rem.total;
           c.tone = 'green';
         }
       } else if (state.wave === 4) {
@@ -1166,51 +1516,71 @@
             c.showTeaReady = true;
           }
         } else if (livingArrows > 0) {
-          c.badge = '收尾清场';
-          c.text = '铁块已破！滑步或轻点收尾清空残余红箭';
+          c.badge = '剩余 ' + rem.total;
+          c.text = '铁块已破！清空残余红箭即过关 · 剩余 ' + rem.total;
           c.tone = 'green';
         }
       } else if (state.wave === 5) {
-        // Wave 5: Dynamically clear purple-arrow prompt as soon as PAIRs are gone!
-        var ref5 = gridAt(2, 4);
+        // Wave 5: Accurate dynamic coach + explicit remaining targets & clear condition!
+        var ref5a = gridAt(2, 4);
+        var ref5b = gridAt(4, 2);
+        var launcher5 = gridAt(2, 0);
+        var launcher5Alive = !!(launcher5 && launcher5.alive && launcher5.type === 'ARROW');
+        var remTotal5 = rem.total;
         if (livingPairs > 0) {
-          if (ref5 && ref5.alive && ref5.type === 'REFLECTOR' && ref5.slash === '/') {
-            c.badge = '连紫双箭';
-            c.text = '点右上湖蓝折返牌翻面，连爆紫绛双箭！';
-            c.tone = 'purple';
-            c.highlightCell = { r: 2, c: 4 };
+          if (launcher5Alive) {
+            if (ref5a && ref5a.alive && ref5a.type === 'REFLECTOR' && ref5a.slash === '/') {
+              c.badge = '剩 ' + remTotal5 + ' · 翻蓝牌';
+              c.text = '清掉全部目标即通关！先点右上蓝牌翻面连紫双箭';
+              c.tone = 'purple';
+              c.highlightCell = { r: 2, c: 4 };
+            } else {
+              c.badge = '剩 ' + remTotal5 + ' · 双路清场';
+              c.text = '紫绛双箭已连通！上下滑步一退清全场（剩余 ' + remTotal5 + ' 目标）';
+              c.tone = 'green';
+            }
+          } else if (livingIrons > 0 && ref5b && ref5b.alive && ref5b.type === 'REFLECTOR' && ref5b.slash === '/') {
+            c.badge = '剩 ' + remTotal5 + ' · 翻蓝牌';
+            c.text = '清掉全部暴躁箭与铁块即通关！点左下蓝牌把紫箭拐向铁块';
+            c.tone = 'teal';
+            c.highlightCell = { r: 4, c: 2 };
           } else {
-            c.badge = '双路清场';
-            c.text = '紫绛双箭已连通！上下滑步一退触发大清场';
-            c.tone = 'green';
+            c.badge = '剩余 ' + remTotal5 + ' 目标';
+            c.text = '清掉全部暴躁箭与铁块即通关 · 剩余 ' + remTotal5 + '（站紫箭前喝茶/金光破铁）';
+            c.tone = 'orange';
           }
         } else if (livingIrons > 0) {
           if (primaryCharger && chargerHitsHappy && computeChargePhase(primaryCharger) === 'GOLD') {
-            c.badge = '金色闪避窗';
-            c.text = '金光亮起！立刻滑步暴走撞碎剩余铁块！';
+            c.badge = '金光 · 剩 ' + remTotal5;
+            c.text = '金光亮起！立刻滑步暴走碎铁通关（剩余 ' + remTotal5 + ' 目标）！';
             c.tone = 'gold';
             c.phase = 'GOLD';
+          } else if (ref5b && ref5b.alive && ref5b.type === 'REFLECTOR' && ref5b.slash === '/' && gridAt(4, 4) && gridAt(4, 4).alive) {
+            c.badge = '剩 ' + remTotal5 + ' · 翻蓝牌';
+            c.text = '点左下蓝牌把红箭拐向铁块，再等金光退让碎铁通关';
+            c.tone = 'teal';
+            c.highlightCell = { r: 4, c: 2 };
           } else {
-            c.badge = '破除铁块';
-            c.text = '紫箭已清！用金光擦肩或双箭互撞震碎剩余铁块';
+            c.badge = '剩余 ' + remTotal5 + '（含铁块）';
+            c.text = '清掉全部目标即通关 · 剩余 ' + remTotal5 + '（等金光退让或互撞碎铁）';
             c.tone = 'orange';
           }
         } else if (livingArrows > 0) {
-          c.badge = '收尾清场';
-          c.text = '仅剩残余红箭，滑步退让或轻点清空站台！';
+          c.badge = '剩余 ' + livingArrows + ' 箭';
+          c.text = '清掉全部暴躁箭即通关 · 剩余 ' + livingArrows + '（蓝牌不用清）';
           c.tone = 'green';
         }
       } else {
-        // Wave 6+: Live contextual status without stale text
+        // Wave 6+: Live contextual status + remaining target clarity
         if (primaryCharger && chargerHitsHappy) {
           var phN = computeChargePhase(primaryCharger);
           if (phN === 'GOLD') {
-            c.badge = '金色闪避窗';
+            c.badge = '金光 · 剩 ' + rem.total;
             c.text = '金光亮起！此刻滑步可触发暴走贯通！';
             c.tone = 'gold';
             c.phase = 'GOLD';
           } else if (phN === 'ORANGE') {
-            c.badge = '橙预警';
+            c.badge = '预警 · 剩 ' + rem.total;
             c.text = '红箭即将出击，准备滑向绿色安全格';
             c.tone = 'orange';
             c.phase = 'ORANGE';
@@ -1218,16 +1588,20 @@
         }
         if (!c.text) {
           if (livingIrons > 0 && state.teaReadyCount >= 2) {
-            c.badge = '喝茶时机';
+            c.badge = '喝茶 · 剩 ' + rem.total;
             c.text = '双箭交汇脚下！按空格或点主角喝茶引爆互撞';
             c.tone = 'green';
             c.showTeaReady = true;
+          } else if (livingIrons === 0 && livingArrows > 0 && livingArrows <= 3) {
+            c.badge = '剩余 ' + livingArrows + ' 箭';
+            c.text = '清掉全部暴躁箭即过关 · 剩余 ' + livingArrows + '（蓝牌不用清）';
+            c.tone = 'green';
           } else if (livingPairs === 0 && state.tip && state.tip.indexOf('紫') !== -1) {
-            c.badge = '站台清场';
+            c.badge = '剩余 ' + rem.total;
             c.text = livingIrons > 0 ? '利用金光擦肩或双箭互撞震碎剩余铁块' : '顺势滑步清空残余红箭';
             c.tone = 'green';
           } else {
-            c.badge = '第 ' + state.wave + ' 波';
+            c.badge = '第 ' + state.wave + ' 波 · 剩 ' + rem.total;
             c.text = state.tip;
             c.tone = 'green';
           }
@@ -1269,7 +1643,7 @@
       state.teaReadyCount = readyForTea;
 
       if (previews.length === 0) {
-        if (calmAimers.length >= 2 || state.wave === 4) {
+        if (calmAimers.length >= 2 || state.wave === 4 || (state.drill.active && state.drill.step === 5)) {
           for (var k = 0; k < calmAimers.length; k++) {
             previews.push(calmAimers[k]);
           }
@@ -1804,7 +2178,8 @@
 
     function executeSidestep(dir) {
       if (state.mode === 'TITLE_LIVE') {
-        beginPlay();
+        // Direct swipe on live Title board enters Wave 1 immediately without yanking board away
+        beginPlay(true);
       }
       if (state.mode !== 'PLAYING') return false;
 
@@ -1821,6 +2196,37 @@
 
       if (nr < 0 || nr >= state.size || nc < 0 || nc >= state.size) {
         return false;
+      }
+
+      // Interactive Drill guardrails: guide mistakes with instant friendly feedback, NEVER softlock!
+      if (state.drill.active) {
+        if (state.drill.stepSuccess) return false;
+        if (state.drill.step === 1 && nr === 2) {
+          spawnCallout('还在虚线路线上！向上或向下让开', oldC, oldR - 0.5, 'warn', 0.95);
+          audio.playBlockedBump();
+          return false;
+        }
+        if (state.drill.step === 4) {
+          var d4Ref = gridAt(2, 4);
+          if (d4Ref && d4Ref.alive && d4Ref.slash === '/') {
+            d4Ref.wiggleTimer = 0.25;
+            d4Ref.bouncePop = 1.0;
+            spawnCallout('先点亮圈蓝牌翻面改道！', d4Ref.c, d4Ref.r - 0.5, 'tea', 1.05);
+            audio.playBlockedBump();
+            return false;
+          }
+        }
+        if (state.drill.step === 5 && !state.drill.teaUsed) {
+          spawnCallout('先点主角或按空格喝茶引箭！', oldC, oldR - 0.5, 'tea', 1.05);
+          audio.playBlockedBump();
+          return false;
+        }
+        if ((state.drill.step === 3 || (state.drill.step === 5 && state.drill.teaUsed)) &&
+            ((nr === 2 && nc === 1) || (nr === 1 && nc === 2))) {
+          spawnCallout('往绿色安全格（右/下）滑步让开！', oldC, oldR - 0.5, 'gold', 1.0);
+          audio.playBlockedBump();
+          return false;
+        }
       }
 
       var targetEnt = state.grid[nr][nc];
@@ -2016,21 +2422,20 @@
         triggerPairPartnerSplit(single, singleOpts, null);
       }
 
-      // Wave 3 tutorial safety: if Happy steps INTO a charging arrow's ray when time is dangerously low,
-      // top up its timer so stepping into the bait tile never instant-kills!
-      if (state.wave === 3 && !state.w3TutorialGrazeDone) {
+      // Drill Step 2 & Wave 3 tutorial safety: stepping back onto bait cell re-arms orange -> gold cleanly!
+      if ((state.drill.active && state.drill.step === 2) || (state.wave === 3 && !state.w3TutorialGrazeDone)) {
         for (var w3i = 0; w3i < state.entities.length; w3i++) {
           var w3e = state.entities[w3i];
           if (!w3e.alive || w3e.type !== 'ARROW') continue;
           if (traceRayToCell(w3e, state.happy.r, state.happy.c, false, -1).hit) {
             if (w3e.chargeState !== 'CHARGING') {
               w3e.chargeState = 'CHARGING';
-              w3e.chargeMax = 2.40;
-              w3e.chargeTime = 2.40;
+              w3e.chargeMax = state.drill.active ? 1.75 : 2.40;
+              w3e.chargeTime = state.drill.active ? 1.65 : 2.40;
               w3e.goldenCue1 = false;
               w3e.goldenCue2 = false;
-            } else if (w3e.chargeTime < GOLDEN_WINDOW + 0.45) {
-              w3e.chargeTime = Math.max(w3e.chargeTime, GOLDEN_WINDOW + 0.50);
+            } else if (w3e.chargeTime < GOLDEN_WINDOW + 0.40) {
+              w3e.chargeTime = Math.max(w3e.chargeTime, state.drill.active ? 1.65 : (GOLDEN_WINDOW + 0.50));
               w3e.chargeMax = Math.max(w3e.chargeMax, w3e.chargeTime);
               w3e.goldenCue2 = false;
             }
@@ -2046,15 +2451,25 @@
 
     function tryTeaTaunt() {
       if (state.mode === 'TITLE_LIVE') {
-        beginPlay();
+        beginPlay(true);
       }
       if (state.mode !== 'PLAYING') return false;
+      // Keyboard convenience in Drill Step 4a: Space flips the highlighted blue tile if not yet flipped!
+      if (state.drill.active && state.drill.step === 4) {
+        var d4Ref = gridAt(2, 4);
+        if (d4Ref && d4Ref.alive && d4Ref.slash === '/') {
+          return tapCell(2, 4);
+        }
+      }
       if (state.happy.teaCooldown > 0) return false;
 
       state.wavePlayerActed = true;
       state.graceTimer = 0;
       state.resumeFreezeTimer = 0;
       if (state.wave === 4) state.hintWave4Taunted = true;
+      if (state.drill.active && state.drill.step === 5) {
+        state.drill.teaUsed = true;
+      }
 
       // Lock Tea-Taunt anchor immediately on tap
       var anchorR = state.happy.r;
@@ -2090,7 +2505,10 @@
       spawnParticle('ring', anchorC, anchorR, 0, 0, targetCount >= 2 ? 1.65 : 1.35, 0.42, targetCount >= 2 ? '#e6a825' : '#4f9468', '#faf6ec');
 
       // Clear, honest Tea-Bait callouts
-      if (targetCount === 0) {
+      if (state.drill.active && state.drill.step === 5 && targetCount >= 2) {
+        spawnCallout('喝茶引箭成功！双箭已锁定！', anchorC, anchorR - 0.55, 'gold', 1.25);
+        burstTeaLeaves(anchorC, anchorR, 10);
+      } else if (targetCount === 0) {
         spawnCallout('茶香已放 · 此格无箭瞄准', anchorC, anchorR - 0.5, 'tea', 0.95);
       } else if (targetCount === 1) {
         spawnCallout('茶香引流 1 箭！', anchorC, anchorR - 0.5, 'tea', 0.95);
@@ -2110,7 +2528,7 @@
       if (r < 0 || r >= state.size || c < 0 || c >= state.size) return false;
 
       if (state.mode === 'TITLE_LIVE') {
-        beginPlay();
+        beginPlay(true);
       }
       if (state.mode !== 'PLAYING') return false;
 
@@ -2135,6 +2553,13 @@
         ent.flipLockTimer = REFLECTOR_FLIP_COOLDOWN;
         ent.bouncePop = 1.0;
         if (state.wave === 2) state.hintWave2Tapped = true;
+        if (state.drill.active && state.drill.step === 4) {
+          state.drill.flipped = (ent.slash === '\\');
+          if (state.drill.flipped) {
+            spawnCallout('改道成功！路线已拐向目标！', c, r - 0.55, 'gold', 1.15);
+            burstTeaLeaves(c, r, 6);
+          }
+        }
         state.reflectorFlashTimer = 1.6;
         // On teaching reflector waves (W2/W5), give comfortable breathing room after flipping so player isn't shot mid-tap!
         if (state.wave === 2 || state.wave === 5) {
@@ -2449,6 +2874,14 @@
                   restoreArrowToOrigin(cp, '', 0);
                 }
               }
+            }
+            // Interactive Drill is always non-lethal and resets cleanly so player never gets stuck!
+            if (state.drill.active) {
+              if (audio.playPoliteExcuse) audio.playPoliteExcuse();
+              else audio.playBlockedBump();
+              burstTeaLeaves(state.happy.c, state.happy.r, 6);
+              restoreArrowToOrigin(p, '演练免伤 · 再试一次！', 1.85);
+              continue;
             }
             // Wave 3 very first teaching charge is non-lethal so players learn gold timing instead of dying blind!
             if (state.wave === 3 && !state.w3FirstTeachConsumed && state.happy.invulnTimer <= 0) {
@@ -2792,7 +3225,7 @@
       // 0. Wave-Stalemate Detector & Clean Auto-Resolver (fixes Wave 5 & any unbreakable Iron softlock!)
       if (remainingIron > 0) {
         var noBreakPath = (remainingArrows.length === 0) || !hasRemainingIronBreakPath(-1);
-        var stuckRestoreLoop = (state.wave >= 4 && state.waveRestoreCount >= 6 && remainingArrows.length <= 2);
+        var stuckRestoreLoop = (state.wave >= 4 && state.waveRestoreCount >= 6 && remainingArrows.length <= 3);
         if (noBreakPath || stuckRestoreLoop) {
           state.stalemateTimer += dt;
           if (state.stalemateTimer >= 0.45) {
@@ -2898,6 +3331,56 @@
         }
       } else {
         state.sweepDelay = 0;
+      }
+    }
+
+    function checkDrillAdvance(dt) {
+      if (!state.drill.active) return;
+      if (state.flying.length > 0 || state.dominoQueue.length > 0) return;
+
+      var rem = computeRemainingTargets();
+      if (rem.total === 0) {
+        if (!state.drill.stepSuccess) {
+          state.drill.stepSuccess = true;
+          audio.playWaveClear();
+          var msgs = [
+            '',
+            '路线看清！清场成功！',
+            '退让成功！金光暴走碎铁！',
+            '互撞清场成功！',
+            '蓝牌改道成功！',
+            '演练通关！正式开局！'
+          ];
+          var msg = msgs[state.drill.step] || '演练完成！';
+          state.camZoom = 1.036;
+          spawnCallout(msg, 2, 1.8, 'hero', 1.25);
+          burstTeaLeaves(2, 2, 14);
+          state.drill.advanceTimer = state.drill.step === 5 ? 1.15 : 0.92;
+          state.uiDirty = true;
+        } else {
+          state.drill.advanceTimer -= dt;
+          if (state.drill.advanceTimer <= 0) {
+            if (state.drill.step < state.drill.total) {
+              loadDrillStep(state.drill.step + 1);
+            } else {
+              state.drill.active = false;
+              state.drill.step = 0;
+              state.drill.completed = true;
+              storage.set('s5_serenestep_drill_done', '1');
+              startNewRun(true);
+            }
+          }
+        }
+        return;
+      }
+
+      // Safety net inside drill: if an arrow ever escaped without clearing Step 4/1/2/3/5, never softlock!
+      if (state.drill.step === 4) {
+        var s4Launcher = gridAt(2, 0);
+        if (!s4Launcher || !s4Launcher.alive) {
+          loadDrillStep(4);
+          spawnCallout('先点蓝牌翻面再滑步！', 2, 1.8, 'tea', 1.15);
+        }
       }
     }
 
@@ -3065,7 +3548,32 @@
           var prevPhase = ent.chargePhase || computeChargePhase(ent);
 
           // Pause enemy charge countdown during wave-start grace so wave transitions never surprise-kill!
-          if (state.graceTimer <= 0) {
+          if (state.drill.active) {
+            var ds = state.drill.step;
+            var dHitsH = traceRayToCell(ent, state.happy.r, state.happy.c, false, -1).hit;
+            if (ds === 1 || ds === 4) {
+              // Hold clearly visible red aiming line without premature auto-fire
+              ent.chargeTime = 1.90;
+              ent.chargeMax = 2.50;
+            } else if (ds === 2) {
+              if (!dHitsH) {
+                ent.chargeTime = 1.65;
+                ent.chargeMax = 1.75;
+                ent.goldenCue1 = false;
+                ent.goldenCue2 = false;
+              } else {
+                var d2Rate = ent.chargeTime <= GOLDEN_WINDOW ? 0.52 : 1.0;
+                ent.chargeTime -= dt * d2Rate;
+                if (ent.chargeTime <= 0.25) {
+                  ent.chargeTime = GOLDEN_WINDOW;
+                }
+              }
+            } else if (ds === 3 || ds === 5) {
+              // Hold both synced arrows inside bright golden crossfire-ready window!
+              ent.chargeTime = 1.08;
+              ent.chargeMax = 2.00;
+            }
+          } else if (state.graceTimer <= 0) {
             var hitsHNow = traceRayToCell(ent, state.happy.r, state.happy.c, false, -1).hit;
             // Wave 3 tutorial hold: if player stepped out early, wait cleanly on RED for them to enter the bait cell
             // instead of spamming endless bounces against the iron block!
@@ -3159,8 +3667,12 @@
       stepFlying(dt);
 
       if (state.mode === 'PLAYING') {
-        tickNaturalAnger(dt);
-        checkAutoSweepAndWaveClear(dt);
+        if (state.drill.active) {
+          checkDrillAdvance(dt);
+        } else {
+          tickNaturalAnger(dt);
+          checkAutoSweepAndWaveClear(dt);
+        }
       }
 
       for (var pv = 0; pv < state.previews.length; pv++) {
@@ -3244,6 +3756,9 @@
     return {
       state: state,
       beginPlay: beginPlay,
+      startDrill: startDrill,
+      skipDrill: skipDrill,
+      getRemainingTargetSummary: computeRemainingTargets,
       startNewRun: startNewRun,
       executeSidestep: executeSidestep,
       tryTeaTaunt: tryTeaTaunt,
