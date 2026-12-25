@@ -152,7 +152,8 @@
     if (floor === 8) return 'silk';
     if (floor === 11) return 'mover';
     if (floor === 12) return 'ironing';
-    if (floor === 15) return 'steam';
+    // Move steam debut from 15F -> 16F so 15F (12F Carnival finale) is a guaranteed warm pincushion for safe K2 banking!
+    if (floor === 16) return 'steam';
 
     // 12F / 24F / 36F+ 3-floor Golden Button Carnival wave (festive welcoming decks!)
     if (isCarnivalFloor(floor)) {

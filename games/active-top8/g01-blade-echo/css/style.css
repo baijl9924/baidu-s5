@@ -1603,21 +1603,21 @@ html, body {
   color: var(--vermilion-dark);
 }
 
-/* 底部操作提示：严格高于底部 86px 安全区且与右下弹反朱印零碰撞 */
+/* 底部操作提示：居中悬浮于底部 86px 安全区之上 */
 #control-tip {
   position: absolute;
   left: 12px;
-  right: 84px;
-  margin: 0;
+  right: 12px;
+  margin: 0 auto;
   width: fit-content;
-  bottom: max(calc(var(--safe-bottom) + 104px), 108px);
+  bottom: max(calc(var(--safe-bottom) + 92px), 96px);
   z-index: 10;
   pointer-events: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  max-width: calc(100% - 96px);
+  max-width: calc(100% - 24px);
   padding: 4px 10px;
   border-radius: 1px;
   background: linear-gradient(90deg, rgba(246, 238, 222, 0.66) 0%, rgba(246, 238, 222, 0.94) 14%, rgba(246, 238, 222, 0.94) 86%, rgba(246, 238, 222, 0.66) 100%);
@@ -1641,88 +1641,6 @@ html, body {
 
 .tip-sep {
   color: var(--vermilion-dark);
-}
-
-/* 移动端右下零延迟瞬发弹反朱印（严格避让底部 86px 禁区，支持按压即弹反与滑出续划斩） */
-@keyframes parrySealPulse {
-  0%, 100% {
-    transform: scale(1.06);
-    box-shadow:
-      inset 0 0 0 2px rgba(255, 236, 186, 0.85),
-      0 0 0 3px rgba(212, 56, 40, 0.36),
-      0 8px 20px rgba(148, 32, 22, 0.44);
-  }
-  50% {
-    transform: scale(1.14);
-    box-shadow:
-      inset 0 0 0 2px rgba(255, 246, 210, 0.96),
-      0 0 0 8px rgba(236, 86, 52, 0.24),
-      0 10px 24px rgba(191, 47, 34, 0.56);
-  }
-}
-
-.parry-seal {
-  position: absolute;
-  right: max(var(--safe-right), 16px);
-  bottom: max(calc(var(--safe-bottom) + 92px), 96px);
-  z-index: 16;
-  width: 60px;
-  height: 60px;
-  padding: 0;
-  border-radius: 50%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  touch-action: none;
-  cursor: pointer;
-  background:
-    radial-gradient(circle at 32% 28%, rgba(253, 247, 234, 0.96) 0%, rgba(240, 227, 202, 0.94) 68%, rgba(221, 201, 168, 0.94) 100%);
-  border: 2px solid #962117;
-  box-shadow:
-    inset 0 0 0 2.5px rgba(252, 245, 232, 0.86),
-    inset 0 0 0 3.5px rgba(150, 33, 23, 0.36),
-    0 6px 16px rgba(24, 16, 12, 0.26);
-  color: #962117;
-  font-family: var(--font-seal);
-  transition: transform 0.1s ease, box-shadow 0.14s ease, background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
-}
-
-.parry-seal-char {
-  font-size: 21px;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: 0;
-}
-
-.parry-seal-sub {
-  font-family: var(--font-display);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 1px;
-  line-height: 1;
-  color: var(--ink-mid);
-  margin-top: 2px;
-}
-
-.parry-seal.danger-alert {
-  border-color: #f3c86a;
-  background: radial-gradient(circle at 34% 28%, #dd4635 0%, #a02116 74%, #7a160e 100%);
-  color: #fff6e4;
-  animation: parrySealPulse 0.42s ease-in-out infinite;
-}
-
-.parry-seal.danger-alert .parry-seal-sub {
-  color: #fae1a2;
-}
-
-.parry-seal.cooling {
-  opacity: 0.56;
-  transform: scale(0.94);
-}
-
-.parry-seal:active {
-  transform: scale(0.90);
 }
 
 /* ==========================================================================
@@ -3537,12 +3455,6 @@ html, body {
    桌面宽屏底栏与弹窗覆写（置底确保层叠优先，取消移动端 92px 底禁区、彻底根治暂停弹窗裁切）
    ========================================================================== */
 
-@media (min-width: 720px) and (pointer: fine) {
-  .parry-seal {
-    display: none !important;
-  }
-}
-
 @media (min-width: 720px) and (min-aspect-ratio: 4/5) {
   .modal-backdrop {
     padding: 16px 20px 20px;
@@ -3791,15 +3703,6 @@ html, body {
     font-size: 12px;
     letter-spacing: 1px;
   }
-  .parry-seal {
-    width: 54px;
-    height: 54px;
-    right: max(var(--safe-right), 14px);
-    bottom: max(calc(var(--safe-bottom) + 90px), 94px);
-  }
-  .parry-seal-char {
-    font-size: 19px;
-  }
   .slider-group {
     padding: 5px 8px;
     gap: 4px;
@@ -4043,17 +3946,8 @@ html, body {
 }
 
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
-  #stage-frame .parry-seal {
-    width: 50px;
-    height: 50px;
-    right: max(var(--safe-right), 18px);
-    bottom: max(calc(var(--safe-bottom) + 18px), 22px);
-  }
-  #stage-frame .parry-seal-char {
-    font-size: 18px;
-  }
   #stage-frame #control-tip {
     left: 14px;
-    right: auto;
+    right: 14px;
   }
 }

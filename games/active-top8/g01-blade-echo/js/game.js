@@ -13,6 +13,9 @@
   var SLOWMO_EXHAUST_CD = 0.85;
   var INPUT_BUFFER_MS = 140;
   var CLICK_LOCK_MS = 600;
+  var DRAFT_CLICK_LOCK_MS = 160;
+  var DRAFT_HELD_CLICK_LOCK_MS = 260;
+  var DRAFT_SHEATH_DELAY_S = 0.35;
   var TRI_SEAL_PAD = 0.17;
   var TRI_SEAL_COOLDOWN_SEC = 1.6;
 
@@ -62,7 +65,6 @@
     bannerTitle: document.getElementById('banner-title'),
     bannerHint: document.getElementById('banner-hint'),
     controlTip: document.getElementById('control-tip'),
-    btnParrySeal: document.getElementById('btn-parry-seal'),
     screenTitle: document.getElementById('screen-title'),
     screenPause: document.getElementById('screen-pause'),
     pauseSeal: document.getElementById('pause-seal'),
@@ -391,7 +393,6 @@
   }
 
   function setCombatOverlayControlsVisible(visible) {
-    if (ui.btnParrySeal) ui.btnParrySeal.classList.toggle('hidden', !visible);
     if (ui.controlTip) ui.controlTip.classList.toggle('hidden', !visible);
   }
 
@@ -531,9 +532,9 @@
     var rule1 = document.getElementById('rule-text-1');
     var rule3 = document.getElementById('rule-text-3');
     if (isTouchPrimary) {
-      ui.controlTip.innerHTML = '<span>划屏斩敌</span><span class="tip-sep">·</span><span>下滑落台</span><span class="tip-sep">·</span><span>点印弹反</span>';
+      ui.controlTip.innerHTML = '<span>划屏斩敌</span><span class="tip-sep">·</span><span>下滑落台</span><span class="tip-sep">·</span><span>轻点弹反</span>';
       if (rule1) rule1.textContent = '划屏穿敌续滞空，劈灯碎坛清阵';
-      if (rule3) rule3.textContent = '红光来袭点印弹反，破绽追斩双伤';
+      if (rule3) rule3.textContent = '红光来袭轻点弹反，破绽追斩双伤';
     } else {
       ui.controlTip.innerHTML = '<span>划斩 / 方向+J出刀</span><span class="tip-sep">·</span><span>S/↓落台</span><span class="tip-sep">·</span><span>空格弹反</span>';
       if (rule1) rule1.textContent = '拖鼠划斩续滞空，劈灯碎坛清阵';
@@ -641,9 +642,6 @@
     parryZoomTimer: 0,
     parryZoomDur: 0.08,
     parryZoomPeak: 1.06,
-    parrySealPendingTap: false,
-    parrySealDownClientX: 0,
-    parrySealDownClientY: 0,
     titleSwipe: { active: false, pointerId: null, lastX: 0, lastY: 0, chain: 0, chainTimer: 0, bladePulse: 0, leafCuts: 0, hintDismissed: false, omenTriggered: false },
     titleTrail: [],
     titleOmen: null,
@@ -780,10 +778,9 @@
     var sc = Math.min(tw / LOGICAL_W, th / LOGICAL_H);
     var ox = (tw - LOGICAL_W * sc) * 0.5;
     var oy = (th - LOGICAL_H * sc) * 0.5;
-    // 短竖屏把底层平台抬到按钮上方，输入与绘制共用同一偏移。
+    // 短竖屏把底层平台抬到底部安全区之上，输入与绘制共用同一偏移。
     if (rect.height > rect.width && rect.width < 680) {
-      var bottomInset = parseFloat(getComputedStyle(ui.btnParrySeal).bottom) || 94;
-      var excess = oy + 680 * sc - (th - (bottomInset + 60) * dpr);
+      var excess = oy + 680 * sc - (th - 96 * dpr);
       oy -= clamp(excess, 0, 90 * sc);
     }
     view.dpr = dpr;
@@ -1515,7 +1512,7 @@
   var hudCache = {
     hpKey: '', orbKey: '', score: '', stage: '', combo: '', bossKey: '',
     focusStr: '', focusLow: false, focusEmpty: false, focusSurging: false,
-    surgeHidden: true, parryDanger: false, parryCooling: false
+    surgeHidden: true
   };
 
   function syncChronosUI(p) {
@@ -1659,20 +1656,11 @@
     return false;
   }
 
-  function updateParrySealUI() {
-    if (!ui.btnParrySeal || state.mode !== 'playing' || !state.player) return;
+  function updateParryCounterState() {
+    if (state.mode !== 'playing' || !state.player) return;
     var p = state.player;
     var danger = hasImmediateParryThreat(p);
     p.canCounter = danger && p.parryCooldown <= 0;
-    var cooling = p.parryCooldown > 0.02;
-    if (hudCache.parryDanger !== p.canCounter) {
-      hudCache.parryDanger = p.canCounter;
-      ui.btnParrySeal.classList.toggle('danger-alert', p.canCounter);
-    }
-    if (hudCache.parryCooling !== cooling) {
-      hudCache.parryCooling = cooling;
-      ui.btnParrySeal.classList.toggle('cooling', cooling);
-    }
   }
 
   function clearOverlayLockTimers() {
@@ -1775,8 +1763,6 @@
     ui.comboNum.style.transform = '';
     hudCache.bossKey = hudCache.combo = hudCache.focusStr = '';
     hudCache.surgeHidden = true;
-    hudCache.parryDanger = hudCache.parryCooling = false;
-    if (ui.btnParrySeal) ui.btnParrySeal.classList.remove('danger-alert', 'cooling');
     state.keys = {};
     state.shockwaveRings.length = 0;
     state.triSealEffects.length = 0;
@@ -1784,7 +1770,6 @@
     state.synergyBanner = null;
     state.parryZoomTimer = 0;
     state.activeBloodOath = null;
-    state.parrySealPendingTap = false;
     state.triSealCooldown = 0;
     state.triPreviewActive = false;
     state.bossPhaseSky = 0;
@@ -1867,7 +1852,7 @@
           : '拖动划斩（或方向+J），命中立即续划第二刀';
       } else if (isParry) {
         ui.drillStepHint.textContent = isTouchPrimary
-          ? '箭入金圈闪亮瞬间，点右下「弹」印反击'
+          ? '箭入金圈闪亮瞬间，轻点屏幕或迎箭划斩弹反'
           : '箭入金圈闪亮瞬间，按空格或轻点弹反';
       } else {
         ui.drillStepHint.textContent = '演练通关！即将正式踏入第一折实战';
@@ -4100,7 +4085,7 @@
       p.hurtFlash = 0.14;
       spawnParticles(p.x, p.y, 12, '#355e52', 45, 150, 2, 4.5, 80);
       spawnFloatingText(p.x, p.y - 46, '偏晚 · 演练免伤再来', '#a62519', 1.12);
-      state.drill.feedbackText = isTouchPrimary ? '偏晚 · 箭入金圈立刻点右下弹印' : '偏晚 · 箭入金圈立刻按空格弹反';
+      state.drill.feedbackText = isTouchPrimary ? '偏晚 · 箭入金圈立刻轻点屏幕弹反' : '偏晚 · 箭入金圈立刻按空格弹反';
       state.drill.feedbackTone = 'warn';
       syncDrillUI();
       return;
@@ -4264,6 +4249,7 @@
       var tmp = pool[s]; pool[s] = pool[r]; pool[r] = tmp;
     }
     var choices = pool.slice(0, Math.min(3, pool.length));
+    var wasPointerHeld = !!state.pointerActive;
     state.sealDraft = { choices: choices, onComplete: onComplete };
     state.mode = 'seal_draft';
     resetInput();
@@ -4286,8 +4272,9 @@
       var hpTxt = pCur ? (pCur.hp + '/' + pCur.maxHp) : (getRunDiffConfig().maxHp + '/' + getRunDiffConfig().maxHp);
       var reachTxt = hasSeal('chang') ? '226px' : '185px';
       var parryCdTxt = hasSeal('hui') ? '0.31s' : '0.42s';
+      var maxSealCap = state.runType === 'story' ? 3 : 4;
       ui.sealDraftCurrent.innerHTML =
-        '<div class="seal-curr-left"><span class="seal-curr-label">已持 (' + state.activeSeals.length + '/4)：</span>' + heldHtml + '</div>' +
+        '<div class="seal-curr-left"><span class="seal-curr-label">已持 (' + state.activeSeals.length + '/' + maxSealCap + ')：</span>' + heldHtml + '</div>' +
         '<div class="seal-curr-stats">' +
         '<span class="seal-curr-stat">花瓣 ' + hpTxt + '</span>' +
         '<span class="seal-curr-stat">斩距 ' + reachTxt + '</span>' +
@@ -4338,7 +4325,7 @@
     }
     ui.sealDraftList.innerHTML = html;
     ui.screenSealDraft.classList.remove('hidden');
-    applyOverlayClickLock(ui.screenSealDraft, 'sealDraftLockUntil', CLICK_LOCK_MS);
+    applyOverlayClickLock(ui.screenSealDraft, 'sealDraftLockUntil', wasPointerHeld ? DRAFT_HELD_CLICK_LOCK_MS : DRAFT_CLICK_LOCK_MS);
   }
 
   function chooseSealOption(choiceIndex) {
@@ -4395,6 +4382,7 @@
       if (onComplete) onComplete();
       return;
     }
+    var wasPointerHeld = !!state.pointerActive;
     state.oathDraft = { choices: choices, clearedWave: clearedWave, onComplete: onComplete };
     state.mode = 'oath_draft';
     resetInput();
@@ -4440,7 +4428,7 @@
       ui.btnOathDecline.textContent = isTouchPrimary ? '稳健免契 · 常态续战' : '稳健免契 · 常态续战（按 0）';
     }
     ui.screenOathDraft.classList.remove('hidden');
-    applyOverlayClickLock(ui.screenOathDraft, 'oathDraftLockUntil', CLICK_LOCK_MS);
+    applyOverlayClickLock(ui.screenOathDraft, 'oathDraftLockUntil', wasPointerHeld ? DRAFT_HELD_CLICK_LOCK_MS : DRAFT_CLICK_LOCK_MS);
   }
 
   function finishOathSelection(pickedOath) {
@@ -4507,10 +4495,10 @@
       var nextEndlessW = state.endlessWave;
       if (state.activeSeals.length < 4 && endlessDraftWaves.indexOf(cleared) !== -1) {
         state.projectiles.length = state.skyBlades.length = 0;
-        // 留 0.95s 收刀余韵：待末刀刀光、残墨落叶与归鞘声落定后再浮现极简三签
+        // 紧凑 0.35s 末刀定格与归鞘声后立刻展签，不拖泥带水
         state.pendingSealDraft = {
-          timer: 0.95,
-          maxTimer: 0.95,
+          timer: DRAFT_SHEATH_DELAY_S,
+          maxTimer: DRAFT_SHEATH_DELAY_S,
           sheathCued: false,
           subtitle: '第 ' + cleared + ' 波破阵 · 择一入鞘',
           onComplete: function () {
@@ -4529,8 +4517,8 @@
       if (cleared >= 4 && cleared % 4 === 0) {
         state.projectiles.length = state.skyBlades.length = 0;
         state.pendingOathDraft = {
-          timer: 0.95,
-          maxTimer: 0.95,
+          timer: DRAFT_SHEATH_DELAY_S,
+          maxTimer: DRAFT_SHEATH_DELAY_S,
           sheathCued: false,
           clearedWave: cleared,
           subtitle: isTouchPrimary
@@ -4582,13 +4570,17 @@
       var nextChIdx = state.chapterIndex + 1;
       var carryVal = (!state.chapterDamaged && state.combo > 0) ? state.combo : 0;
       state.finishRank = chRank;
-      // 折间三选一墨印心法：先留 0.95s 收刀余韵再轻雾浮签，选完无缝斜劈换景并携「得印」飘字入新折！
-      if (state.activeSeals.length < 4 && state.chapterIndex <= 3) {
+      // 方案 B2：剧情模式仅在第 1 折后（开局定流派）、第 3 折后（中盘质变）、第 5 折后（决战终印）弹 3 次，选完零顿挫直接斜劈入下一折！
+      var isStorySealNode = state.chapterIndex === 0 || state.chapterIndex === 2 || state.chapterIndex === 4;
+      if (state.activeSeals.length < 3 && isStorySealNode) {
+        var stageCue = state.chapterIndex === 0
+          ? '开局定流派'
+          : (state.chapterIndex === 2 ? '中盘合印质变' : '决战前择终印');
         state.pendingSealDraft = {
-          timer: 0.95,
-          maxTimer: 0.95,
+          timer: DRAFT_SHEATH_DELAY_S,
+          maxTimer: DRAFT_SHEATH_DELAY_S,
           sheathCued: false,
-          subtitle: ch.shortName + '破阵 · 印' + chRank + ' · 择一入鞘',
+          subtitle: ch.shortName + '破阵 · 印' + chRank + ' · ' + stageCue,
           onComplete: function () {
             captureSceneSnapshot();
             loadChapter(nextChIdx, 'next', { carryCombo: carryVal, seamlessCut: true, savedPtr: null });
@@ -4603,9 +4595,9 @@
         syncHud();
         return;
       }
-      // 第 5~6 折：保持全程零打断收刀余韵后斜劈换景
+      // 第 2 / 4 / 6 折：保持全程零打断收刀后直接斜劈换景
       state.pendingChapterSwap = {
-        timer: 0.62,
+        timer: 0.42,
         nextIdx: nextChIdx,
         carryCombo: carryVal
       };
@@ -4702,7 +4694,7 @@
       return '「' + styleTag + '」' + (tip || '二十波极境已破，修罗独尊！');
     }
     var advice = state.parries < 2
-      ? (isTouchPrimary ? '红光来袭点右下朱印弹反，可满回慢镜并唤剑阵齐鸣。' : '红光来袭按空格弹反，可满回慢镜并唤剑阵齐鸣。')
+      ? (isTouchPrimary ? '红光来袭轻点屏幕弹反，可满回慢镜并唤剑阵齐鸣。' : '红光来袭按空格弹反，可满回慢镜并唤剑阵齐鸣。')
       : '红伞、刺客与咒师皆惧弹反，先诱招破防再追斩收割。';
     return '「' + styleTag + '」' + advice;
   }
@@ -4931,10 +4923,10 @@
     state.bossPhaseSky += (skyGoal - state.bossPhaseSky) * (1 - Math.exp(-3.2 * dt));
     if (state.bossPhaseSky < 0.004 && skyGoal === 0) state.bossPhaseSky = 0;
 
-    // 收刀余韵计时（0.95s 帧驱，暂停/切后台自动冻结、重战/退回卷首自动清空，绝无悬空定时器或卡死）
+    // 紧凑收刀定格计时（0.35s 帧驱，暂停/切后台自动冻结、重战/退回卷首自动清空，绝无悬空定时器或卡死）
     if (state.pendingSealDraft) {
       state.pendingSealDraft.timer -= dt;
-      if (!state.pendingSealDraft.sheathCued && state.pendingSealDraft.timer <= 0.42 && (!state.player || !state.player.dashAnim)) {
+      if (!state.pendingSealDraft.sheathCued && state.pendingSealDraft.timer <= 0.22 && (!state.player || !state.player.dashAnim)) {
         state.pendingSealDraft.sheathCued = true;
         if (global.BladeAudio && typeof global.BladeAudio.playSheathDraw === 'function') {
           global.BladeAudio.playSheathDraw();
@@ -4951,10 +4943,10 @@
       }
     }
 
-    // 修罗无尽 4 波收刀余韵 -> 弹出「天象血契」2 选 1 风险对赌竹签
+    // 修罗无尽 4 波收刀定格 -> 弹出「天象血契」2 选 1 风险对赌竹签
     if (state.pendingOathDraft) {
       state.pendingOathDraft.timer -= dt;
-      if (!state.pendingOathDraft.sheathCued && state.pendingOathDraft.timer <= 0.42 && (!state.player || !state.player.dashAnim)) {
+      if (!state.pendingOathDraft.sheathCued && state.pendingOathDraft.timer <= 0.22 && (!state.player || !state.player.dashAnim)) {
         state.pendingOathDraft.sheathCued = true;
         if (global.BladeAudio && typeof global.BladeAudio.playSheathDraw === 'function') {
           global.BladeAudio.playSheathDraw();
@@ -5125,7 +5117,7 @@
       targetScale = Math.min(targetScale, 0.35);
     }
     global.BladeAudio.setSlowMo(slowAudio);
-    updateParrySealUI();
+    updateParryCounterState();
 
     if (autoReleaseDash) {
       tryExecuteDash(autoReleaseDash.angle, autoReleaseDash.locked);
@@ -10170,7 +10162,7 @@
     ctx.restore();
   }
 
-  // ==================== 输入绑定（等比逆变换 + 回鞘取消 + 瞬发弹反印） ====================
+  // ==================== 输入绑定（等比逆变换 + 回鞘取消 + 轻点弹反） ====================
   function clientToLogical(clientX, clientY) {
     if (!view.rect || view.rect.width < 1) syncCanvasMetrics();
     var px = (clientX - view.rect.left) * view.dpr;
@@ -10210,11 +10202,9 @@
     var dy = state.dragCurrY - state.dragStartY;
     var dist = Math.hypot(dx, dy);
     if (dist > state.dragMaxDist) state.dragMaxDist = dist;
-    var enterThresh = state.parrySealPendingTap ? 8 : 11;
-    if (!state.dragEntered && dist >= enterThresh) {
+    if (!state.dragEntered && dist >= 11) {
       state.dragEntered = true;
       state.dragMoved = true;
-      state.parrySealPendingTap = false;
     }
     if (state.dragEntered) {
       // 真滞回判定：仅当先明显拉出 (>=42px) 再刻意收回起点 (<=20px) 才进入回鞘取消，彻底根治短促大拇指轻划被误吞！
@@ -10242,8 +10232,6 @@
     state.dragMoved = false;
     state.dragCanceled = false;
     state.holdSlowMo = false;
-    state.parrySealOwned = false;
-    state.parrySealPendingTap = false;
     state.slowMoHoldReal = 0;
     state.focusWarnedThisPress = false;
     state.aimLockedTarget = null;
@@ -10418,7 +10406,6 @@
     state.dragEntered = false;
     state.dragMoved = false;
     state.dragCanceled = false;
-    state.parrySealPendingTap = false;
     state.slowMoHoldReal = 0;
     state.focusWarnedThisPress = false;
     if (ui.hudBar) ui.hudBar.classList.add('dragging');
@@ -10440,14 +10427,6 @@
       return;
     }
     if (!state.pointerActive || e.pointerId !== state.pointerId || state.mode !== 'playing') return;
-    if (state.parrySealPendingTap) {
-      var clientMove = Math.hypot(e.clientX - state.parrySealDownClientX, e.clientY - state.parrySealDownClientY);
-      if (clientMove > 8) {
-        state.parrySealPendingTap = false;
-        state.dragEntered = true;
-        state.dragMoved = true;
-      }
-    }
     updateDragFromClient(e.clientX, e.clientY);
   });
 
@@ -10460,21 +10439,11 @@
     if (!state.pointerActive || e.pointerId !== state.pointerId) return;
     // 松手瞬间补算终态位移与角度，确保超快单帧大拇指疾划零漏判！
     if (state.mode === 'playing') {
-      if (state.parrySealPendingTap) {
-        var upClientDist = Math.hypot(e.clientX - state.parrySealDownClientX, e.clientY - state.parrySealDownClientY);
-        if (upClientDist > 8) {
-          state.parrySealPendingTap = false;
-          state.dragEntered = true;
-          state.dragMoved = true;
-        }
-      }
       updateDragFromClient(e.clientX, e.clientY);
     }
     var entered = state.dragEntered;
     var canceled = state.dragCanceled;
     var wasHoldSlow = state.holdSlowMo;
-    var fromParrySeal = !!state.parrySealOwned;
-    var pendingSealTap = !!state.parrySealPendingTap;
     var rawDx = state.dragCurrX - state.dragStartX;
     var rawDy = state.dragCurrY - state.dragStartY;
     var rawAng = Math.atan2(rawDy, rawDx);
@@ -10499,11 +10468,7 @@
         }
       }
       tryExecuteDash(ang, locked);
-    } else if (pendingSealTap) {
-      // 非危态在弹反朱印上短点（位移 <= 8px）松手触发圆斩弹反
-      tryExecuteParry();
-      updateParrySealUI();
-    } else if (!fromParrySeal && !wasHoldSlow) {
+    } else if (!wasHoldSlow) {
       tryExecuteParry();
     }
   });
@@ -10523,41 +10488,6 @@
       tryExecuteDash(ang, locked);
     }
   });
-
-  if (ui.btnParrySeal) {
-    ui.btnParrySeal.addEventListener('pointerdown', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (state.mode !== 'playing' || !state.player) return;
-      global.BladeAudio.ensure();
-      // 危态下按下瞬间零延迟触发弹反；非危态下若拖动位移 > 8px 则静默平滑转为划斩而不消耗弹反冷却！
-      var inDanger = hasImmediateParryThreat(state.player);
-      if (inDanger) {
-        tryExecuteParry();
-        updateParrySealUI();
-      }
-      if (!state.pointerActive) {
-        var pt = clientToLogical(e.clientX, e.clientY);
-        state.pointerActive = true;
-        state.pointerId = e.pointerId;
-        state.pointerDownAt = performance.now();
-        state.dragStartX = pt.x;
-        state.dragStartY = pt.y;
-        state.dragCurrX = pt.x;
-        state.dragCurrY = pt.y;
-        state.dragMaxDist = 0;
-        state.dragEntered = false;
-        state.dragMoved = false;
-        state.dragCanceled = false;
-        state.parrySealOwned = true;
-        state.parrySealPendingTap = !inDanger;
-        state.parrySealDownClientX = e.clientX;
-        state.parrySealDownClientY = e.clientY;
-        if (ui.hudBar) ui.hudBar.classList.add('dragging');
-        if (ui.drillPanel) ui.drillPanel.classList.add('dragging');
-      }
-    });
-  }
 
   global.addEventListener('keydown', function (e) {
     state.keys[e.code] = true;

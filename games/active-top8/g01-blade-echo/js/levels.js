@@ -46,7 +46,7 @@
       seal: '贰',
       name: '第二折 · 飞矢惊鸿',
       shortName: '第二折',
-      hint: '金圈闪亮时点印或划斩弹箭，下滑高台可落刃。',
+      hint: '金圈闪亮时轻点或划斩弹箭，下滑高台可落刃。',
       story: '林间机弩响动，竹梢悬着淬墨劲箭。',
       palette: { top: '#f1e5cd', mid: '#e6d4b5', bottom: '#d4bd98', mist: 'rgba(130,90,45,0.10)', rain: 0.25 },
       platforms: [
@@ -405,7 +405,7 @@
   var FORMATIONS = [
     { name: '双雁', hint: '先斩并肩双影，劈灯连锁清场。',
       roles: ['f', 'f', 'a', 'f', 'a', 's', 'f', 'u'] },
-    { name: '弦月', hint: '双弩交叉，迎箭划斩或点印反杀。',
+    { name: '弦月', hint: '双弩交叉，迎箭划斩或轻点反杀。',
       roles: ['a', 'a', 'f', 'f', 'u', 'f', 's', 'a'] },
     { name: '伞门', hint: '破伞小心红光反撩，趁破绽弹反！',
       roles: ['u', 'a', 'f', 'f', 'c', 'u', 'f', 's'] },

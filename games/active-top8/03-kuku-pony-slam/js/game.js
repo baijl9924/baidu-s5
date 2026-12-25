@@ -30,6 +30,9 @@
   var BULL_MAGNET_PX = 14;
   var RESUME_GRACE_S = 0.80;
   var MODAL_CLICK_LOCK_MS = 350;
+  var PATCH_AUTO_LOCK_MS = 180;
+  var PATCH_MANUAL_LOCK_MS = 120;
+  var PATCH_POST_MODAL_LOCK_MS = 90;
   var CANVAS_POST_MODAL_LOCK_MS = 280;
   var TIDE_AIM_SLOW_FACTOR = 0.20;
   var HOT_NEEDLE_WINDOW_S = 3.0;
@@ -65,6 +68,7 @@
   var hudComboEl = document.getElementById('hud-combo');
   var hudCushionsEl = document.getElementById('hud-cushions');
   var hudTideEl = document.getElementById('hud-tide');
+  var btnPatchReady = document.getElementById('btn-patch-ready');
   var hudOrderEl = document.getElementById('hud-order');
   var hudOrderSealEl = document.getElementById('hud-order-seal');
   var hudOrderTextEl = document.getElementById('hud-order-text');
@@ -1127,6 +1131,8 @@
   var _lastHudComboClass = '';
   var _lastHudTide = '';
   var _lastHudTideClass = '';
+  var _lastHudPatch = '';
+  var _lastHudPatchHidden = true;
 
   function syncHud() {
     enforceComboPendingInvariant();
@@ -1186,6 +1192,22 @@
         if (tCls !== _lastHudTideClass) {
           _lastHudTideClass = tCls;
           hudTideEl.className = tCls;
+        }
+      }
+    }
+
+    if (btnPatchReady) {
+      var patchCount = pendingMilestoneQueue.length;
+      var hidePatch = appState !== 'PLAYING' || patchCount <= 0;
+      if (hidePatch !== _lastHudPatchHidden) {
+        _lastHudPatchHidden = hidePatch;
+        btnPatchReady.classList.toggle('is-hidden', hidePatch);
+      }
+      if (!hidePatch) {
+        var pTxt = '✦ 改件×' + patchCount;
+        if (pTxt !== _lastHudPatch) {
+          _lastHudPatch = pTxt;
+          btnPatchReady.textContent = pTxt;
         }
       }
     }
@@ -1390,6 +1412,9 @@
     _lastHudComboClass = '';
     _lastHudTide = '';
     _lastHudTideClass = '';
+    _lastHudPatch = '';
+    _lastHudPatchHidden = true;
+    if (btnPatchReady) btnPatchReady.classList.add('is-hidden');
 
     resetCameraToGround();
     audio.stopStretch();
@@ -2343,15 +2368,14 @@
 
     syncHud();
 
-    // Deferred 12F / 24F milestone modal: open cleanly ONLY on stable grounded landing!
-    if (appState === 'PLAYING' && pendingMilestoneQueue.length > 0) {
+    // Plan K2: Only auto-open queued 12F/24F patch on safe warm-yellow pincushion banking (never ambush on regular/hazard decks!)
+    if (appState === 'PLAYING' && isPincushion && pendingMilestoneQueue.length > 0) {
       silkSlideVx = 0;
-      if (plat.type === 'cardboard') plat.collapseTimer = -1;
-      openPatchSelection(pendingMilestoneQueue.shift());
+      openPatchSelection(pendingMilestoneQueue.shift(), false);
     }
   }
 
-  // --- 12F Red Ribbon Milestone & Deferred Tailor Patch 2-Choice (never interrupts mid-air!) ---
+  // --- 12F Red Ribbon Milestone & Plan K2 (HUD badge lights up; auto-opens on warm pincushion or anytime player taps badge!) ---
   function checkMilestoneRibbon() {
     for (var i = 0; i < level.ribbons.length; i++) {
       var rb = level.ribbons[i];
@@ -2368,16 +2392,15 @@
         audio.playRibbonTear();
         spawnBurst(2, SHAFT_W * 0.5, rb.y, 28, 95, 300, 5, 9.5, 0.90, ['#D83A2E', '#FFD166', '#FAF0DC', '#FFE38A']);
         spawnBubble(lateralBubbleX(pony.x), rb.y - 16, '咔嚓!', '#FFF6D6', '#D83A2E');
-        spawnPopup(SHAFT_W * 0.5, rb.y - 32, rb.floor + '层金纽扣狂欢梯! 落台选改件', '#FFD166', 1.12);
+        spawnPopup(SHAFT_W * 0.5, rb.y - 32, rb.floor + '层狂欢梯! 暖枕落袋或点改件徽章', '#FFD166', 1.08);
         syncHud();
         return;
       }
     }
   }
 
-  function openPatchSelection(floorNum) {
+  function openPatchSelection(floorNum, openedManually) {
     syncFloorProgress(floorNum);
-    syncHud();
 
     appState = 'PATCH_SELECT';
     dragActive = false;
@@ -2385,6 +2408,7 @@
     kbChargeActive = false;
     kbChargeDist = 0;
     audio.stopStretch();
+    syncHud();
 
     var all = window.KUKU_PATCHES;
     var unowned = [];
@@ -2415,7 +2439,8 @@
     activePatchChoices = pair;
     patchMilestoneText.textContent = '已剪破 ' + floorNum + ' 层红绸（最高 ' + peakFloor + ' 层）！挑一件工坊暗线强化';
 
-    patchLockUntil = performance.now() + MODAL_CLICK_LOCK_MS;
+    var lockMs = openedManually ? PATCH_MANUAL_LOCK_MS : PATCH_AUTO_LOCK_MS;
+    patchLockUntil = performance.now() + lockMs;
     patchLockHint.textContent = '红绸飘落中…请看清再点';
 
     for (var c = 0; c < 2; c++) {
@@ -2436,7 +2461,7 @@
         patchCards[k].classList.remove('is-locked');
       }
       patchLockHint.textContent = '轻点一张改件卡立刻生效';
-    }, MODAL_CLICK_LOCK_MS + 5);
+    }, lockMs + 5);
   }
 
   function applyPatchChoice(index) {
@@ -2468,7 +2493,7 @@
     overlayPatch.classList.add('is-hidden');
     appState = 'PLAYING';
     lastFrameMs = 0;
-    canvasInputLockUntil = performance.now() + CANVAS_POST_MODAL_LOCK_MS;
+    canvasInputLockUntil = performance.now() + PATCH_POST_MODAL_LOCK_MS;
     lastBlurGuardMs = performance.now();
     resumeGraceTimer = RESUME_GRACE_S;
 
@@ -3137,13 +3162,12 @@
     var estFloor = Math.max(peakFloor, Math.ceil(-camY / 110));
     level.ensureUpToFloor(estFloor + 24);
 
-    // 10. Check 12F Red Ribbon Milestone (deferred until stable grounded landing!)
+    // 10. Check 12F Red Ribbon Milestone (Plan K2: auto-open ONLY on safe warm-yellow pincushion; otherwise HUD badge lets player pick anytime!)
     if (appState === 'PLAYING') {
       checkMilestoneRibbon();
-      if (movePhase === 'GROUNDED' && groundedPlat && !dragActive && !kbChargeActive && pendingMilestoneQueue.length > 0) {
+      if (movePhase === 'GROUNDED' && groundedPlat && groundedPlat.type === 'pincushion' && !dragActive && !kbChargeActive && pendingMilestoneQueue.length > 0) {
         silkSlideVx = 0;
-        if (groundedPlat.type === 'cardboard') groundedPlat.collapseTimer = -1;
-        openPatchSelection(pendingMilestoneQueue.shift());
+        openPatchSelection(pendingMilestoneQueue.shift(), false);
       }
     }
 
@@ -5746,6 +5770,21 @@
     blurActiveButton(btnMutePause);
     toggleMute();
   });
+
+  if (btnPatchReady) {
+    btnPatchReady.addEventListener('pointerdown', function (e) {
+      e.stopPropagation();
+    });
+    btnPatchReady.addEventListener('click', function (e) {
+      e.stopPropagation();
+      blurActiveButton(btnPatchReady);
+      audio.unlock(true);
+      if (appState === 'PLAYING' && pendingMilestoneQueue.length > 0) {
+        audio.playButtonClick();
+        openPatchSelection(pendingMilestoneQueue.shift(), true);
+      }
+    });
+  }
 
   btnPause.addEventListener('click', function () {
     blurActiveButton(btnPause);
