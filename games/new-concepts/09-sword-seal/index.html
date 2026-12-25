@@ -62,6 +62,14 @@
     </div>
   </aside>
 
+  <!-- 隔空御剑候手就绪卡（检测到手指前绝不刷怪不扣血，可随时一键切触控） -->
+  <aside id="hand-ready-card" class="hand-ready-card hidden" role="status" aria-live="polite">
+    <div id="hand-ready-badge" class="hand-ready-badge">灵瞳唤手 · 暂缓刷妖</div>
+    <div id="hand-ready-title" class="hand-ready-title">请抬手入镜，感应到手指即刻开战</div>
+    <div id="hand-ready-sub" class="hand-ready-sub">未检测到手指前不会刷怪也不会扣灵心</div>
+    <button id="btn-ready-touch" class="hand-ready-btn" type="button">改用触控直接开战</button>
+  </aside>
+
   <!-- 轻提示吐司 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
@@ -109,13 +117,13 @@
       </div>
 
       <div class="title-actions">
-        <button id="btn-start-touch" class="btn-celestial-primary" type="button">
+        <button id="btn-start-gesture" class="btn-celestial-primary" type="button">
+          <i class="star-node"></i><span>隔空御剑 · 前摄灵手</span><i class="star-node"></i>
+        </button>
+        <button id="btn-start-touch" class="btn-celestial-gesture" type="button">
           <i class="star-node"></i><span>踏云御剑 · 触控出鞘</span><i class="star-node"></i>
         </button>
-        <button id="btn-start-gesture" class="btn-celestial-gesture" type="button">
-          <i class="star-node"></i><span>开启隔空剑指（前摄灵手）</span><i class="star-node"></i>
-        </button>
-        <p class="perm-note">前摄仅本地驱动星光灵手，不上传画面；无摄像头亦可完整畅玩。</p>
+        <p class="perm-note">前摄仅本地驱动星光灵手，不上传画面；检测到手指前绝不刷怪，无摄像头亦可畅玩。</p>
       </div>
     </div>
   </section>
