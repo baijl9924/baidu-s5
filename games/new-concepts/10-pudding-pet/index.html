@@ -193,14 +193,14 @@ nav button[aria-pressed=true] svg{color:#572e20}
 }
 #badgeToast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #talk{
-  position:absolute;opacity:0;top:12.5%;left:64%;font-size:16px;
-  transform:translateX(-50%) rotate(3deg) scale(.72);padding:10px 18px;
+  position:absolute;opacity:0;top:12.5%;left:36%;font-size:16px;
+  transform:translateX(-50%) rotate(-3deg) scale(.72);padding:10px 18px;
   white-space:nowrap;transition:transform .25s,opacity .25s;z-index:12;
 }
-#talk.show{opacity:1;transform:translateX(-50%) rotate(3deg) scale(1)}
+#talk.show{opacity:1;transform:translateX(-50%) rotate(-3deg) scale(1)}
 #talk:after{
-  content:"";position:absolute;left:21%;bottom:-10px;
-  border:7px solid transparent;border-left-color:var(--paper);border-top-color:var(--paper);
+  content:"";position:absolute;right:21%;bottom:-10px;
+  border:7px solid transparent;border-right-color:var(--paper);border-top-color:var(--paper);
 }
 
 #monitor{
@@ -285,6 +285,38 @@ b{display:block}
 }
 .ok{margin-top:16px;height:44px;width:100%}
 
+/* 开局玩法选择浮卡（展示特色隔空手势，但不遮挡修勾本体） */
+body.choosing footer{opacity:0;pointer-events:none}
+#entryGate{
+  position:absolute;bottom:max(2.6vh,var(--safe-bottom));left:50%;transform:translateX(-50%);
+  z-index:28;width:min(488px,calc(100vw - 24px));
+  background:var(--paper);border:2.5px solid rgba(255,253,245,.95);border-radius:26px;
+  box-shadow:0 6px 0 #d9a66d,0 16px 34px rgba(102,56,22,.24);
+  padding:12px 14px 13px;pointer-events:auto;
+  transition:opacity .2s,transform .2s;
+}
+body.theme-night #entryGate{border-color:rgba(246,231,200,.24);box-shadow:0 6px 0 #171324,0 16px 34px rgba(0,0,0,.5)}
+.eg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;padding:0 2px}
+.eg-title{font-size:14px;font-weight:900;letter-spacing:.6px;color:var(--ink)}
+.eg-pill{font-size:11px;font-weight:800;color:#fffdf4;background:var(--teal);padding:2px 9px;border-radius:20px}
+.eg-actions{display:grid;grid-template-columns:1.38fr 1fr;gap:9px}
+.eg-btn{
+  border-radius:18px;padding:10px 13px;height:auto;min-height:54px;
+  justify-content:flex-start;gap:9px;text-align:left;white-space:normal;
+}
+.eg-btn.primary{
+  background:var(--accent);color:#fffdf4;
+  box-shadow:0 4px 0 var(--accent-dark),0 6px 14px rgba(138,75,37,.2);
+}
+.eg-btn.secondary{
+  background:var(--paper-2);color:var(--ink);
+  border:2px solid rgba(217,166,109,.45);box-shadow:0 3px 0 rgba(217,166,109,.55);
+}
+.eg-btn svg{width:24px;height:24px;flex-shrink:0}
+.eg-copy{display:flex;flex-direction:column;gap:2px;line-height:1.22}
+.eg-copy strong{font-size:14.5px;font-weight:900}
+.eg-copy small{font-size:11px;font-weight:700;opacity:.92}
+
 #landHint{
   display:none;position:absolute;left:max(12px,var(--safe-left));
   top:calc(max(12px,var(--safe-top)) + 60px);z-index:11;
@@ -312,7 +344,7 @@ body.theme-night #landHint{background:rgba(43,39,58,.86);border-color:rgba(246,2
   nav{gap:2px;padding:4px}
   nav button{font-size:14px;height:43px;gap:5px;padding:0 clamp(9px,3.2vw,16px)}
   nav svg{width:23px;height:23px}
-  #talk{font-size:14px;top:21%;left:67%}
+  #talk{font-size:14px;top:21%;left:34%}
   #coach{font-size:12.5px;padding:6px 14px;white-space:normal;max-width:calc(100vw - 28px);line-height:1.35}
   #badgeToast{top:calc(max(12px,var(--safe-top)) + 96px);font-size:12px;padding:6px 14px}
   #monitor{top:calc(max(12px,var(--safe-top)) + 58px);width:108px;border-width:2.5px}
@@ -320,6 +352,10 @@ body.theme-night #landHint{background:rgba(43,39,58,.86);border-color:rgba(246,2
   .cam-legend i{font-size:9px;padding:2px 1px}
   #onboard{top:auto;bottom:calc(max(2.8vh,var(--safe-bottom)) + 62px);padding:9px 12px}
   .ob-text{font-size:13px}
+  #entryGate{padding:10px 11px 11px;border-radius:22px}
+  .eg-actions{grid-template-columns:1fr;gap:7px}
+  .eg-btn{min-height:46px;padding:8px 12px}
+  .eg-copy strong{font-size:13.5px}
 }
 /* 手机横屏大特写布局（844x390 / 667x375：贴边紧凑顶底栏 + 避让左右刘海与胶囊，把舞台最大化留给修勾长背！） */
 @media(orientation:landscape) and (max-height:540px){
@@ -339,7 +375,7 @@ body.theme-night #landHint{background:rgba(43,39,58,.86);border-color:rgba(246,2
   nav button{height:36px;font-size:13px;gap:5px;padding:0 15px}
   nav svg{width:19px;height:19px}
   #coach{font-size:11.5px;padding:3px 12px;margin-bottom:5px;white-space:nowrap}
-  #talk{font-size:13px;top:11%;left:66%;padding:6px 13px}
+  #talk{font-size:13px;top:11%;left:35%;padding:6px 13px}
   #monitor{top:calc(max(8px,var(--safe-top)) + 44px);left:max(14px,var(--safe-left));width:102px;border-width:2px}
   #monitor span{font-size:10px;padding:3px 0 2px}
   .cam-legend{padding:3px 4px;gap:3px}
@@ -348,13 +384,19 @@ body.theme-night #landHint{background:rgba(43,39,58,.86);border-color:rgba(246,2
   #onboard{bottom:calc(var(--safe-bottom) + 46px);width:min(344px,68vw);padding:6px 11px 7px;border-radius:16px}
   .ob-text{font-size:12px}.ob-sub{font-size:10.5px}
   #studio{top:calc(max(8px,var(--safe-top)) + 42px);max-height:calc(100dvh - 58px);padding:11px 13px}
+  #entryGate{bottom:var(--safe-bottom);width:min(470px,78vw);padding:7px 10px 8px;border-radius:20px}
+  .eg-head{margin-bottom:5px}.eg-title{font-size:12.5px}.eg-pill{font-size:10px;padding:1px 7px}
+  .eg-actions{grid-template-columns:1.35fr 1fr;gap:7px}
+  .eg-btn{min-height:40px;padding:6px 10px;border-radius:14px;gap:7px}
+  .eg-btn svg{width:20px;height:20px}
+  .eg-copy strong{font-size:12.5px}.eg-copy small{font-size:10px}
 }
 @media(prefers-reduced-motion:reduce){
   button,#coach,#love svg,#talk,#badgeToast{transition:none}
 }
 </style>
 </head>
-<body>
+<body class="choosing">
 <svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
 <symbol id="paw" viewBox="0 0 32 32"><g fill="currentColor" stroke="none">
 <ellipse cx="5" cy="13.8" rx="3.2" ry="4.3" transform="rotate(-25 5 14)"/><ellipse cx="12" cy="8" rx="3.2" ry="4.6" transform="rotate(-10 12 8)"/><ellipse cx="20" cy="8" rx="3.2" ry="4.6" transform="rotate(10 20 8)"/><ellipse cx="27" cy="13.8" rx="3.2" ry="4.3" transform="rotate(25 27 14)"/><path d="M16 14c-4.5 0-5.4 4.6-9 8-3.2 3.4-.6 8.2 4 7 3.6-1 6.4-1 10 0 4.5 1.2 7.1-3.6 4-7-3.6-3.4-4.5-8-9-8"/></g></symbol>
@@ -462,6 +504,23 @@ body.theme-night #landHint{background:rgba(43,39,58,.86);border-color:rgba(246,2
   <div id="badgeToast" role="status"></div>
   <div id="talk" aria-live="polite"></div>
 
+  <section id="entryGate" aria-label="选择撸狗方式">
+    <div class="eg-head">
+      <span class="eg-title">🐾 选个方式开始撸布丁</span>
+      <span class="eg-pill">特色 · 隔空手势</span>
+    </div>
+    <div class="eg-actions">
+      <button type="button" id="chooseCam" class="eg-btn primary">
+        <svg viewBox="0 0 24 24"><use href="#camera"/></svg>
+        <span class="eg-copy"><strong>开启隔空手势撸狗</strong><small>🖐️ 大掌隔空顺毛 · ✊ 握拳摇铃铛</small></span>
+      </button>
+      <button type="button" id="chooseTouch" class="eg-btn secondary">
+        <svg viewBox="0 0 32 32"><use href="#pet"/></svg>
+        <span class="eg-copy"><strong>触屏 / 鼠标直接撸</strong><small>从左向右顺毛撸长背</small></span>
+      </button>
+    </div>
+  </section>
+
   <footer>
     <div id="coach"></div>
     <nav aria-label="互动方式">
@@ -474,7 +533,7 @@ body.theme-night #landHint{background:rgba(43,39,58,.86);border-color:rgba(246,2
 <dialog id="guide" aria-labelledby="guideTitle">
   <form method="dialog"><button class="round" aria-label="关闭说明"><svg viewBox="0 0 24 24"><use href="#close"/></svg></button></form>
   <h2 id="guideTitle">和修勾的治愈时光</h2>
-  <p><svg viewBox="0 0 32 32"><use href="#pet"/></svg><span><b>大掌摸摸</b>从右向左顺着头顶、长脊背一路摸到尾巴会泛起温暖日光光泽，还能把大尾巴越捋越长；从左向右逆毛薅乱再松手，它会开心甩头连背一起抖顺！</span></p>
+  <p><svg viewBox="0 0 32 32"><use href="#pet"/></svg><span><b>大掌摸摸</b>从左向右顺着头顶、长脊背一路摸到尾巴会泛起温暖日光光泽，还能把大尾巴越捋越长；从右向左逆毛薅乱再松手，它会开心甩头连背一起抖顺！</span></p>
   <p><svg viewBox="0 0 32 32"><use href="#bell"/></svg><span><b>摇金色铃铛</b>点「铃铛」晃动摇出清脆「叮铃铃」，修勾会歪头亮眼死死追着看！摇嗨后突然收走不理它，还会露出水汪汪委屈八字眉呜咽哦！</span></p>
   <p><svg viewBox="0 0 24 24"><use href="#camera"/></svg><span><b>最稳 2 手势（零碰撞）</b>开前摄后，<b>🖐️ 张开大掌</b>直接隔空 rua 狗；<b>✊ 紧握拳头摇一摇</b>立刻变出红绳金铃铛逗它玩！</span></p>
   <div class="sec-label"><span>治愈瞬间图鉴（零压力探索）</span><span id="badgeProgress">0 / 6</span></div>
@@ -1137,7 +1196,7 @@ function fit(){
   const r=pup.getBoundingClientRect();W=max(1,r.width);H=max(1,r.height);
   const mobileLand=W>H&&H<=540;
   S=(mobileLand?min(H/645,W/915):min(H/785,W/955))*sizeFactor();
-  X=W*.5+12*S;Y=H*(mobileLand?.452:W/H<.86?.505:.478);
+  X=W*.5-12*S;Y=H*(mobileLand?.452:W/H<.86?.505:.478);
   dpr=min(2,devicePixelRatio||1,2200/max(W,H));
   for(let el of [room,pup]){el.width=Math.round(W*dpr);el.height=Math.round(H*dpr)}
   environment();C=pup.getContext('2d');C.lineCap=C.lineJoin='round';
@@ -1175,11 +1234,11 @@ const wool=(()=>{
     if(kind==='ear')return .72*cos((y+10)/100)+(x-74)*.004+wave;
     if(kind==='paw')return x*.009+wave;
     if(kind==='tail')return Math.atan2(98-x*.69,-30-y*-.15)+wave;
-    // 脊背毛流沿头→尾方向（从右向左、沿体侧自然微垂）：从右向左摸=顺毛出光泽，从左向右=逆毛薅蓬！
+    // 脊背毛流沿头→尾方向（头在左、尾在右，沿体侧自然微垂）：从左向右摸=顺毛出光泽，从右向左=逆毛薅蓬！
     if(kind==='back'){
       const flank=clip((y+85)/260,0,1);
-      const rump=clip((-x-180)/140,0,1);
-      return -1.46+flank*.48+rump*.34+wave;
+      const rump=clip((x-180)/140,0,1);
+      return 1.46-flank*.48-rump*.34+wave;
     }
     const side=x<0?-1:1;
     const part=clip(1.07-abs(x)/204,0,1);
@@ -1449,17 +1508,17 @@ function rebuildDogCoats(){
     path('M72-89Q88-128 86-153L100-124Q128-158 125-203Q169-169 161-116L174-137Q186-88 168-49L162-68Q124-43 98-49L111-53Q85-53 60-33Z',lin(114,-197,126,-41,...b.tailTip));
   });
 
-  backCoat=bakePart('back',700,380,370,140,b=>{
-    const bh=path('M196 10C144-68 42-98-70-104C-186-110-286-54-314 54C-332 132-296 198-210 204C-92 212 68 210 212 192C278 178 286 88 196 10Z',lin(-190,-108,95,212,...b.bodyStops));
+  backCoat=bakePart('back',700,380,330,140,b=>{
+    const bh=path('M-196 10C-144-68-42-98 70-104C186-110 286-54 314 54C332 132 296 198 210 204C92 212-68 210-212 192C-278 178-286 88-196 10Z',lin(-120,-110,145,212,...b.bodyStops));
     C.save();C.clip(bh);
-    shade(-85,-64,195,56,'#ffffff46',-.06);
-    shade(-248,18,74,62,'#ffffff26',.32);
+    shade(75,-64,195,56,'#ffffff46',.06);
+    shade(248,18,74,62,'#ffffff26',-.32);
     if(b.mark==='shiba'||b.mark==='corgi'||b.mark==='collie'){
-      path('M-292 146C-230 112-135 128-36 134C64 140 165 104 252 108L276 226H-335Z',lin(0,115,0,218,b.cheekStops[0],b.cheekStops[1],b.cheekStops[2]));
+      path('M292 146C230 112 135 128 36 134C-64 140-165 104-252 108L-276 226H335Z',lin(0,115,0,218,b.cheekStops[0],b.cheekStops[1],b.cheekStops[2]));
     }
-    shade(-205,112,115,82,'#2d130a24',.26);
-    shade(-42,188,268,52,'#2d130a3e',0);
-    shade(148,38,94,126,'#2d130a30',.22);
+    shade(205,112,115,82,'#2d130a24',-.26);
+    shade(42,188,268,52,'#2d130a3e',0);
+    shade(-148,38,94,126,'#2d130a30',-.22);
     end();
   });
 
@@ -1467,41 +1526,41 @@ function rebuildDogCoats(){
   $('#breedTag').textContent=br.name;
 }
 
-const HEAD_X=198,HEAD_Y=-22,HEAD_SCALE=.87;
+const HEAD_X=-198,HEAD_Y=-22,HEAD_SCALE=.87;
 const bodyScaleX=()=>mix(1,chonkFactor(),.52);
 const bodyScaleY=()=>mix(1,chonkFactor(),.36);
 
 function tailDraw(t,wag,stretch){
   const bx=bodyScaleX(),by=bodyScaleY();
-  const tx=135-409*bx,ty=90-2*by;
-  at(tx,ty,-.18-wag,-(.94+stretch*.34),1+stretch*.42);
+  const tx=-135+409*bx,ty=90-2*by;
+  at(tx,ty,.18+wag,.94+stretch*.34,1+stretch*.42);
   plume();end();
 }
 function bodyDraw(t,squishX,squishY,backRub=0){
   const br=curBreed(),bx=bodyScaleX(),by=bodyScaleY();
-  shade(-16,216,465*bx,82,'#3a211662');
-  at(135,90+backRub*5,0,bx*(1+squishX*.045),by*(1+sin(t*2)*.012-squishY*.042-backRub*.024));
-  C.translate(-135,-90);
+  shade(16,216,465*bx,82,'#3a211662');
+  at(-135,90+backRub*5,0,bx*(1+squishX*.045),by*(1+sin(t*2)*.012-squishY*.042-backRub*.024));
+  C.translate(135,-90);
   backCoat();
-  // 毛茸茸真实感后小爪（独立物理绒毛实例 pawTop(2)，彻底告别矢量贴纸感！）
-  shade(-226,204,76,22,'rgba(55,28,16,.38)');
-  at(-228,176,-.05,-.76,.58);
+  // 右侧后臀下独立物理绒毛小后爪 pawTop(2)
+  shade(226,204,76,22,'rgba(55,28,16,.38)');
+  at(228,176,.05,.76,.58);
   pawTop(2);
   end();
-  path('M82 54C56 142 106 202 158 212L154 202Q202 225 256 214L250 222Q312 212 318 158L306 68Z',lin(195,82,195,222,...br.chestStops));
+  path('M-82 54C-56 142-106 202-158 212L-154 202Q-202 225-256 214L-250 222Q-312 212-318 158L-306 68Z',lin(-195,82,-195,222,...br.chestStops));
   end();
 }
 function accessoryNeck(t,lean){
   const ck=chonkFactor();
   if(accId==='scarf'){
-    at(HEAD_X-6,14,lean*.05,HEAD_SCALE*.91*mix(1,ck,.28),HEAD_SCALE*1.01);
-    path('M-122 133Q-206 126-218 158Q-202 196-144 160L-162 208Q-112 205-110 147Z','#d54b36','#a03827',3);
+    at(HEAD_X+6,14,lean*.05,HEAD_SCALE*.91*mix(1,ck,.28),HEAD_SCALE*1.01);
+    path('M122 133Q206 126 218 158Q202 196 144 160L162 208Q112 205 110 147Z','#d54b36','#a03827',3);
     let cloth=path('M-181 112Q-158 52 0 96Q152 60 173 115C139 173 45 191 8 207Q-1 212-15 205Q-156 162-181 112Z',lin(0,125,0,215,'#992c21','#df4935','#ff7550'),'#a3361f',4);
     C.save();C.clip(cloth);
     for(let i=-5;i<6;i++)dot(31*i,181-abs(i)*10,4.3,'#ffe6a6');end();
     at(0,181,lean*.18);dot(0,0,21,'#c96632');dot(-1,-3,20,lin(-9,-20,15,14,'#fff297','#ffca43','#ffa02f'),'#ffdf6b');paw(-1,-2,.75,'#ac6224');end();end();
   }else if(accId==='bow'){
-    at(HEAD_X-4,132,lean*.07,HEAD_SCALE*mix(1,ck,.35),HEAD_SCALE);
+    at(HEAD_X+6,132,lean*.07,HEAD_SCALE*mix(1,ck,.35),HEAD_SCALE);
     path('M-120-26Q0 8 120-26L114-6Q0 28-114-6Z','#31557c','#1e3754',3);
     path('M0 10L-58-22Q-72 10-54 38Z','#e05344','#942e25',3);
     path('M0 10L58-22Q72 10 54 38Z','#e05344','#942e25',3);
@@ -1510,15 +1569,15 @@ function accessoryNeck(t,lean){
 }
 function accessoryHead(){
   if(accId==='daisy'){
-    at(-66,-216,-.18);
+    at(66,-216,.18);
     for(let i=0;i<8;i++){at(0,0,i*PI/4);oval(0,-19,8.5,16,'#fffef4',0,'#e0cfa8',1.6);end()}
     dot(0,0,12,'#ffc738');dot(-3,-3,4,'#fff2a8');end();
   }else if(accId==='shades'){
-    at(-2,-24);
-    path('M-156-10H150',null,'#231f24',7);
+    at(2,-24);
+    path('M-150-10H156',null,'#231f24',7);
     for(let s of [-1,1]){
-      box(s<0?-148:20,-34,s<0?128:120,74,[18,18,42,42],lin(0,-34,0,40,'#3b3947','#17161e'),'#d8a94c',4);
-      path(s<0?'M-128-16L-94 14':'M40-16L74 14',null,'rgba(255,255,255,.32)',7);
+      box(s<0?-140:20,-34,s<0?120:128,74,[18,18,42,42],lin(0,-34,0,40,'#3b3947','#17161e'),'#d8a94c',4);
+      path(s<0?'M-120-16L-86 14':'M40-16L74 14',null,'rgba(255,255,255,.32)',7);
     }
     end();
   }
@@ -1603,8 +1662,8 @@ function pupHead(t,a){
   at(HEAD_X+a.hx,HEAD_Y+a.hy,a.rot,sx,sy);
   for(let s of [-1,1]){
     const e=s<0?earL:earR;
-    const earX=s<0?-152:136;
-    const earScaleX=s<0?-1.04:.88;
+    const earX=s<0?-136:152;
+    const earScaleX=s<0?-.88:1.04;
     at(earX,-162+up*8+sad*14-crave*10,-s*(.02+e*.5+crave*.16-sad*.14+sin(t*2.7+s)*.02)+a.flop+a.dragX*.052,earScaleX,1-e*.09+e*a.dragY*.13);
     ear(s);end();
   }
@@ -1614,8 +1673,8 @@ function pupHead(t,a){
     let e=s<0?earL:earR;
     let open=clip(1-blink-sleep-boop*1.32-joy*.78-rub*.68-e*.6-chin*.58+sad*.8+crave*.9);
     if(open<.32)open=0;
-    const eyeX=s<0?-100:96;
-    const eyeScale=s<0?1.02:.95;
+    const eyeX=s<0?-96:100;
+    const eyeScale=s<0?.95:1.02;
     at(eyeX,-25+e*9,0,eyeScale,eyeScale);
     eyeDraw(s,0,0,open,lookX,lookY,joy,s*curious,sad,crave);
     end();
@@ -1661,7 +1720,7 @@ function unlockBadge(id){
 let sayUntil=0,tipUntil=0,msgTimer;
 function say(text,time=1.65){talk.textContent=text;talk.classList.add('show');sayUntil=t+time}
 function coach(text,time=4.5){
-  if(!$('#onboard').hidden){tip.style.opacity=0;return}
+  if(!$('#onboard').hidden||document.body.classList.contains('choosing')){tip.style.opacity=0;return}
   tip.textContent=text;tip.style.opacity=1;tipUntil=t+time;
 }
 function notice(text,time=3600){
@@ -1707,7 +1766,7 @@ function puff(dt){
 }
 
 const dog={
-  dragX:0,dragY:0,press:0,hx:0,hy:0,rot:-.03,flop:0,lookX:.22,lookY:0,turn:.22,up:0,lean:0,
+  dragX:0,dragY:0,press:0,hx:0,hy:0,rot:.03,flop:0,lookX:-.24,lookY:0,turn:-.24,up:0,lean:0,
   joy:0,lick:0,eat:0,curious:0,sleep:0,blink:0,earR:0,earL:0,boop:0,chin:0,sniff:0,rub:0,
   squishX:0,squishY:0,tailStretch:0,sad:0,crave:0,pawL:0,pawR:0,backRub:0
 };
@@ -1715,11 +1774,11 @@ let squishVx=0,squishVy=0,rubSpeedSmooth=0,sadUntil=-10,lastWhineAt=-10,lastCooA
 let pointer={force:1,x:0,y:0,seen:false,down:false,source:'mouse',stamp:-10,fist:false};
 let region='',contact=0,travel=0,boopAt=-10,pawLAt=-10,pawRAt=-10;
 let joyUntil=-1,blinkAt=2.85,strokeAt=-10,wagPhase=0,lastNudge=0;
-let cameraOn=false,handSeen=false,bellStart=0,bellX=-128,bellY=-168,bellAng=0,bellAngV=0,bellRing=0,lastBellSfx=-10,bellRingCount=0,bellTeased=false;
+let cameraOn=false,handSeen=false,bellStart=0,bellX=128,bellY=-168,bellAng=0,bellAngV=0,bellRing=0,lastBellSfx=-10,bellRingCount=0,bellTeased=false;
 
 /* ==================== 极简 2 步手势新手引导（大掌摸狗 + 握拳摇铃铛） ==================== */
 const ONBOARD_STEPS=[
-  {key:'pet',text:'🖐️ 张开大掌，从右向左顺着头顶和脊背抚摸两下',sub:'从头一路摸到尾巴泛日光光泽，从左向右薅乱看甩头'},
+  {key:'pet',text:'🖐️ 张开大掌，从左向右顺着头顶和脊背抚摸两下',sub:'从头一路摸到尾巴泛日光光泽，从右向左薅乱看甩头'},
   {key:'bell',text:'✊ 紧握拳头左右摇一摇，摇响小金铃铛！',sub:'松开拳头随时变回大掌摸狗，两个手势绝不撞车'},
 ];
 let onboardIdx=-1,onboardPetCount=0,onboardBellCount=0;
@@ -1795,11 +1854,11 @@ let tousle=0,swipeTime=-20,heldFrom=-20,lastSweep=-1,hadBrush=false,tailTarget=0
 
 function findZone(x,y){
   const ck=chonkFactor(),bx=bodyScaleX(),by=bodyScaleY();
-  const pawLX=HEAD_X-114*mix(1,ck,.32),pawRX=HEAD_X+102*mix(1,ck,.32);
-  if(y>132&&hypot(x-pawLX,(y-196)*1.24)<82)return 'pawL';
-  if(y>128&&hypot(x-pawRX,(y-190)*1.24)<76)return 'pawR';
-  const ux=135+(x-135)/bx,uy=90+(y-90)/by;
-  if((ux<-286&&ux>-465&&uy>-160&&uy<150)||(ux<-262&&ux>-445&&uy>-160&&uy<24))return 'tail';
+  const pawLX=HEAD_X-102*mix(1,ck,.32),pawRX=HEAD_X+114*mix(1,ck,.32);
+  if(y>128&&hypot(x-pawLX,(y-190)*1.24)<76)return 'pawL';
+  if(y>132&&hypot(x-pawRX,(y-196)*1.24)<82)return 'pawR';
+  const ux=-135+(x+135)/bx,uy=90+(y-90)/by;
+  if((ux>286&&ux<465&&uy>-160&&uy<150)||(ux>262&&ux<445&&uy>-160&&uy<24))return 'tail';
   let lx=x-(HEAD_X+dog.hx),ly=y-(HEAD_Y+dog.hy);
   let ca=cos(dog.rot),sa=sin(dog.rot),v=ly*ca-lx*sa;lx=lx*ca+ly*sa;ly=v;
   lx/=HEAD_SCALE*mix(1,ck,.42);ly/=HEAD_SCALE;
@@ -1807,8 +1866,8 @@ function findZone(x,y){
   if(hypot(lx-dog.turn*40,(ly-19-dog.up*23)*1.3)<50)return 'nose';
   if(hypot(lx,(ly-94)*1.32)<108)return 'chin';
   if(hypot(lx,(ly+32)*1.09)<218||(ly<-207&&ly>-253&&abs(lx)<64))return ly>9?'cheek':'head';
-  if(ux>-322&&ux<200&&uy>-112&&uy<208){
-    const topCurve=-106+max(0,(-192-ux)*.82)+max(0,(ux-46)*.45);
+  if(ux<322&&ux>-200&&uy>-112&&uy<208){
+    const topCurve=-106+max(0,(ux-192)*.82)+max(0,(-46-ux)*.45);
     if(uy>topCurve)return 'back';
   }
   return '';
@@ -1845,11 +1904,11 @@ function comb(x,y,src,down,fresh,dist){
   }
 
   if(z==='tail'){
-    if(dx<-1.2){
-      tailTarget=clip(tailTarget+(-dx)*.0065,0,1);
+    if(dx>1.2){
+      tailTarget=clip(tailTarget+dx*.0065,0,1);
       if(tailTarget>.75){say('尾巴长长啦~',1.3);unlockBadge('tail')}
-    }else if(dx>3.2){
-      tailTarget=clip(tailTarget-dx*.008,0,1);
+    }else if(dx<-3.2){
+      tailTarget=clip(tailTarget+dx*.008,0,1);
       if(t-lastWhineAt>3.2)triggerSad('别揪我小尾巴嘛🥺',2.2);
     }
   }
@@ -1892,7 +1951,7 @@ function setMode(m,quiet=false){
   document.querySelectorAll('nav button').forEach(e=>e.setAttribute('aria-pressed',e.dataset.mode===m));
   if(!quiet){
     const msg=m==='bell'?(cameraOn?'✊ 握拳左右摇晃，摇响红绳金铃铛逗修勾！':'晃动或轻点小铃铛，听清脆叮铃声看它歪头！'):
-      (cameraOn?'🖐️ 张开大掌，从右向左一路摸脊背，握拳变铃铛！':'从右向左顺毛撸长背 · 逆毛看甩头 · 摇铃铛听叮铃');
+      (cameraOn?'🖐️ 张开大掌，从左向右一路摸脊背，握拳变铃铛！':'从左向右顺毛撸长背 · 逆毛看甩头 · 摇铃铛听叮铃');
     coach(msg,m==='pet'?4:5.5);
   }else tipUntil=0;
 }
@@ -1901,7 +1960,7 @@ function boop(){
   if(t-boopAt<1.1)return;
   boopAt=t;joyUntil=t+1.0;sadUntil=-10;squishVy+=2.8;
   audio.playBoop();
-  burst(HEAD_X+dog.hx+46,HEAD_Y+dog.hy-34,4,'spark');
+  burst(HEAD_X+dog.hx-46,HEAD_Y+dog.hy-34,4,'spark');
   say('阿嚏！',1.1);bond(.2);unlockBadge('boop');
 }
 function ticklePaw(side){
@@ -1980,6 +2039,7 @@ pup.addEventListener('pointermove',e=>{
 });
 pup.addEventListener('pointerdown',e=>{
   if(!e.isPrimary)return;
+  dismissEntryGate();
   if(!studio.hidden)toggleStudio(false);
   pointer.down=true;heldFrom=t;pup.setPointerCapture(e.pointerId);local(e,true);
 });
@@ -1992,9 +2052,10 @@ addEventListener('blur',()=>{leave();audio.suspend()});
 /* UI 与定制面板绑定 */
 function toggleStudio(force){
   const next=typeof force==='boolean'?force:studio.hidden;
+  if(next)dismissEntryGate();
   studio.hidden=!next;
   $('#customizeBtn').setAttribute('aria-expanded',String(next));
-  if(next&&mode==='bell'){bellX=-200;bellY=30}
+  if(next&&mode==='bell'){bellX=-200;bellY=-110}
 }
 $('#customizeBtn').onclick=()=>{audio.unlock();toggleStudio()};
 $('#studioClose').onclick=()=>toggleStudio(false);
@@ -2085,15 +2146,15 @@ addEventListener('keydown',e=>{
   if(guide.open||e.repeat)return;
   if(e.key==='Escape'){toggleStudio(false);setMode('pet',true);if(cameraOn)stopCamera()}
   if(e.key===' '){
-    e.preventDefault();audio.unlock();setMode('pet',true);
-    const rx=HEAD_X-60-(Math.random()*220);
-    wool.brush(rx,-45,-56,10,1,1.6);
+    e.preventDefault();audio.unlock();dismissEntryGate();setMode('pet',true);
+    const rx=HEAD_X+60+(Math.random()*220);
+    wool.brush(rx,-45,56,10,1,1.6);
     input(rx,-45,'key',true);leave();
   }
   if(e.key==='t'||e.key==='T'){
-    audio.unlock();setMode('pet',true);
+    audio.unlock();dismissEntryGate();setMode('pet',true);
     tailTarget=clip(tailTarget+.35,0,1);
-    wool.brush(-320,10,-58,-12,1,1.8);
+    wool.brush(320,10,58,-12,1,1.8);
     say(tailTarget>.75?'尾巴长长啦~':'呼呼摇尾巴！',1.2);
     if(tailTarget>.75)unlockBadge('tail');
   }
@@ -2144,7 +2205,7 @@ function motion(dt){
 
   const rub=keep&&(t-strokeAt<.33||p.down),cuddle=keep&&contact>.64&&contact<4.2;
   if(cuddle&&contact>1.6&&t-lastNudge>4&&t-lastHeart>1.1){
-    lastNudge=t;burst(region==='back'?-45:HEAD_X+a.hx-65,-135+a.hy,2);bond(.35);
+    lastNudge=t;burst(region==='back'?45:HEAD_X+a.hx+65,-135+a.hy,2);bond(.35);
   }
 
   // 铃铛亮眼专注度（摇铃铛时眼睛放光、耳朵竖起、歪头死盯！）
@@ -2166,9 +2227,9 @@ function motion(dt){
   }
   animate('sad',t<sadUntil&&!napping?1:0,7);
 
-  const aimTargetX=mode==='bell'?bellX:ready&&idle<7?p.x:HEAD_X+108+sin(t*.81)*36;
+  const aimTargetX=mode==='bell'?bellX:ready&&idle<7?p.x:HEAD_X-108+sin(t*.81)*36;
   const aimTargetY=mode==='bell'?bellY:ready&&idle<7?p.y:HEAD_Y-8+sin(t*.67)*22;
-  const aimX=clip((aimTargetX-HEAD_X)/340,-.72,.82);
+  const aimX=clip((aimTargetX-HEAD_X)/340,-.82,.72);
   const aimY=clip((aimTargetY-HEAD_Y)/235,-1,1);
   animate('lookX',aimX,16);animate('lookY',aimY,16);
   animate('turn',aimX*.88,5.2);animate('up',aimY*.74,5.2);
@@ -2191,7 +2252,7 @@ function motion(dt){
   animate('hy',3.7*sin(phase)+a.up*16-a.chin*18-6*a.rub+a.press*12+a.dragY*10+a.boop*13+18*a.sleep-bellRing*12+a.backRub*5,11);
   // 摇铃铛时修勾跟着方向萌萌歪头；平时略带 3/4 温柔歪头！
   const bellTilt=mode==='bell'?clip((bellX-HEAD_X)/320,-1,1)*.19:0;
-  let r=-.032+.03*sin(t*1.41)+.09*clip((idle-3)*1.6)*sin(t*.87)**9+a.turn*.08-a.dragX*.08+a.lean*.12+bellTilt+shake*.37+(a.earR-a.earL)*.17;
+  let r=.032+.03*sin(t*1.41)+.09*clip((idle-3)*1.6)*sin(t*.87)**9+a.turn*.08-a.dragX*.08+a.lean*.12+bellTilt+shake*.37+(a.earR-a.earL)*.17;
   angleV+=((r-a.rot)*125-angleV*15)*dt;a.rot+=angleV*dt;
   animate('flop',clip(-angleV*.20,-.32,.32)+.029*sin(t*14)*a.rub+shake*.43,12);
   wagPhase+=dt*(3.7+9.5*a.joy+7*wool.tail+a.tailStretch*5+bellRing*7.5-2.6*a.sleep);
@@ -2255,7 +2316,7 @@ function draw(dt){
   at(X,Y,0,S);
 
   // 柔和氛围背光晕
-  shade(-12,-28,435*bodyScaleX(),260,timeMode==='night'?'#ffd48a22':timeMode==='sunset'?'#ffcf923c':'#fff8d646');
+  shade(12,-28,435*bodyScaleX(),260,timeMode==='night'?'#ffd48a22':timeMode==='sunset'?'#ffcf923c':'#fff8d646');
 
   const dustCol=timeMode==='night'?'rgba(255,226,142,':'rgba(255,254,202,';
   for(let i=0;i<22;i++){
@@ -2269,8 +2330,8 @@ function draw(dt){
   accessoryNeck(t,a.turn);
   pupHead(t,a);
 
-  frontLeg(-1,a.pawL,114,186,.96);
-  frontLeg(1,a.pawR,102,180,.88);
+  frontLeg(-1,a.pawL,102,180,.88);
+  frontLeg(1,a.pawR,114,186,.96);
   wool.finish();
   puff(dt);
 
@@ -2401,7 +2462,7 @@ function mapHand(hand,world,aspect){
   return {x:1-coord('x'),y:coord('y'),fist};
 }
 function track(g){
-  let x=clip((g.x-.5)*1080,-430,415),y=clip((g.y-.5)*820,-290,250);
+  let x=clip((g.x-.5)*1080,-415,430),y=clip((g.y-.5)*820,-290,250);
   const fresh=!tracked||t-lastFound>.27;let dist=hypot(x-smX,y-smY);
   const f=clip(.28+dist/130,.28,.82);
   if(fresh){smX=x;smY=y}
@@ -2516,7 +2577,25 @@ async function startCamera(){
     if(token===epoch)stopCamera(err&&err.name==='NotAllowedError'?'未开启前摄权限，触屏/鼠标同样畅玩':'无法开启前摄，请检查占用情况')
   }
 }
-camButton.onclick=()=>camState==='off'?startCamera():stopCamera();
+function dismissEntryGate(){
+  const eg=$('#entryGate');
+  if(!eg||eg.hidden)return;
+  eg.hidden=true;
+  document.body.classList.remove('choosing');
+}
+$('#chooseCam').onclick=()=>{
+  audio.unlock();
+  dismissEntryGate();
+  startCamera();
+};
+$('#chooseTouch').onclick=()=>{
+  audio.unlock();
+  dismissEntryGate();
+  audio.playCoo();
+  say('汪！快从左向右摸摸我~',2.0);
+  coach('从左向右顺毛撸长背 · 逆毛看甩头 · 摇铃铛听叮铃',5.2);
+};
+camButton.onclick=()=>{dismissEntryGate();camState==='off'?startCamera():stopCamera()};
 $('#landHint').onclick=async()=>{
   audio.unlock();
   let locked=false;
@@ -2525,7 +2604,7 @@ $('#landHint').onclick=async()=>{
     if(screen.orientation&&screen.orientation.lock){await screen.orientation.lock('landscape');locked=true}
   }catch(_){}
   $('#landHint').hidden=true;
-  if(!locked)coach('横持手机即可大特写从右向左顺毛撸背哦~',3.2);
+  if(!locked)coach('横持手机即可大特写从左向右顺毛撸背哦~',3.2);
 };
 
 /* 完整前后台生命周期暂停（停主循环 + 停音频 + 停前摄） */
@@ -2553,7 +2632,6 @@ updateTimeUI();
 updateSoundUI();
 renderBadges();
 startMainLoop();
-coach('从右向左顺毛撸长背 · 逆毛看甩头 · 摇铃铛听叮铃',5.2);
 </script>
 </body>
 </html>
