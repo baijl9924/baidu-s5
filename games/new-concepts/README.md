@@ -2,7 +2,7 @@
 
 用于从零孵化针对 **百度 S5 创意奖 / 优秀奖** 的全新独立互动小游戏（补齐 10 席位中的剩余名额，严禁与主力撞车）。
 
-> **2026-12-22 晋升记录**：首批孵化完成的 6 款新作（`01-rat-extract`、`02-cyber-bait`、`03-kuku-pony-slam`、`04-big-water`、`05-happy-yield`、`06-caotai-tower`）已全部合入 `main` 并晋升至 `games/active-top8/` 现役主力目录。本目录保留用于后续新点子孵化。
+> **2026-12-22/25 晋升记录**：已完成孵化的 9 款新作（`01-rat-extract`、`02-cyber-bait`、`03-kuku-pony-slam`、`04-big-water`、`05-happy-yield`、`06-caotai-tower`、`07-light-bends`、`09-sword-seal`、`10-pudding-pet`）已全部合入 `main` 并晋升至 `games/active-top8/` 现役主力目录（原 `08-puchi-mochi` 已于 12-24 移出）。本目录保留用于后续新点子孵化。
 
 ## 立项铁律
 1. **机制绑定热梗**：笑点/记忆点必须长在玩家的物理操作或博弈决策上，绝不做纯文字贴梗卡片。
