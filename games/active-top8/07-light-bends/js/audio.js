@@ -54,11 +54,15 @@
 
     // 黄铜咔嗒节流与并发限制 (<= 4, >= 30ms)
     var lastClickMs = 0;
+    var lastDetentMs = 0;
     var activeClicks = [];
     // 偏振柔燥 1.5s 松手自动淡归零
     var glareActiveUntil = 0;
     var lastGlareClearPlay = 0;
     var lastChimePlay = 0;
+    var lastCatWarnMs = 0;
+    var lastPrewarmMs = 0;
+    var lastMiracleMs = 0;
 
     // 温暖午后五声音阶 (D 大调五声: D4..A5)
     var PENTA_HZ = [293.66, 329.63, 369.99, 440.00, 493.88, 587.33, 659.25, 739.99, 880.00];
@@ -481,8 +485,8 @@
       startScheduler();
     }
 
-    // 1. 双层黄铜棘轮咔嗒 (30ms 节流 + ±5% 微抖 + 并发 <= 4 + >=5ms 安全起振斜坡)
-    function playBrassClick() {
+    // 1. 双层黄铜棘轮咔嗒 (30ms 节流 + ±5% 微抖 + 并发 <= 4 + >=5ms 安全起振斜坡，支持 0.2° 精密表冠细调音)
+    function playBrassClick(isFine) {
       if (!ctx || muted || bgPaused || ctx.state !== 'running') return;
       var nowMs = performance.now();
       if (nowMs - lastClickMs < 30) return;
@@ -504,20 +508,20 @@
       var bg = ctx.createGain();
 
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(2380 * pitchJitter, now);
-      osc.frequency.exponentialRampToValueAtTime(1440 * pitchJitter, now + 0.018);
+      osc.frequency.setValueAtTime((isFine ? 2760 : 2380) * pitchJitter, now);
+      osc.frequency.exponentialRampToValueAtTime((isFine ? 1740 : 1440) * pitchJitter, now + (isFine ? 0.015 : 0.018));
 
       body.type = 'triangle';
-      body.frequency.setValueAtTime(270 * pitchJitter, now);
-      body.frequency.exponentialRampToValueAtTime(165 * pitchJitter, now + 0.016);
+      body.frequency.setValueAtTime((isFine ? 320 : 270) * pitchJitter, now);
+      body.frequency.exponentialRampToValueAtTime((isFine ? 195 : 165) * pitchJitter, now + 0.015);
 
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.28, now + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+      g.gain.linearRampToValueAtTime(isFine ? 0.21 : 0.28, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (isFine ? 0.019 : 0.022));
 
       bg.gain.setValueAtTime(0.0001, now);
-      bg.gain.linearRampToValueAtTime(0.10, now + 0.005);
-      bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.020);
+      bg.gain.linearRampToValueAtTime(isFine ? 0.07 : 0.10, now + 0.005);
+      bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
 
       osc.connect(g);
       body.connect(bg);
@@ -534,16 +538,16 @@
         ns.buffer = pinkBuffer;
         var bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.value = 3400 * pitchJitter;
-        bp.Q.value = 3.0;
+        bp.frequency.value = (isFine ? 4150 : 3400) * pitchJitter;
+        bp.Q.value = isFine ? 3.8 : 3.0;
         var ng = ctx.createGain();
         ng.gain.setValueAtTime(0.0001, now);
-        ng.gain.linearRampToValueAtTime(0.13, now + 0.005);
-        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
+        ng.gain.linearRampToValueAtTime(isFine ? 0.095 : 0.13, now + 0.005);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.017);
         ns.connect(bp);
         bp.connect(ng);
         ng.connect(sfxBus);
-        ns.start(now, Math.random() * 2.5, 0.028);
+        ns.start(now, Math.random() * 2.5, 0.026);
         ns.onended = function () { try { ns.disconnect(); bp.disconnect(); ng.disconnect(); } catch (_) {} };
       }
 
@@ -554,6 +558,36 @@
         if (ix >= 0) activeClicks.splice(ix, 1);
         try { osc.disconnect(); body.disconnect(); g.disconnect(); bg.disconnect(); } catch (_) {}
       };
+    }
+
+    // 1B. 物理特征角（30°/45°/60°/90°/布鲁斯特角）黄铜卡榫微阻尼咔哒
+    function playDetentClick() {
+      if (!ctx || muted || bgPaused || ctx.state !== 'running') return;
+      var nowMs = performance.now();
+      if (nowMs - lastDetentMs < 50) return;
+      lastDetentMs = nowMs;
+      var now = ctx.currentTime;
+
+      var freqs = [1680, 2520, 420];
+      var vols = [0.22, 0.11, 0.12];
+      var durs = [0.048, 0.036, 0.030];
+      for (var i = 0; i < 3; i++) {
+        (function (f, v, d) {
+          var o = ctx.createOscillator();
+          var g = ctx.createGain();
+          o.type = i === 2 ? 'triangle' : 'sine';
+          o.frequency.setValueAtTime(f, now);
+          o.frequency.exponentialRampToValueAtTime(f * 0.88, now + d);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(v, now + 0.005);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + d);
+          o.connect(g);
+          g.connect(sfxBus);
+          o.start(now);
+          o.stop(now + d + 0.012);
+          o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (_) {} };
+        })(freqs[i], vols[i], durs[i]);
+      }
     }
 
     // 2. 摆件移位与玻璃轻放老胡桃木桌
@@ -679,6 +713,88 @@
           o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (_) {} };
         })(ratios[i], i);
       }
+    }
+
+    // 5B. 近靶 35px 生命预热轻灵泛音（八音盒/风铃星点预览）
+    function playPrewarmHarmonic() {
+      if (!ctx || muted || bgPaused || ctx.state !== 'running') return;
+      var nowMs = performance.now();
+      if (nowMs - lastPrewarmMs < 850) return;
+      lastPrewarmMs = nowMs;
+      var now = ctx.currentTime;
+      var freqs = [1174.66, 1760.0];
+      for (var i = 0; i < freqs.length; i++) {
+        (function (f, idx) {
+          var t = now + idx * 0.045;
+          var o = ctx.createOscillator();
+          var g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.065, t + 0.014);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+          o.connect(g);
+          g.connect(cueBus);
+          o.start(t);
+          o.stop(t + 0.50);
+          o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (_) {} };
+        })(freqs[i], i);
+      }
+    }
+
+    // 5C. 光学临界奇观触发瞬间（布鲁斯特消光 / 焦散点燃 / 注水破全反射）晶莹谐振泛音
+    function playMiracleHarmonic() {
+      if (!ctx || muted || bgPaused || ctx.state !== 'running') return;
+      var nowMs = performance.now();
+      if (nowMs - lastMiracleMs < 900) return;
+      lastMiracleMs = nowMs;
+      var now = ctx.currentTime;
+      var notes = [880.0, 1318.51, 1760.0];
+      for (var i = 0; i < notes.length; i++) {
+        (function (f, idx) {
+          var t = now + idx * 0.022;
+          var o = ctx.createOscillator();
+          var g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(idx === 0 ? 0.17 : (idx === 1 ? 0.13 : 0.09), t + 0.009);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.78);
+          o.connect(g);
+          g.connect(cueBus);
+          o.start(t);
+          o.stop(t + 0.85);
+          o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (_) {} };
+        })(notes[i], i);
+      }
+    }
+
+    // 6A-0. 橘猫受光第一段（前 0.35s 警觉抖耳 + 轻声警告喵）
+    function playCatWarnMeow() {
+      if (!ctx || muted || bgPaused || ctx.state !== 'running') return;
+      var nowMs = performance.now();
+      if (nowMs - lastCatWarnMs < 950) return;
+      lastCatWarnMs = nowMs;
+      var now = ctx.currentTime;
+      var o = ctx.createOscillator();
+      var bp = ctx.createBiquadFilter();
+      var g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(560, now);
+      o.frequency.linearRampToValueAtTime(720, now + 0.065);
+      o.frequency.exponentialRampToValueAtTime(510, now + 0.17);
+      bp.type = 'bandpass';
+      bp.frequency.value = 1280;
+      bp.Q.value = 1.7;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.15, now + 0.020);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+      o.connect(bp);
+      bp.connect(g);
+      g.connect(sfxBus);
+      o.start(now);
+      o.stop(now + 0.22);
+      o.onended = function () { try { o.disconnect(); bp.disconnect(); g.disconnect(); } catch (_) {} };
     }
 
     // 6A. 橘猫轻拍百叶帘（5 片木百叶哗啦 + 傲娇轻喵颤音）
@@ -1034,13 +1150,13 @@
       else playSoftAlert();
     }
 
-    // 7. 通关大调九和弦玻璃风铃 (Dmaj9: D5, F#5, A5, C#6, E6)
+    // 7. 通关大调九和弦玻璃风铃 + 玻璃琴泛音尾韵 (Dmaj9: D5, F#5, A5, C#6, E6 + 高八度泛音)
     function playClearChord() {
       if (!ctx || muted || bgPaused || ctx.state !== 'running') return;
       var now = ctx.currentTime;
       if (musicDuck) {
         musicDuck.gain.setTargetAtTime(0.32, now, 0.04);
-        musicDuck.gain.setTargetAtTime(1.0, now + 1.85, 0.40);
+        musicDuck.gain.setTargetAtTime(1.0, now + 2.05, 0.42);
       }
       var notes = [587.33, 739.99, 880.00, 1108.73, 1318.51];
       for (var i = 0; i < notes.length; i++) {
@@ -1052,13 +1168,32 @@
           o.frequency.setValueAtTime(freq, t);
           g.gain.setValueAtTime(0.0001, t);
           g.gain.linearRampToValueAtTime(idx === 0 ? 0.24 : 0.20, t + 0.016);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + 1.55);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
           o.connect(g);
           g.connect(cueBus);
           o.start(t);
-          o.stop(t + 1.64);
+          o.stop(t + 1.74);
           o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (_) {} };
-        })(notes[i], i * 0.075, i);
+        })(notes[i], i * 0.072, i);
+      }
+      // 玻璃琴高八度泛音尾韵 (D6 & A6 柔起柔落)
+      var tails = [{ f: 1174.66, d: 0.34, v: 0.11 }, { f: 1760.00, d: 0.44, v: 0.07 }];
+      for (var k = 0; k < tails.length; k++) {
+        (function (tl) {
+          var t = now + tl.d;
+          var o = ctx.createOscillator();
+          var g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(tl.f, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(tl.v, t + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 1.75);
+          o.connect(g);
+          g.connect(cueBus);
+          o.start(t);
+          o.stop(t + 1.84);
+          o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (_) {} };
+        })(tails[k]);
       }
     }
 
@@ -1115,10 +1250,14 @@
       pauseForBackground: pauseForBackground,
       resumeFromBackground: resumeFromBackground,
       playBrassClick: playBrassClick,
+      playDetentClick: playDetentClick,
       playWoodTap: playWoodTap,
       playWaterPour: playWaterPour,
       playGlassChime: playGlassChime,
       playChargeStep: playChargeStep,
+      playPrewarmHarmonic: playPrewarmHarmonic,
+      playMiracleHarmonic: playMiracleHarmonic,
+      playCatWarnMeow: playCatWarnMeow,
       playCatBlindClatter: playCatBlindClatter,
       playPaperCrackle: playPaperCrackle,
       playPufferBubbles: playPufferBubbles,

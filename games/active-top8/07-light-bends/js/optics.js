@@ -16,7 +16,7 @@
   var MAX_DEPTH = 20;
   var MIN_INTENSITY = 0.01;
   var MAX_SEGS = 512;
-  var MAX_QUEUE = 128;
+  var MAX_QUEUE = 192;
 
   // 波段枚举: 0=白光, 1=红(656nm), 2=绿(546nm), 3=蓝(450nm)
   var BAND_WHITE = 0;
@@ -54,6 +54,7 @@
       segCount: 0,
       // 交点特效缓冲: x, y, nx, ny, incDeg, refDeg, kind(1=reflect,2=refract,3=tir,4=leak,5=absorb,6=polarize,7=waterRefract), band
       hitData: new Float32Array(MAX_SEGS * 8),
+      hitItemIdx: new Int16Array(MAX_SEGS),
       hitCount: 0,
       // 抛物水流包络点: upper(x,y) & lower(x,y), length = (STREAM_STEPS + 1) * 4
       streamEnv: new Float32Array((STREAM_STEPS + 1) * 4),
@@ -67,6 +68,9 @@
       streamMinIncDeg: 90,
       // 焦散/靶标汇总统计
       maxChainDepth: 0,
+      opticalEvents: 0,
+      mediumMask: 1,
+      mediumCount: 1,
       ballFocusHits: 0,
       newspaperHits: 0,
       redBoxHit: false,
@@ -78,7 +82,13 @@
       orchidHit: false,
       mainTargetHit: false,
       mainTargetCount: 0,
+      pothosHit: false,
+      windmillHit: false,
+      catCurtainHit: false,
       chimeHit: false,
+      sandboxChimeMask: 0,
+      sandboxChimeHits: 0,
+      targetWarmth: new Float32Array(8),
       hazardType: '',
       // 实时可读物理遥测（纯中文界面使用）
       telemetry: {
@@ -91,12 +101,14 @@
         glarePct: 0,
         orchidPct: 0,
         focusCount: 0,
+        pothosCount: 0,
         streamBounces: 0,
         streamMinInc: 90,
         isBrewster: false,
         brewsterIncDeg: 0,
         anyOpticalHit: false,
         mirrorHit: false,
+        splitterHit: false,
         ballHit: false,
         prismHit: false,
         prismIncDeg: 0,
@@ -121,6 +133,21 @@
   var _qTail = 0;
   var _l2TargetSeen = new Uint8Array(32);
   var _l2HazardSeen = new Uint8Array(32);
+  var _l10PothosSeen = new Uint8Array(32);
+  var _primaryPrimSeen = new Uint8Array(64);
+
+  function recordPrimaryEvent(out, pIdx, band, flags, allowRepeat) {
+    if ((flags & 8) === 0) return;
+    if (allowRepeat || band === BAND_WHITE) {
+      out.opticalEvents++;
+      return;
+    }
+    var slot = (pIdx + 32) & 63;
+    if (!_primaryPrimSeen[slot]) {
+      _primaryPrimSeen[slot] = 1;
+      out.opticalEvents++;
+    }
+  }
 
   function qReset() {
     _qHead = 0;
@@ -167,9 +194,10 @@
     out.segCount++;
   }
 
-  function addHit(out, x, y, nx, ny, incDeg, refDeg, kind, band) {
+  function addHit(out, x, y, nx, ny, incDeg, refDeg, kind, band, itemIdx) {
     if (out.hitCount >= MAX_SEGS) return;
-    var i = out.hitCount * 8;
+    var idx = out.hitCount;
+    var i = idx * 8;
     out.hitData[i] = x;
     out.hitData[i + 1] = y;
     out.hitData[i + 2] = nx;
@@ -178,6 +206,7 @@
     out.hitData[i + 5] = refDeg;
     out.hitData[i + 6] = kind;
     out.hitData[i + 7] = band;
+    out.hitItemIdx[idx] = itemIdx !== undefined ? itemIdx : -1;
     out.hitCount++;
   }
 
@@ -248,10 +277,10 @@
   }
 
   // 预分配每帧解析图元表（零 GC 复用）
-  var MAX_PRIMS = 200;
+  var MAX_PRIMS = 260;
   // prim: ax, ay, bx, by, type, idx, nIn, nOut, aux1, aux2
   // type: 1=mirror, 2=blocker, 3=prismFace, 4=tankHyp, 5=tankWall, 6=waterSurface, 7=waterBottom,
-  //       8=polarizer, 9=beamSplitter, 10=streamUpper, 11=streamLower, 12=bottleWindow, 13=sphere(circle), 14=glassPrismFace
+  //       8=polarizer, 9=beamSplitter, 10=streamUpper, 11=streamLower, 12=bottleWindow, 13=sphere(circle), 14=glassPrismFace, 15=catCurtain
   var _primF = new Float32Array(MAX_PRIMS * 10);
   var _primCount = 0;
 
@@ -373,6 +402,12 @@
         s = Math.sin(ang);
         hl = item.halfLen || 32;
         pushPrim(pos.x - c * hl, pos.y - s * hl, pos.x + c * hl, pos.y + s * hl, 1, i, 1, 1, ang, 0);
+      } else if (item.kind === 'beamSplitter') {
+        ang = (state[item.angKey] !== undefined ? state[item.angKey] : item.angDefault) * DEG;
+        c = Math.cos(ang);
+        s = Math.sin(ang);
+        hl = item.halfLen || 34;
+        pushPrim(pos.x - c * hl, pos.y - s * hl, pos.x + c * hl, pos.y + s * hl, 9, i, item.ratio || 0.5, 0, ang, 0);
       } else if (item.kind === 'waterBall') {
         var filled = state[item.fillKey] !== undefined ? !!state[item.fillKey] : true;
         // 即使放水也记录圆体，但折射率=1.00（薄空气壳不聚光）
@@ -479,6 +514,36 @@
         pushPrim(st.x1, st.y1, st.x2, st.y2, 2, -1 - i, 1, 1, 0, 0);
       }
     }
+
+    // 实体胡桃木搁板全部设为真实遮光体（上下表面+左右端面，杜绝光束穿木板）
+    var shelves = level.shelves || [];
+    for (i = 0; i < shelves.length; i++) {
+      var sh = shelves[i];
+      if (sh.noBlock) continue;
+      var sy1 = sh.y + 1;
+      var sy2 = sh.y + 9;
+      pushPrim(sh.x1, sy1, sh.x2, sy1, 2, -500 - i, 1, 1, 0, 0);
+      pushPrim(sh.x1, sy2, sh.x2, sy2, 2, -500 - i, 1, 1, 0, 0);
+      pushPrim(sh.x1, sy1, sh.x1, sy2, 2, -500 - i, 1, 1, 0, 0);
+      pushPrim(sh.x2, sy1, sh.x2, sy2, 2, -500 - i, 1, 1, 0, 0);
+    }
+
+    // 橘猫惊醒拉下木片百叶帘后，百叶帘成为真实遮光体（完整护住猫身，消除光线穿模）
+    if (state._catCurtain && level.hazards) {
+      for (i = 0; i < level.hazards.length; i++) {
+        var hz = level.hazards[i];
+        if (hz.kind === 'cat') {
+          var cx1 = hz.x - 24;
+          var cx2 = hz.x + 24;
+          var cy1 = hz.y - 29;
+          var cy2 = hz.y + 18;
+          pushPrim(cx1, cy1, cx2, cy1, 15, -600 - i, 1, 1, 0, 0);
+          pushPrim(cx1, cy2, cx2, cy2, 15, -600 - i, 1, 1, 0, 0);
+          pushPrim(cx1, cy1, cx1, cy2, 15, -600 - i, 1, 1, 0, 0);
+          pushPrim(cx2, cy1, cx2, cy2, 15, -600 - i, 1, 1, 0, 0);
+        }
+      }
+    }
   }
 
   // 射线与舞台外框求交（避免射线无限延伸）
@@ -569,6 +634,10 @@
     out.streamBounces = 0;
     out.streamMinIncDeg = 90;
     out.maxChainDepth = 0;
+    out.opticalEvents = 0;
+    out.mediumMask = 1;
+    out.mediumCount = 1;
+    for (var psi = 0; psi < 64; psi++) _primaryPrimSeen[psi] = 0;
     out.ballFocusHits = 0;
     out.newspaperHits = 0;
     out.redBoxHit = false;
@@ -580,7 +649,13 @@
     out.orchidHit = false;
     out.mainTargetHit = false;
     out.mainTargetCount = 0;
+    out.pothosHit = false;
+    out.windmillHit = false;
+    out.catCurtainHit = false;
     out.chimeHit = false;
+    out.sandboxChimeMask = 0;
+    out.sandboxChimeHits = 0;
+    for (var twi = 0; twi < 8; twi++) out.targetWarmth[twi] = 0;
     out.hazardType = '';
 
     var tel = out.telemetry;
@@ -593,12 +668,14 @@
     tel.glarePct = 0;
     tel.orchidPct = 0;
     tel.focusCount = 0;
+    tel.pothosCount = 0;
     tel.streamBounces = 0;
     tel.streamMinInc = 90;
     tel.isBrewster = false;
     tel.brewsterIncDeg = 0;
     tel.anyOpticalHit = false;
     tel.mirrorHit = false;
+    tel.splitterHit = false;
     tel.ballHit = false;
     tel.prismHit = false;
     tel.prismIncDeg = 0;
@@ -628,12 +705,14 @@
       var px = -sdy;
       var py = sdx;
       var halfIdx = (count - 1) * 0.5;
+      var primaryIdx = Math.floor(halfIdx);
       for (var rIdx = 0; rIdx < count; rIdx++) {
         var off = (rIdx - halfIdx) * spacing;
         var ox = src.x + px * off;
         var oy = src.y + py * off;
+        var baseFlags = (rIdx === primaryIdx) ? 8 : 0;
         // 自然光 polS = 0.5, polP = 0.5, polMode = 0
-        qPush(ox, oy, sdx, sdy, BAND_WHITE, 1.0, 0.5, 0.5, 0, 0, 0, N_AIR, sIdx, sIdx * 32 + rIdx, 0);
+        qPush(ox, oy, sdx, sdy, BAND_WHITE, 1.0, 0.5, 0.5, 0, 0, 0, N_AIR, sIdx, sIdx * 32 + rIdx, baseFlags);
       }
     }
 
@@ -747,7 +826,8 @@
         var rx = dx + 2 * cosI * nx;
         var ry = dy + 2 * cosI * ny;
         var iDeg = Math.acos(clamp(cosI, 0, 1)) * RAD;
-        addHit(out, hx, hy, nx, ny, iDeg, iDeg, 1, band);
+        addHit(out, hx, hy, nx, ny, iDeg, iDeg, 1, band, pIdx);
+        recordPrimaryEvent(out, pIdx, band, flags, false);
         tel.anyOpticalHit = true;
         if (pIdx >= 0) tel.mirrorHit = true;
         if (tel.incDeg === 0) {
@@ -757,8 +837,12 @@
         }
         qPush(hx + rx * EPS, hy + ry * EPS, rx, ry, band, intensity * 0.98, polS, polP, polMode, polAngleRad, depth + 1, curN, tag, rayId, flags);
       } else if (type === 2) {
-        // 不透明黑卡 / 挡板吸收
-        addHit(out, hx, hy, nx, ny, 0, 0, 5, band);
+        // 不透明黑卡 / 挡板 / 胡桃木搁板吸收
+        addHit(out, hx, hy, nx, ny, 0, 0, 5, band, pIdx);
+      } else if (type === 15) {
+        // 橘猫拉下的木片百叶帘（真实遮光吸收并维持惊醒态）
+        out.catCurtainHit = true;
+        addHit(out, hx, hy, nx, ny, 0, 0, 5, band, pIdx);
       } else if (type === 13) {
         // 圆水球（双球面折射）
         var isFilled = by > 0.5;
@@ -769,15 +853,17 @@
           qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_AIR, tag, rayId, flags);
         } else {
           // 判断入球还是出球：外法线指向圆外，若 dot(D, N) < 0 则从空气入水
+          out.mediumMask |= 2;
+          recordPrimaryEvent(out, pIdx, band, flags, true);
           var entering = (dx * nx + dy * ny) < 0;
           var n1 = entering ? N_AIR : N_WATER;
           var n2 = entering ? N_WATER : N_AIR;
           var resB = solveFresnel(dx, dy, nx, ny, n1, n2);
           if (resB.tir) {
-            addHit(out, hx, hy, resB.nx, resB.ny, resB.incDeg, resB.incDeg, 3, band);
+            addHit(out, hx, hy, resB.nx, resB.ny, resB.incDeg, resB.incDeg, 3, band, pIdx);
             qPush(hx + resB.rx * EPS * 3, hy + resB.ry * EPS * 3, resB.rx, resB.ry, band, intensity * 0.9, polS, polP, polMode, polAngleRad, depth + 1, n1, tag, rayId, flags);
           } else {
-            addHit(out, hx, hy, resB.nx, resB.ny, resB.incDeg, resB.refDeg, 2, band);
+            addHit(out, hx, hy, resB.nx, resB.ny, resB.incDeg, resB.refDeg, 2, band, pIdx);
             var outFlags = entering ? flags : (flags | 1);
             qPush(hx + resB.tx * EPS * 3, hy + resB.ty * EPS * 3, resB.tx, resB.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, n2, tag, rayId, outFlags);
           }
@@ -791,6 +877,7 @@
         // 用三棱镜中心 (aux1, aux2) 判定外法线方向
         tel.anyOpticalHit = true;
         tel.prismHit = true;
+        out.mediumMask |= 8;
         var midX = 0.5 * (ax + bx) - aux1;
         var midY = 0.5 * (ay + by) - aux2;
         if (nx * midX + ny * midY < 0) {
@@ -799,13 +886,14 @@
         }
         var pEnter = (dx * nx + dy * ny) < 0;
         if (pEnter && band === BAND_WHITE) {
+          recordPrimaryEvent(out, pIdx, band, flags, true);
           // 拆分为红、绿、蓝三波段独立追踪
           for (var b = BAND_RED; b <= BAND_BLUE; b++) {
             var resP = solveFresnel(dx, dy, nx, ny, N_AIR, N_FLINT[b]);
             if (!resP.tir) {
               qPush(hx + resP.tx * EPS * 4, hy + resP.ty * EPS * 4, resP.tx, resP.ty, b, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, N_FLINT[b], tag, rayId, flags);
               if (b === BAND_GREEN) {
-                addHit(out, hx, hy, resP.nx, resP.ny, resP.incDeg, resP.refDeg, 2, b);
+                addHit(out, hx, hy, resP.nx, resP.ny, resP.incDeg, resP.refDeg, 2, b, pIdx);
                 tel.incDeg = resP.incDeg;
                 tel.refDeg = resP.refDeg;
                 tel.prismIncDeg = resP.incDeg;
@@ -820,29 +908,37 @@
           var pn2 = pEnter ? nGlass : N_AIR;
           var resP2 = solveFresnel(dx, dy, nx, ny, pn1, pn2);
           if (pEnter && tel.prismIncDeg === 0) tel.prismIncDeg = resP2.incDeg;
+          if ((flags & 8) !== 0 && (band === BAND_WHITE || band === BAND_GREEN)) {
+            out.opticalEvents++;
+          }
           if (resP2.tir) {
-            addHit(out, hx, hy, resP2.nx, resP2.ny, resP2.incDeg, resP2.incDeg, 3, band);
+            addHit(out, hx, hy, resP2.nx, resP2.ny, resP2.incDeg, resP2.incDeg, 3, band, pIdx);
             qPush(hx + resP2.rx * EPS * 4, hy + resP2.ry * EPS * 4, resP2.rx, resP2.ry, band, intensity * 0.92, polS, polP, polMode, polAngleRad, depth + 1, pn1, tag, rayId, flags);
           } else {
-            addHit(out, hx, hy, resP2.nx, resP2.ny, resP2.incDeg, resP2.refDeg, 2, band);
+            addHit(out, hx, hy, resP2.nx, resP2.ny, resP2.incDeg, resP2.refDeg, 2, band, pIdx);
             qPush(hx + resP2.tx * EPS * 4, hy + resP2.ty * EPS * 4, resP2.tx, resP2.ty, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, pn2, tag, rayId, flags);
           }
         }
       } else if (type === 14) {
         // 45° 玻璃砖直角边（入射/出射）
+        out.mediumMask |= 4;
+        if (nOut > 1.2) out.mediumMask |= 2;
         // 若当前在空气/水(curN < 1.45)则进入玻璃，否则离开玻璃
         var gEnter = curN < 1.45;
         var gn1 = gEnter ? curN : nIn;
         var gn2 = gEnter ? nIn : nOut;
         var resG = solveFresnel(dx, dy, nx, ny, gn1, gn2);
         if (resG.tir) {
-          addHit(out, hx, hy, resG.nx, resG.ny, resG.incDeg, resG.incDeg, 3, band);
+          addHit(out, hx, hy, resG.nx, resG.ny, resG.incDeg, resG.incDeg, 3, band, pIdx);
           qPush(hx + resG.rx * EPS * 4, hy + resG.ry * EPS * 4, resG.rx, resG.ry, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, gn1, tag, rayId, flags);
         } else {
           qPush(hx + resG.tx * EPS * 4, hy + resG.ty * EPS * 4, resG.tx, resG.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, gn2, tag, rayId, flags);
         }
       } else if (type === 4) {
         // 45° 玻璃砖斜边（临界角全内反射 / 倒水破全反射）
+        out.mediumMask |= 4;
+        if (nOut > 1.2) out.mediumMask |= 2;
+        recordPrimaryEvent(out, pIdx, band, flags, true);
         var th1 = curN > 1.45 ? N_CROWN : nOut;
         var th2 = curN > 1.45 ? nOut : N_CROWN;
         var resH = solveFresnel(dx, dy, nx, ny, th1, th2);
@@ -855,14 +951,14 @@
         tel.mediumN = nOut;
         tel.critDeg = critH;
         if (resH.tir) {
-          addHit(out, hx, hy, resH.nx, resH.ny, resH.incDeg, resH.incDeg, 3, band);
+          addHit(out, hx, hy, resH.nx, resH.ny, resH.incDeg, resH.incDeg, 3, band, pIdx);
           tel.refDeg = resH.incDeg;
           tel.eventKind = 3;
           tel.tankRefDeg = resH.incDeg;
           tel.tankEventKind = 3;
           qPush(hx + resH.rx * EPS * 4, hy + resH.ry * EPS * 4, resH.rx, resH.ry, band, intensity * 0.98, polS, polP, polMode, polAngleRad, depth + 1, th1, tag, rayId, flags);
         } else {
-          addHit(out, hx, hy, resH.nx, resH.ny, resH.incDeg, resH.refDeg, 2, band);
+          addHit(out, hx, hy, resH.nx, resH.ny, resH.incDeg, resH.refDeg, 2, band, pIdx);
           tel.refDeg = resH.refDeg;
           tel.eventKind = 2;
           tel.tankRefDeg = resH.refDeg;
@@ -871,16 +967,20 @@
         }
       } else if (type === 5 || type === 7) {
         // 水槽侧壁 / 水槽底壁（水 -> 空气折射）
+        out.mediumMask |= 2;
         var wEnter = curN < 1.15;
         var wn1 = wEnter ? N_AIR : N_WATER;
         var wn2 = wEnter ? N_WATER : N_AIR;
         var resW = solveFresnel(dx, dy, nx, ny, wn1, wn2);
         if (!resW.tir) {
-          addHit(out, hx, hy, resW.nx, resW.ny, resW.incDeg, resW.refDeg, 2, band);
+          recordPrimaryEvent(out, pIdx, band, flags, true);
+          addHit(out, hx, hy, resW.nx, resW.ny, resW.incDeg, resW.refDeg, 2, band, pIdx);
           qPush(hx + resW.tx * EPS * 4, hy + resW.ty * EPS * 4, resW.tx, resW.ty, band, intensity * 0.97, polS, polP, polMode, polAngleRad, depth + 1, wn2, tag, rayId, flags);
         }
       } else if (type === 6) {
         // 鱼缸水面 / 静水托盘水面 (菲涅耳反射 + 斯涅尔折射)
+        out.mediumMask |= 2;
+        recordPrimaryEvent(out, pIdx, band, flags, true);
         var sEnter = curN < 1.15;
         var sn1 = sEnter ? N_AIR : N_WATER;
         var sn2 = sEnter ? N_WATER : N_AIR;
@@ -896,11 +996,11 @@
         tel.mediumN = N_WATER;
         tel.critDeg = Math.asin(N_AIR / N_WATER) * RAD;
         if (resS.tir) {
-          addHit(out, hx, hy, resS.nx, resS.ny, resS.incDeg, resS.incDeg, 3, band);
+          addHit(out, hx, hy, resS.nx, resS.ny, resS.incDeg, resS.incDeg, 3, band, pIdx);
           qPush(hx + resS.rx * EPS * 4, hy + resS.ry * EPS * 4, resS.rx, resS.ry, band, intensity * 0.95, polS, polP, polMode, polAngleRad, depth + 1, sn1, tag, rayId, flags);
         } else {
           // 仅静水托盘 (aux1 > 0.5) 标识 kind=7 以便法线尺精准标亮布鲁斯特角 53.1°；鱼缸(aux1===0)为常规水面折射
-          addHit(out, hx, hy, resS.nx, resS.ny, resS.incDeg, resS.refDeg, (sEnter && aux1 > 0.5) ? 7 : 2, band);
+          addHit(out, hx, hy, resS.nx, resS.ny, resS.incDeg, resS.refDeg, (sEnter && aux1 > 0.5) ? 7 : 2, band, pIdx);
           if (aux1 > 0.5 && sEnter && Math.abs(resS.incDeg - 53.13) <= 1.5 && Math.abs(resS.incDeg + resS.refDeg - 90) <= 2.5) {
             tel.isBrewster = true;
             tel.brewsterIncDeg = resS.incDeg;
@@ -957,7 +1057,7 @@
           tel.orchidPct = tel.transPct;
         }
 
-        addHit(out, hx, hy, nx, ny, nIn, outInt * 100, 6, band);
+        addHit(out, hx, hy, nx, ny, nIn, outInt * 100, 6, band, pIdx);
         // 即使极暗也允许眩光路推进一小步以便判断是否命中画卷，其他则按阈值截断
         if (outInt >= 0.0005 || tag === 101) {
           qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, Math.max(outInt, tag === 101 ? 0.012 : 0), outInt, 0, 1, axisRad, depth + 1, curN, tag, rayId, flags);
@@ -971,16 +1071,27 @@
         var cosBS = -(dx * nx + dy * ny);
         var bsRx = dx + 2 * cosBS * nx;
         var bsRy = dy + 2 * cosBS * ny;
-        addHit(out, hx, hy, nx, ny, Math.acos(clamp(cosBS, 0, 1)) * RAD, Math.acos(clamp(cosBS, 0, 1)) * RAD, 1, band);
-        // 透射直行进水瓶
-        qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, tag, rayId, flags);
-        // 反射下折进偏振支路
-        qPush(hx + bsRx * EPS * 4, hy + bsRy * EPS * 4, bsRx, bsRy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, 202, rayId, flags);
+        var bsDeg = Math.acos(clamp(cosBS, 0, 1)) * RAD;
+        tel.anyOpticalHit = true;
+        tel.splitterHit = true;
+        if (tel.incDeg === 0) {
+          tel.incDeg = bsDeg;
+          tel.refDeg = bsDeg;
+          tel.eventKind = 1;
+        }
+        addHit(out, hx, hy, nx, ny, bsDeg, bsDeg, 1, band, pIdx);
+        recordPrimaryEvent(out, pIdx, band, flags, true);
+        // 透射直行分支
+        qPush(hx + dx * EPS * 4, hy + dy * EPS * 4, dx, dy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, tag, rayId, flags | 2);
+        // 反射折向分支
+        qPush(hx + bsRx * EPS * 4, hy + bsRy * EPS * 4, bsRx, bsRy, band, intensity * 0.65, polS * 0.65, polP * 0.65, polMode, polAngleRad, depth + 1, curN, 202, rayId, flags | 4);
       } else if (type === 12) {
         // 矿泉水瓶进光窗 -> 直接引入喷口水中
         // 保持入射倾角平缓入水柱（微折射进入水体）
         tel.anyOpticalHit = true;
         tel.bottleHit = true;
+        out.mediumMask |= 2;
+        recordPrimaryEvent(out, pIdx, band, flags, true);
         var bEnter = solveFresnel(dx, dy, -1, 0, N_AIR, N_WATER);
         var wDx = bEnter.tx;
         var wDy = bEnter.ty;
@@ -1004,7 +1115,9 @@
           if (resSt.tir) {
             out.streamBounces++;
             tel.streamBounces = out.streamBounces;
-            addHit(out, hx, hy, resSt.nx, resSt.ny, resSt.incDeg, resSt.incDeg, 3, band);
+            out.mediumMask |= 2;
+            recordPrimaryEvent(out, -200, band, flags, true);
+            addHit(out, hx, hy, resSt.nx, resSt.ny, resSt.incDeg, resSt.incDeg, 3, band, -200);
             // 沿内法线微推 0.04px 彻底防折线拐角缝隙穿出
             qPush(hx + resSt.rx * EPS * 4 + resSt.nx * 0.04, hy + resSt.ry * EPS * 4 + resSt.ny * 0.04, resSt.rx, resSt.ry, band, intensity * 0.96, polS, polP, polMode, polAngleRad, depth + 1, N_WATER, 303, rayId, flags);
           } else {
@@ -1012,12 +1125,21 @@
             out.streamLeaked = true;
             out.streamLeakX = hx;
             out.streamLeakY = hy;
-            addHit(out, hx, hy, resSt.nx, resSt.ny, resSt.incDeg, resSt.refDeg, 4, band);
+            addHit(out, hx, hy, resSt.nx, resSt.ny, resSt.incDeg, resSt.refDeg, 4, band, -200);
             qPush(hx + resSt.tx * EPS * 4, hy + resSt.ty * EPS * 4, resSt.tx, resSt.ty, band, intensity * 0.85, polS, polP, polMode, polAngleRad, depth + 1, N_AIR, 304, rayId, flags);
           }
         }
       }
     }
+
+    // 统计经过介质种类数
+    var medBits = out.mediumMask;
+    var medCnt = 0;
+    while (medBits) {
+      medCnt += (medBits & 1);
+      medBits >>= 1;
+    }
+    out.mediumCount = medCnt || 1;
 
     // 评估所有目标、隐患与三星风铃彩蛋
     evaluateObjectives(level, state, out);
@@ -1027,9 +1149,9 @@
   function evaluateObjectives(level, state, out) {
     var segs = out.segData;
     var nSegs = out.segCount;
-    var i, x1, y1, x2, y2, band, inten, dSq;
+    var i, x1, y1, x2, y2, band, dSq;
 
-    // 1. 彩蛋风铃检测
+    // 1. 彩蛋风铃检测（含自由窗台可放置多枚玻璃风铃靶标）
     if (level.chime) {
       var ch = level.chime;
       var chR2 = ch.r * ch.r;
@@ -1040,6 +1162,25 @@
         if (dSq <= chR2) {
           out.chimeHit = true;
           break;
+        }
+      }
+    }
+    if (level.isSandbox && level.items) {
+      for (var ci = 0; ci < level.items.length && ci < 30; ci++) {
+        var cIt = level.items[ci];
+        if (cIt.kind !== 'chimeTarget') continue;
+        var cPos = getItemPos(cIt, state);
+        var cR = cIt.r || 18;
+        var cR2 = cR * cR;
+        for (i = 0; i < nSegs; i++) {
+          var cb = i * 10;
+          if (segs[cb + 5] < 0.08) continue;
+          if (pointToSegDistSq(cPos.x, cPos.y, segs[cb], segs[cb + 1], segs[cb + 2], segs[cb + 3]) <= cR2) {
+            out.sandboxChimeMask |= (1 << ci);
+            out.sandboxChimeHits++;
+            out.chimeHit = true;
+            break;
+          }
         }
       }
     }
@@ -1061,6 +1202,9 @@
         if (pointToSegDistSq(h1.x, h1.y, segs[k], segs[k + 1], segs[k + 2], segs[k + 3]) <= hR2) {
           out.hazardType = 'cat';
         }
+      }
+      if (out.catCurtainHit) {
+        out.hazardType = 'cat';
       }
     } else if (mode === 'l2_ball') {
       // 严格只统计真正经满水圆球折射聚焦射出的独立光线（每束源光至多计 1 次，永不超过 13/13）
@@ -1119,7 +1263,6 @@
       }
     } else if (mode === 'l4_stream') {
       var basin = level.targets[0];
-      var v0 = state.v0 !== undefined ? state.v0 : 62;
       var hitBasinRay = false;
       for (i = 0; i < nSegs; i++) {
         var k4 = i * 10;
@@ -1152,11 +1295,12 @@
           if (filled5) out.hazardType = 'puffer';
         }
       }
-    } else if (mode === 'l6_prism') {
+    } else if (mode === 'l6_prism' || mode === 'l9_rainbow') {
       var boxT = level.targets[0];
       var algT = level.targets[1];
       for (i = 0; i < nSegs; i++) {
         var k6 = i * 10;
+        if (segs[k6 + 5] < 0.08) continue;
         x1 = segs[k6]; y1 = segs[k6 + 1]; x2 = segs[k6 + 2]; y2 = segs[k6 + 3];
         band = segs[k6 + 4] | 0;
         if (segIntersectsVerticalWindow(x1, y1, x2, y2, boxT.x, boxT.yMin, boxT.yMax)) {
@@ -1178,7 +1322,6 @@
       for (i = 0; i < nSegs; i++) {
         var k7 = i * 10;
         x1 = segs[k7]; y1 = segs[k7 + 1]; x2 = segs[k7 + 2]; y2 = segs[k7 + 3];
-        inten = segs[k7 + 5];
         if (pointToSegDistSq(paintT.x, paintT.y, x1, y1, x2, y2) <= pR2) {
           out.glareHitPainting = true;
         }
@@ -1193,11 +1336,101 @@
       var orchidGood = out.orchidHit && orchidI >= 0.40 && orchidI <= 0.60;
       if (out.orchidHit && orchidI > 0.70) {
         out.hazardType = 'orchid_bright';
-      } else if (out.glareHitPainting && out.glareResidual > 0.35 && state._touched) {
-        // 不在初始静置态乱弹窗，只作为高眩光状态视觉提示
       }
       out.mainTargetHit = glareClear && orchidGood;
-    } else if (mode === 'l8_finale') {
+    } else if (mode === 'l8_periscope') {
+      var t8 = level.targets[0];
+      var h8 = level.hazards && level.hazards[0];
+      var t8R2 = t8.r * t8.r;
+      var h8R2 = h8 ? h8.r * h8.r : 0;
+      for (i = 0; i < nSegs; i++) {
+        var k8p = i * 10;
+        if (segs[k8p + 5] < 0.1) continue;
+        x1 = segs[k8p]; y1 = segs[k8p + 1]; x2 = segs[k8p + 2]; y2 = segs[k8p + 3];
+        if (pointToSegDistSq(t8.x, t8.y, x1, y1, x2, y2) <= t8R2) {
+          out.mainTargetHit = true;
+        }
+        if (h8 && pointToSegDistSq(h8.x, h8.y, x1, y1, x2, y2) <= h8R2) {
+          out.hazardType = h8.kind;
+        }
+      }
+    } else if (mode === 'l10_split') {
+      // 半透分束片一分为二：透射支路过圆水球聚光转铜翅风车 + 反射支路经圆镜照亮北向绿萝
+      var tWind = level.targets[0];
+      var tPoth = level.targets[1];
+      var h10 = level.hazards && level.hazards[0];
+      var wR2 = tWind.r * tWind.r;
+      var p10R2 = tPoth.r * tPoth.r;
+      var h10R2 = h10 ? h10.r * h10.r : 0;
+      var ball10Filled = state.ball_filled !== false;
+      var rayCap10 = (level.sources[0] && level.sources[0].rayCount) ? level.sources[0].rayCount : 11;
+      var hitsW = 0;
+      var hitsP = 0;
+      var hitsH10 = 0;
+      for (var m10 = 0; m10 < 32; m10++) {
+        _l2TargetSeen[m10] = 0;
+        _l10PothosSeen[m10] = 0;
+        _l2HazardSeen[m10] = 0;
+      }
+      for (i = 0; i < nSegs; i++) {
+        var rid10 = out.segRayId[i];
+        if (rid10 < 0 || rid10 >= 32) continue;
+        var k10 = i * 10;
+        if (segs[k10 + 5] < 0.08) continue;
+        x1 = segs[k10]; y1 = segs[k10 + 1]; x2 = segs[k10 + 2]; y2 = segs[k10 + 3];
+        if ((out.segFlags[i] & 1) !== 0 && !_l2TargetSeen[rid10] && pointToSegDistSq(tWind.x, tWind.y, x1, y1, x2, y2) <= wR2) {
+          _l2TargetSeen[rid10] = 1;
+          hitsW++;
+        }
+        if ((out.segFlags[i] & 4) !== 0 && !_l10PothosSeen[rid10] && pointToSegDistSq(tPoth.x, tPoth.y, x1, y1, x2, y2) <= p10R2) {
+          _l10PothosSeen[rid10] = 1;
+          hitsP++;
+        }
+        if (h10 && !_l2HazardSeen[rid10] && pointToSegDistSq(h10.x, h10.y, x1, y1, x2, y2) <= h10R2) {
+          _l2HazardSeen[rid10] = 1;
+          hitsH10++;
+        }
+      }
+      hitsW = clamp(hitsW, 0, rayCap10);
+      hitsP = clamp(hitsP, 0, rayCap10);
+      out.ballFocusHits = hitsW;
+      out.telemetry.focusCount = hitsW;
+      out.telemetry.pothosCount = hitsP;
+      out.windmillHit = ball10Filled && hitsW >= 8;
+      out.pothosHit = hitsP >= 6;
+      if (h10 && hitsH10 >= 4) {
+        out.hazardType = h10.kind;
+      }
+      if (out.catCurtainHit) {
+        out.hazardType = 'cat';
+      }
+      out.mainTargetCount = (out.windmillHit ? 1 : 0) + (out.pothosHit ? 1 : 0);
+      out.mainTargetHit = out.windmillHit && out.pothosHit && !out.hazardType;
+    } else if (mode === 'l11_dual_water') {
+      // 串联玻璃砖全反射水槽 + 浅水折射鱼缸，避开白鸽与鼓腮河豚点亮水晶八音盒
+      var tBox11 = level.targets[0];
+      var hDove11 = level.hazards[0];
+      var hPuff11 = level.hazards[1];
+      var box11R2 = tBox11.r * tBox11.r;
+      var dove11R2 = hDove11.r * hDove11.r;
+      var fishFilled11 = state.fish_filled !== false;
+      var hitBox11 = false;
+      for (i = 0; i < nSegs; i++) {
+        var k11 = i * 10;
+        if (segs[k11 + 5] < 0.08) continue;
+        x1 = segs[k11]; y1 = segs[k11 + 1]; x2 = segs[k11 + 2]; y2 = segs[k11 + 3];
+        if (fishFilled11 && state.tankA_water && pointToSegDistSq(tBox11.x, tBox11.y, x1, y1, x2, y2) <= box11R2) {
+          hitBox11 = true;
+        }
+        if (pointToSegDistSq(hDove11.x, hDove11.y, x1, y1, x2, y2) <= dove11R2) {
+          out.hazardType = 'dove';
+        }
+        if (fishFilled11 && segIntersectsHorizontalWindow(x1, y1, x2, y2, hPuff11.y - 1, hPuff11.x - hPuff11.halfW, hPuff11.x + hPuff11.halfW)) {
+          out.hazardType = 'puffer';
+        }
+      }
+      out.mainTargetHit = hitBox11 && !out.hazardType;
+    } else if (mode === 'l12_finale' || mode === 'l8_finale') {
       var tBox = level.targets[0];
       var tAlg = level.targets[1];
       var tBas = level.targets[2];
@@ -1222,7 +1455,7 @@
             basinRayOk = true;
           }
         }
-        if (pointToSegDistSq(tOrc.x, tOrc.y, x1, y1, x2, y2) <= orcR2 && x1 > 100 && state.tank_filled) {
+        if (pointToSegDistSq(tOrc.x, tOrc.y, x1, y1, x2, y2) <= orcR2 && x1 > 130 && state.tank_filled) {
           orcHit = true;
         }
       }
@@ -1242,6 +1475,37 @@
       var countOk = (out.redBoxHit && !out.badBoxHit ? 1 : 0) + (out.algaeBlueHit ? 1 : 0) + (mossOk ? 1 : 0) + (orcOk ? 1 : 0);
       out.mainTargetCount = countOk;
       out.mainTargetHit = countOk === 4 && !out.badBoxHit;
+    }
+
+    // 3. 近靶 35px 生命预热感知（零 GC：计算光线到各主要靶标的最小距离）
+    var tArr = level.targets;
+    if (tArr && tArr.length > 0) {
+      var tLen = Math.min(8, tArr.length);
+      for (var ti = 0; ti < tLen; ti++) {
+        var tg = tArr[ti];
+        var tgx = tg.x !== undefined ? tg.x : (0.5 * (tg.xMin + tg.xMax));
+        var tgy = tg.y !== undefined ? tg.y : (0.5 * (tg.yMin + tg.yMax));
+        var coreR = tg.r || (tg.halfW ? tg.halfW : 16);
+        var outerR = coreR + 35;
+        var outerR2 = outerR * outerR;
+        var minD2 = outerR2 + 1;
+        for (i = 0; i < nSegs; i++) {
+          var kb = i * 10;
+          if (segs[kb + 5] < 0.08) continue;
+          var sb = segs[kb + 4] | 0;
+          if (tg.kind === 'algae' && sb !== BAND_BLUE && sb !== BAND_WHITE) continue;
+          if (tg.kind === 'darkbox' && sb !== BAND_RED) continue;
+          if (tg.kind === 'orchid' && segs[kb] < 130) continue;
+          var ds = pointToSegDistSq(tgx, tgy, segs[kb], segs[kb + 1], segs[kb + 2], segs[kb + 3]);
+          if (ds < minD2) minD2 = ds;
+        }
+        if (minD2 <= outerR2) {
+          var dist = Math.sqrt(minD2);
+          out.targetWarmth[ti] = clamp(1 - Math.max(0, dist - coreR) / 35, 0, 1);
+        } else {
+          out.targetWarmth[ti] = 0;
+        }
+      }
     }
   }
 

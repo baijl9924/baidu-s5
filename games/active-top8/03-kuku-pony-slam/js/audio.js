@@ -15,26 +15,122 @@
     NOTE.C6, NOTE.D6, NOTE.E6, NOTE.G6
   ];
 
-  // 32-step (2 bars of 16th notes) Swung C-Pentatonic Tailor Workshop Score at 118 BPM
+  // 128-step (8 bars of 16th notes) A - A' - B - C Swung C-Pentatonic Tailor Workshop Symphony at 118 BPM
+  // 100% locked to C-Major Pentatonic (C, D, E, G, A across all octaves — ZERO F or B dissonance!)
+  var TOTAL_BGM_STEPS = 128;
+
   var BASS_PATTERN = [
+    // Section A (Bars 1-2, steps 0..31): Playful morning workshop bounce
     NOTE.C3, 0, 0, NOTE.G2,  0, 0, NOTE.A2, 0,
     NOTE.G2, 0, NOTE.E2, 0,  NOTE.G2, 0, 0, 0,
     NOTE.A2, 0, 0, NOTE.E2,  0, 0, NOTE.D2, 0,
-    NOTE.G2, 0, NOTE.A2, 0,  NOTE.G2, 0, NOTE.E2, 0
+    NOTE.G2, 0, NOTE.A2, 0,  NOTE.G2, 0, NOTE.E2, 0,
+
+    // Section A' (Bars 3-4, steps 32..63): Lifted call-and-response answer
+    NOTE.C3, 0, 0, NOTE.E2,  0, 0, NOTE.G2, 0,
+    NOTE.A2, 0, NOTE.G2, 0,  NOTE.E2, 0, NOTE.G2, 0,
+    NOTE.D2, 0, 0, NOTE.A2,  0, 0, NOTE.G2, 0,
+    NOTE.C3, 0, NOTE.G2, 0,  NOTE.E2, 0, NOTE.D2, 0,
+
+    // Section B (Bars 5-6, steps 64..95): Warm lyrical bridge (relative A-pentatonic color)
+    NOTE.A2, 0, 0, NOTE.E2,  0, 0, NOTE.G2, 0,
+    NOTE.D2, 0, 0, NOTE.A2,  0, 0, NOTE.G2, 0,
+    NOTE.E2, 0, 0, NOTE.G2,  0, 0, NOTE.A2, 0,
+    NOTE.D2, 0, NOTE.E2, 0,  NOTE.G2, 0, NOTE.A2, 0,
+
+    // Section C (Bars 7-8, steps 96..127): Upbeat celebratory syncopated turnaround
+    NOTE.C3, 0, NOTE.G2, 0,  NOTE.A2, 0, NOTE.C3, 0,
+    NOTE.G2, 0, NOTE.E2, 0,  NOTE.D2, 0, NOTE.G2, 0,
+    NOTE.A2, 0, NOTE.C3, 0,  NOTE.D3, 0, NOTE.E3, 0,
+    NOTE.G2, 0, NOTE.A2, NOTE.G2,  NOTE.E2, 0, NOTE.G2, 0
   ];
 
   var MARIMBA_PATTERN = [
+    // Section A (0..31)
     NOTE.C5, 0, NOTE.E5, 0,  NOTE.G5, 0, NOTE.A5, 0,
     NOTE.G5, 0, NOTE.E5, NOTE.D5,  NOTE.C5, 0, 0, 0,
     NOTE.D5, 0, NOTE.E5, 0,  NOTE.G5, 0, NOTE.C6, 0,
-    NOTE.A5, 0, NOTE.G5, NOTE.E5,  NOTE.D5, 0, NOTE.E5, 0
+    NOTE.A5, 0, NOTE.G5, NOTE.E5,  NOTE.D5, 0, NOTE.E5, 0,
+
+    // Section A' (32..63)
+    NOTE.C5, 0, NOTE.G5, 0,  NOTE.A5, 0, NOTE.C6, 0,
+    NOTE.D6, 0, NOTE.C6, NOTE.A5,  NOTE.G5, 0, NOTE.E5, 0,
+    NOTE.D5, 0, NOTE.G5, 0,  NOTE.A5, 0, NOTE.G5, NOTE.E5,
+    NOTE.C5, 0, NOTE.D5, 0,  NOTE.E5, 0, NOTE.G5, 0,
+
+    // Section B (64..95)
+    NOTE.A5, 0, 0, NOTE.G5,  NOTE.E5, 0, NOTE.G5, 0,
+    NOTE.A5, 0, NOTE.C6, 0,  NOTE.A5, 0, NOTE.G5, 0,
+    NOTE.E5, 0, NOTE.G5, 0,  NOTE.A5, 0, NOTE.C6, 0,
+    NOTE.D6, 0, NOTE.C6, 0,  NOTE.A5, 0, NOTE.G5, 0,
+
+    // Section C (96..127)
+    NOTE.C6, 0, NOTE.A5, NOTE.G5,  NOTE.E5, 0, NOTE.G5, 0,
+    NOTE.A5, 0, NOTE.G5, NOTE.E5,  NOTE.D5, 0, NOTE.E5, 0,
+    NOTE.G5, 0, NOTE.A5, 0,  NOTE.C6, 0, NOTE.D6, NOTE.C6,
+    NOTE.E6, 0, NOTE.D6, NOTE.C6,  NOTE.A5, 0, NOTE.G5, 0
   ];
 
+  // Warm sunset plucked-string harmony & counter-arpeggio (Era 1 Sunset & Era 3 Gilded Runway)
+  var PLUCK_PATTERN = [
+    // Section A
+    NOTE.E4, 0, NOTE.G4, 0,  NOTE.C5, 0, NOTE.G4, 0,
+    NOTE.D4, 0, NOTE.G4, 0,  NOTE.E4, 0, NOTE.C4, 0,
+    NOTE.C4, 0, NOTE.E4, 0,  NOTE.A4, 0, NOTE.E4, 0,
+    NOTE.D4, 0, NOTE.G4, 0,  NOTE.A4, 0, NOTE.G4, 0,
+
+    // Section A'
+    NOTE.E4, 0, NOTE.C5, 0,  NOTE.G4, 0, NOTE.E4, 0,
+    NOTE.A4, 0, NOTE.G4, 0,  NOTE.E4, 0, NOTE.D4, 0,
+    NOTE.D4, 0, NOTE.A4, 0,  NOTE.G4, 0, NOTE.D4, 0,
+    NOTE.E4, 0, NOTE.G4, 0,  NOTE.C5, 0, NOTE.G4, 0,
+
+    // Section B
+    NOTE.A4, 0, NOTE.E4, NOTE.G4,  NOTE.A4, 0, NOTE.C5, 0,
+    NOTE.D4, 0, NOTE.A4, 0,  NOTE.G4, 0, NOTE.E4, 0,
+    NOTE.E4, 0, NOTE.G4, NOTE.A4,  NOTE.C5, 0, NOTE.A4, 0,
+    NOTE.G4, 0, NOTE.E4, 0,  NOTE.D4, 0, NOTE.G4, 0,
+
+    // Section C
+    NOTE.C5, 0, NOTE.G4, NOTE.E4,  NOTE.A4, 0, NOTE.C5, 0,
+    NOTE.G4, 0, NOTE.D4, 0,  NOTE.E4, 0, NOTE.G4, 0,
+    NOTE.A4, 0, NOTE.C5, NOTE.D5,  NOTE.E5, 0, NOTE.C5, 0,
+    NOTE.G4, 0, NOTE.A4, 0,  NOTE.G4, 0, NOTE.E4, 0
+  ];
+
+  // Sparkling crystal celesta & gilded runway syncopated duet counter-voice
   var CELESTA_PATTERN = [
+    // Section A
     0, 0, NOTE.C6, 0,  0, 0, NOTE.E6, 0,
     0, 0, NOTE.G6, 0,  0, NOTE.E6, 0, 0,
     0, 0, NOTE.D6, 0,  0, 0, NOTE.G6, 0,
-    0, 0, NOTE.E6, 0,  NOTE.C6, 0, NOTE.G5, 0
+    0, 0, NOTE.E6, 0,  NOTE.C6, 0, NOTE.G5, 0,
+
+    // Section A'
+    0, 0, NOTE.E6, 0,  0, NOTE.G6, 0, 0,
+    NOTE.E6, 0, NOTE.D6, 0,  0, NOTE.C6, 0, 0,
+    0, 0, NOTE.A5, 0,  0, NOTE.D6, 0, 0,
+    0, NOTE.E6, 0, NOTE.C6,  0, 0, NOTE.G5, 0,
+
+    // Section B (midnight crystal sparkle)
+    NOTE.E6, 0, 0, NOTE.C6,  0, 0, NOTE.A5, 0,
+    0, NOTE.D6, 0, NOTE.C6,  0, 0, NOTE.G5, 0,
+    NOTE.G5, 0, NOTE.C6, 0,  0, NOTE.E6, 0, 0,
+    0, NOTE.G6, 0, NOTE.E6,  0, NOTE.D6, 0, 0,
+
+    // Section C (gilded show dual-voice syncopation!)
+    NOTE.E6, 0, 0, NOTE.C6,  0, NOTE.D6, 0, NOTE.E6,
+    0, NOTE.C6, 0, NOTE.A5,  0, NOTE.G5, 0, 0,
+    NOTE.C6, 0, NOTE.D6, 0,  NOTE.E6, 0, NOTE.G6, 0,
+    0, NOTE.E6, NOTE.D6, 0,  NOTE.C6, 0, NOTE.G6, 0
+  ];
+
+  // Festive 12F/24F/36F Golden Button Carnival off-beat copper bell flourishes (mod 32)
+  var CARNIVAL_BELL_PATTERN = [
+    0, NOTE.G6, 0, 0,  0, NOTE.E6, 0, NOTE.G6,
+    0, 0, NOTE.C6, 0,  0, NOTE.D6, 0, NOTE.E6,
+    0, NOTE.A6, 0, 0,  0, NOTE.G6, 0, NOTE.E6,
+    0, NOTE.D6, 0, NOTE.E6,  0, NOTE.G6, 0, 0
   ];
 
   function clamp(v, lo, hi) {
@@ -108,7 +204,7 @@
     this._stretchActive = false;
     this._stretchIdleFrames = 0;
 
-    // Lookahead 32-step swung beat scheduler (25ms poll / 120ms lookahead)
+    // Lookahead 128-step (8-bar A-A'-B-C) swung beat scheduler (25ms poll / 120ms lookahead)
     this.bpm = 118;
     this.stepSec = 60 / this.bpm / 4; // 16th note ~0.127118s
     this._schedTimer = null;
@@ -123,9 +219,16 @@
     this._targetLayer2 = 0;
     this._targetLayer3 = 0;
 
+    // 4-Stage Altitude Instrumentation & Groove Morphing (0-11F / 12-23F / 24-35F / 36F+)
+    this._targetEra = 0;
+    this._eraW = [1, 0, 0, 0];
+    this._targetCarnival = 0;
+    this._carnivalGainVal = 0;
+
     // Anti-spam throttle timestamps & deterministic pitch-jitter PRNG
     this._lastPlayed = {};
     this._jitterRng = createPrng(20260518);
+    this._userUnlocked = !!this.isOffline;
 
     if (this.ctx) {
       this._initGraph();
@@ -239,7 +342,29 @@
     removeDc(fData);
   };
 
-  KukuAudio.prototype.unlock = function () {
+  KukuAudio.prototype._hasUserActivation = function () {
+    if (this.isOffline) return true;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.userActivation) {
+        return !!(navigator.userActivation.hasBeenActive || navigator.userActivation.isActive);
+      }
+    } catch (_) {
+      // Fallback for older WebViews without userActivation API
+    }
+    return true;
+  };
+
+  KukuAudio.prototype.unlock = function (fromGesture) {
+    if (this.isOffline) return this.ready;
+    // Never instantiate or resume AudioContext until the browser recognizes a real user gesture (0 autoplay warnings!)
+    if (!this._hasUserActivation()) {
+      return false;
+    }
+    if (fromGesture === false && !this._userUnlocked) {
+      return false;
+    }
+    this._userUnlocked = true;
+
     if (!this.ctx) {
       var AudioCtx = global.AudioContext || global.webkitAudioContext;
       if (!AudioCtx) return false;
@@ -252,6 +377,9 @@
     }
     if (this.ctx && this.ctx.state === 'suspended' && !this.isOffline) {
       this.ctx.resume().catch(function () {});
+    }
+    if (this._visualBeatRunning && !this._bgmRunning && !this.muted && this.ready) {
+      this.startBgm();
     }
     return this.ready;
   };
@@ -305,7 +433,7 @@
       }
       return;
     }
-    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function' && this._hasUserActivation()) {
       this.ctx.resume().catch(function () {});
     }
     if (restartBgm) {
@@ -371,7 +499,7 @@
     }
   };
 
-  // ======================== 32-Step Swung Stereo C-Pentatonic Lookahead BGM ========================
+  // ======================== 128-Step (8-Bar A-A'-B-C) Swung Stereo C-Pentatonic Adaptive Symphony ========================
 
   KukuAudio.prototype.setComboIntensity = function (comboMult, isFrenzy) {
     var m = comboMult || 1;
@@ -386,18 +514,51 @@
 
   KukuAudio.prototype.setBgmIntensity = KukuAudio.prototype.setComboIntensity;
 
+  // Smooth 4-stage altitude orchestration (0: 0-11F Morning Marimba, 1: 12-23F Sunset Pluck, 2: 24-35F Midnight Celesta, 3: 36F+ Gilded Runway Duet)
+  KukuAudio.prototype.setAltitudeFloor = function (floor) {
+    var f = floor || 0;
+    if (f >= 36) this._targetEra = 3;
+    else if (f >= 24) this._targetEra = 2;
+    else if (f >= 12) this._targetEra = 1;
+    else this._targetEra = 0;
+  };
+
+  KukuAudio.prototype.setCarnivalMode = function (active) {
+    this._targetCarnival = active ? 1.0 : 0.0;
+    if (active && this._carnivalGainVal < 0.65) {
+      this._carnivalGainVal = 0.65;
+    }
+  };
+
+  KukuAudio.prototype.getBgmStats = function () {
+    return {
+      totalSteps: TOTAL_BGM_STEPS,
+      stepIdx: this._stepIdx,
+      era: this._targetEra,
+      carnival: this._targetCarnival > 0.5,
+      running: this._bgmRunning
+    };
+  };
+
   KukuAudio.prototype.resetBgmLayers = function () {
     this._layer2GainVal = 0;
     this._layer3GainVal = 0;
     this._targetLayer2 = 0;
     this._targetLayer3 = 0;
+    this._targetEra = 0;
+    this._eraW = [1, 0, 0, 0];
+    this._targetCarnival = 0;
+    this._carnivalGainVal = 0;
   };
 
   KukuAudio.prototype.startBgm = function () {
     this._visualBeatRunning = true;
     this._visualBeatAnchorMs = nowClockMs();
     if (this.isOffline) return;
-    if (!this.ready && !this.unlock()) return;
+    if (!this.ready) {
+      if (!this._userUnlocked || !this._hasUserActivation()) return;
+      if (!this.unlock(true)) return;
+    }
     if (this._bgmRunning) return;
 
     this._bgmRunning = true;
@@ -474,47 +635,109 @@
     while (this._nextStepTime < now + lookahead) {
       this._layer2GainVal += (this._targetLayer2 - this._layer2GainVal) * 0.24;
       this._layer3GainVal += (this._targetLayer3 - this._layer3GainVal) * 0.24;
+      this._carnivalGainVal += (this._targetCarnival - this._carnivalGainVal) * 0.22;
 
-      // 8% sixteenth-note swing on odd steps
-      var swingOffset = (this._stepIdx % 2 === 1) ? this.stepSec * 0.08 : 0;
+      for (var ei = 0; ei < 4; ei++) {
+        var tgt = (ei === this._targetEra) ? 1.0 : 0.0;
+        this._eraW[ei] += (tgt - this._eraW[ei]) * 0.16;
+      }
+
+      // 8% sixteenth-note swing on odd steps (slightly tighter 10% syncopated lift in Era 3 gilded show)
+      var swingAmt = 0.08 + this._eraW[3] * 0.025;
+      var swingOffset = (this._stepIdx % 2 === 1) ? this.stepSec * swingAmt : 0;
       this._scheduleBgmStep(
         this._stepIdx,
         this._nextStepTime + swingOffset,
         1.0,
         this._layer2GainVal,
-        this._layer3GainVal
+        this._layer3GainVal,
+        this._eraW,
+        this._carnivalGainVal
       );
       this._nextStepTime += this.stepSec;
-      this._stepIdx = (this._stepIdx + 1) % 32;
+      this._stepIdx = (this._stepIdx + 1) % TOTAL_BGM_STEPS;
     }
   };
 
-  KukuAudio.prototype._scheduleBgmStep = function (step, t, l1, l2, l3) {
-    // Layer 1: Warm wooden plucked bass + felt kick + woodblock & bobbin ticks
+  KukuAudio.prototype._scheduleBgmStep = function (step, t, l1, l2, l3, eraW, carnG) {
+    var w = eraW || this._eraW || [1, 0, 0, 0];
+    var e0 = w[0] || 0; // 0-11F Morning Workshop: bright wooden marimba & woodblock
+    var e1 = w[1] || 0; // 12-23F Sunset Amber: warm acoustic plucked strings
+    var e2 = w[2] || 0; // 24-35F Midnight Desk Lamp: crystalline celesta shimmer
+    var e3 = w[3] || 0; // 36F+ Gilded Runway: upbeat dual-voice syncopation
+    var carnival = carnG !== undefined ? carnG : this._carnivalGainVal;
+    var barStep = step % 32;
+
+    // Layer 1: Warm wooden plucked bass + era-responsive felt kick & tailor percussion
     if (l1 > 0.01) {
       var bassHz = BASS_PATTERN[step];
       if (bassHz > 0) {
-        this._trigWoodenBass(t, bassHz, 0.27 * l1);
+        var bassAmp = (0.24 + e1 * 0.03 + e3 * 0.04) * l1;
+        this._trigWoodenBass(t, bassHz, bassAmp);
       }
-      if (step % 8 === 0) {
-        this._trigFeltKick(t, 0.31 * l1);
-      } else if (step === 14 || step === 30) {
-        this._trigFeltKick(t, 0.18 * l1);
+
+      // Kick groove evolves cleanly across 4 altitude eras (4-on-bar -> syncopated runway bounce)
+      if (barStep % 8 === 0) {
+        this._trigFeltKick(t, (0.29 - e2 * 0.05 + e3 * 0.04) * l1);
+      } else if (barStep === 14 || barStep === 30) {
+        this._trigFeltKick(t, (0.16 + e3 * 0.06) * l1);
+      } else if (e3 > 0.25 && (barStep === 6 || barStep === 22)) {
+        this._trigFeltKick(t, 0.14 * e3 * l1);
       }
-      if (step % 4 === 2) {
-        this._trigWoodblock(t, step % 8 === 2 ? NOTE.G5 : NOTE.C6, 0.15 * l1);
-      } else if (step % 2 === 0) {
-        this._trigBobbinTick(t, 0.095 * l1);
-      } else if (step % 4 === 3) {
-        this._trigBobbinTick(t, 0.06 * l1);
+
+      // Tailor percussion: crisp woodblock in morning/runway, delicate bobbin ticks in midnight
+      if (barStep % 4 === 2) {
+        var wbAmp = (0.14 * (e0 + e3 * 1.05 + e1 * 0.72 + e2 * 0.38)) * l1;
+        if (wbAmp > 0.012) {
+          this._trigWoodblock(t, barStep % 8 === 2 ? NOTE.G5 : NOTE.C6, wbAmp);
+        }
+      } else if (barStep % 2 === 0) {
+        this._trigBobbinTick(t, (0.088 + e2 * 0.025) * l1);
+      } else if (barStep % 4 === 3) {
+        this._trigBobbinTick(t, (0.055 + e3 * 0.035) * l1);
+      }
+
+      // Era-defining base melodic presence (so players hear the 8-bar A-A'-B-C evolution right from x1!)
+      var mHzBase = MARIMBA_PATTERN[step];
+      if (mHzBase > 0 && (e0 > 0.15 || e3 > 0.15)) {
+        var baseMarimba = (0.095 * e0 + 0.11 * e3) * l1 * (1 - l2 * 0.45);
+        if (baseMarimba > 0.015) {
+          this._trigMarimbaNote(t, mHzBase, baseMarimba, this.bgmBus, -0.14);
+        }
+      }
+
+      var pHzBase = PLUCK_PATTERN[step];
+      if (pHzBase > 0 && (e1 > 0.08 || e3 > 0.12)) {
+        var pluckAmp = (0.19 * e1 + 0.15 * e3) * l1 * (0.75 + l2 * 0.35);
+        if (pluckAmp > 0.015) {
+          this._trigWarmPluck(t, pHzBase, pluckAmp, 0.16, this.bgmBus);
+        }
+      }
+
+      var cHzNight = CELESTA_PATTERN[step];
+      if (cHzNight > 0 && e2 > 0.08) {
+        var nightCelAmp = 0.135 * e2 * l1 * (0.75 + l2 * 0.30);
+        if (nightCelAmp > 0.014) {
+          this._trigCelestaNote(t, cHzNight, nightCelAmp, (barStep % 8 === 2) ? 0.22 : -0.18, this.bgmBus);
+        }
       }
     }
 
-    // Layer 2 (>= x2 or Frenzy): Physical-modeling rosewood marimba (pan -0.18)
+    // Layer 2 (>= x2 or Frenzy): Full rosewood marimba lead + sunset pluck harmony / midnight marimba shimmer
     if (l2 > 0.02) {
       var mHz = MARIMBA_PATTERN[step];
       if (mHz > 0) {
-        this._trigMarimbaNote(t, mHz, 0.21 * l2, this.bgmBus, -0.18);
+        var mAmp = (0.20 * (e0 * 1.05 + e1 * 0.78 + e2 * 0.62 + e3 * 1.12)) * l2;
+        if (mAmp > 0.015) {
+          this._trigMarimbaNote(t, mHz, mAmp, this.bgmBus, -0.18);
+        }
+      }
+      // Era 3 gilded runway adds joyful dual-voice syncopated harmony!
+      if (e3 > 0.15) {
+        var duetHz = CELESTA_PATTERN[step];
+        if (duetHz > 0) {
+          this._trigCelestaNote(t, duetHz, 0.115 * e3 * l2, 0.24, this.bgmBus);
+        }
       }
     }
 
@@ -522,12 +745,62 @@
     if (l3 > 0.02) {
       var cHz = CELESTA_PATTERN[step];
       if (cHz > 0) {
-        this._trigCelestaNote(t, cHz, 0.14 * l3, (step % 8 === 2) ? 0.24 : -0.16, this.bgmBus);
+        var cAmp = 0.135 * l3 * (1 - e2 * 0.30);
+        if (cAmp > 0.014) {
+          this._trigCelestaNote(t, cHz, cAmp, (barStep % 8 === 2) ? 0.24 : -0.16, this.bgmBus);
+        }
       }
-      if (step % 8 === 4) {
-        this._trigArtisanClap(t, 0.17 * l3, (step === 4 || step === 20) ? 0.22 : -0.22);
+      if (barStep % 8 === 4 || (e3 > 0.45 && barStep % 16 === 14)) {
+        this._trigArtisanClap(t, (0.16 + e3 * 0.03) * l3, (barStep === 4 || barStep === 20) ? 0.22 : -0.22);
       }
     }
+
+    // 12F / 24F / 36F Golden Button Carnival sparkling copper-bell grace flourishes!
+    if (carnival > 0.04) {
+      var bellHz = CARNIVAL_BELL_PATTERN[barStep];
+      if (bellHz > 0) {
+        this._trigCelestaNote(t, bellHz, 0.13 * carnival, (barStep % 4 === 1) ? 0.26 : -0.24, this.bgmBus);
+      }
+    }
+  };
+
+  // Warm sunset acoustic plucked string (triangle + subtle octave harmonic -> resonant lowpass decay)
+  KukuAudio.prototype._trigWarmPluck = function (t, freq, amp, panVal, bus) {
+    var ctx = this.ctx;
+    var dest = bus || this.bgmBus;
+    var osc1 = ctx.createOscillator();
+    var osc2 = ctx.createOscillator();
+    var g2 = ctx.createGain();
+    var lp = ctx.createBiquadFilter();
+    var gain = ctx.createGain();
+
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, t);
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, t);
+    g2.gain.setValueAtTime(0.26, t);
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(2600, freq * 5.2), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(320, freq * 1.45), t + 0.20);
+    lp.Q.value = 1.6;
+
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(amp, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+
+    var cleanup = [osc1, osc2, g2, lp, gain];
+    osc1.connect(lp);
+    osc2.connect(g2);
+    g2.connect(lp);
+    lp.connect(gain);
+    this._routeToBus(gain, dest, panVal || 0, cleanup);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + 0.30);
+    osc2.stop(t + 0.30);
+    this._autoDisconnect(osc1, cleanup);
   };
 
   KukuAudio.prototype._trigWoodenBass = function (t, freq, amp) {
@@ -1063,6 +1336,63 @@
     }
   };
 
+  // 3b. Graded Edge-Graze Slam ("擦边保连!"): crisp felt-wood rebound + reassuring C-pentatonic marimba chime
+  KukuAudio.prototype.playGrazeSlam = function (comboStep, preserveChain, when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('graze', 28, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var idx = clamp(comboStep | 0, 0, SLAM_SCALE.length - 1);
+    var jit = this._jitter(0.022, when);
+
+    this._duckBgm(t, 0.78, 0.12);
+
+    // Warm medium felt kick
+    var kick = ctx.createOscillator();
+    var kg = ctx.createGain();
+    kick.type = 'sine';
+    kick.frequency.setValueAtTime(146 * jit, t);
+    kick.frequency.exponentialRampToValueAtTime(64, t + 0.075);
+    kg.gain.setValueAtTime(0.0001, t);
+    kg.gain.linearRampToValueAtTime(0.36, t + 0.004);
+    kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    kick.connect(kg);
+    kg.connect(this.sfxBus);
+    kick.start(t);
+    kick.stop(t + 0.16);
+    this._autoDisconnect(kick, [kick, kg]);
+
+    // Tactile board-edge woodblock tap
+    this._trigWoodblock(t + 0.003, NOTE.G5 * jit, 0.21, this.sfxBus);
+
+    // Reassuring marimba confirmation (keeps melodic momentum alive!)
+    var mFreq = SLAM_SCALE[idx] * jit;
+    this._trigMarimbaNote(t + 0.008, mFreq, preserveChain ? 0.27 : 0.21, this.sfxBus, -0.10);
+    if (preserveChain) {
+      var fifthIdx = Math.min(SLAM_SCALE.length - 1, idx + 2);
+      this._trigMarimbaNote(t + 0.036, SLAM_SCALE[fifthIdx] * jit, 0.18, this.sfxBus, 0.14);
+    }
+  };
+
+  // 3c. 3+ Smile Frenzy Golden-Backstitch Celesta Harmonic Flourish (pentatonic 2.756x shimmering sparkle!)
+  KukuAudio.prototype.playFrenzySlamFlourish = function (smileChain, when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('frenzyflourish', 55, when)) return;
+    var t = when !== undefined ? when : this.ctx.currentTime;
+    var jit = this._jitter(0.012, when);
+    var phrases = [
+      [NOTE.E5, NOTE.G5, NOTE.C6],
+      [NOTE.G5, NOTE.A5, NOTE.D6],
+      [NOTE.A5, NOTE.C6, NOTE.E6],
+      [NOTE.C6, NOTE.E6, NOTE.G6]
+    ];
+    var seq = phrases[clamp((smileChain || 3) - 3, 0, phrases.length - 1)];
+    var pans = [-0.22, 0.0, 0.24];
+    for (var i = 0; i < seq.length; i++) {
+      this._trigCelestaNote(t + 0.018 + i * 0.026, seq[i] * jit, 0.145, pans[i], this.sfxBus);
+    }
+  };
+
   // Dedicated 3-Smile Golden Thread Frenzy Fanfare (6-note stereo Marimba + Celesta + BGM duck)
   KukuAudio.prototype.playFrenzyFanfare = function (when) {
     if (!this._canPlay()) return;
@@ -1511,6 +1841,65 @@
     }
   };
 
+  // 11b. 4F+ Yellow Pincushion Fluffy Cotton Bounce & +15% Warm-Cotton Bank SFX
+  KukuAudio.prototype.playPincushionPlop = function (bankedScore, gotCushion, when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('pincushion', 38, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var jit = this._jitter(0.025, when);
+    var didBank = bankedScore === true || (typeof bankedScore === 'number' && bankedScore > 0);
+
+    // Soft plush rebound boing (175Hz -> 94Hz -> 132Hz)
+    var body = ctx.createOscillator();
+    var bg = ctx.createGain();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(175 * jit, t);
+    body.frequency.exponentialRampToValueAtTime(94 * jit, t + 0.065);
+    body.frequency.exponentialRampToValueAtTime(136 * jit, t + 0.135);
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.linearRampToValueAtTime(0.30, t + 0.010);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    body.connect(bg);
+    bg.connect(this.sfxBus);
+    body.start(t);
+    body.stop(t + 0.19);
+    this._autoDisconnect(body, [body, bg]);
+
+    // Fluffy cotton wool air puff
+    var puff = ctx.createBufferSource();
+    puff.buffer = this.feltBuf;
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1050 * jit, t);
+    lp.frequency.exponentialRampToValueAtTime(340, t + 0.15);
+    var pg = ctx.createGain();
+    pg.gain.setValueAtTime(0.0001, t);
+    pg.gain.linearRampToValueAtTime(0.24, t + 0.014);
+    pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    puff.connect(lp);
+    lp.connect(pg);
+    pg.connect(this.sfxBus);
+    puff.start(t, 0.12, 0.19);
+    this._autoDisconnect(puff, [puff, lp, pg]);
+
+    if (didBank) {
+      // Lush 4-note warm rising pentatonic arpeggio + celesta crown for +15% warm-cotton bonus!
+      var warmNotes = [NOTE.C5, NOTE.D5, NOTE.E5, NOTE.G5];
+      for (var i = 0; i < warmNotes.length; i++) {
+        this._trigMarimbaNote(t + 0.025 + i * 0.044, warmNotes[i], 0.22, this.sfxBus, (i - 1.5) * 0.12);
+      }
+      this._trigCelestaNote(t + 0.17, NOTE.C6, 0.18, 0.10, this.sfxBus);
+    }
+
+    if (gotCushion) {
+      var chord = [NOTE.C5, NOTE.G5, NOTE.C6];
+      for (var c = 0; c < chord.length; c++) {
+        this._trigCelestaNote(t + 0.21 + c * 0.032, chord[c], 0.15, (c - 1) * 0.18, this.sfxBus);
+      }
+    }
+  };
+
   // 12. 12F Red silk ribbon tear + copper modal bells (G5 - A5 - C6, 2.756x partial) + BGM duck
   KukuAudio.prototype.playRibbonTear = function (when) {
     if (!this._canPlay()) return;
@@ -1631,11 +2020,367 @@
     this._trigCelestaNote(t + 0.042, NOTE.C6 * jit, 0.16, 0.12, this.sfxBus);
   };
 
+  KukuAudio.prototype.playLockedWobble = function (when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('lockwobble', 55, when)) return;
+    var t = when !== undefined ? when : this.ctx.currentTime;
+    var jit = this._jitter(0.02, when);
+    this._trigWoodblock(t, NOTE.E5 * jit, 0.14, this.sfxBus);
+    this._trigWoodblock(t + 0.042, NOTE.D5 * jit, 0.12, this.sfxBus);
+  };
+
   KukuAudio.prototype.playAimTick = function (when) {
     if (!this._canPlay()) return;
     if (this._throttle('aimtick', 45, when)) return;
     var t = when !== undefined ? when : this.ctx.currentTime;
     this._trigBobbinTick(t, 0.13, this.sfxBus);
+  };
+
+  // Delicate, crisp brass thimble alignment tick (180ms cooldown anti-spam) when passing directly over a fresh red heart!
+  KukuAudio.prototype.playAlignTick = function (when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('aligntick', 180, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var jit = this._jitter(0.012, when);
+    var f0 = NOTE.E6 * jit;
+
+    var o1 = ctx.createOscillator();
+    var o2 = ctx.createOscillator();
+    var g1 = ctx.createGain();
+    var g2 = ctx.createGain();
+
+    o1.type = 'sine';
+    o1.frequency.setValueAtTime(f0, t);
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(f0 * 2.756, t);
+
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.linearRampToValueAtTime(0.13, t + 0.002);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.048);
+
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(0.042, t + 0.0015);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.024);
+
+    o1.connect(g1);
+    o2.connect(g2);
+    g1.connect(this.sfxBus);
+    g2.connect(this.sfxBus);
+
+    o1.start(t);
+    o2.start(t);
+    o1.stop(t + 0.056);
+    o2.stop(t + 0.032);
+    this._autoDisconnect(o1, [o1, o2, g1, g2]);
+  };
+
+  // Overload "金针穿心!" Copper Cymbal Resonance + Radiant Pentatonic Crown
+  KukuAudio.prototype.playGoldenNeedleCrash = function (when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('goldneedle', 70, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var jit = this._jitter(0.015, when);
+
+    this._duckBgm(t, 0.62, 0.34);
+
+    // 6-partial inharmonic bronze cymbal resonance ring
+    var ratios = [1.0, 1.48, 2.13, 2.756, 3.84, 5.12];
+    var baseHz = 440 * jit;
+    var sumG = ctx.createGain();
+    sumG.gain.setValueAtTime(0.0001, t);
+    sumG.gain.linearRampToValueAtTime(0.24, t + 0.004);
+    sumG.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+    sumG.connect(this.sfxBus);
+
+    var modalNodes = [sumG];
+    var primaryOsc = null;
+    for (var i = 0; i < ratios.length; i++) {
+      var o = ctx.createOscillator();
+      var og = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(baseHz * ratios[i], t);
+      og.gain.value = 0.26 / (1 + i * 0.45);
+      o.connect(og);
+      og.connect(sumG);
+      o.start(t);
+      o.stop(t + 0.46);
+      modalNodes.push(o, og);
+      if (i === 0) primaryOsc = o;
+    }
+    this._autoDisconnect(primaryOsc, modalNodes);
+
+    // Crisp metallic brass shimmer burst
+    var nSrc = ctx.createBufferSource();
+    nSrc.buffer = this.whiteBuf;
+    var hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(4800, t);
+    hp.Q.value = 1.8;
+    var ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(0.16, t + 0.005);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    nSrc.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.sfxBus);
+    nSrc.start(t, 0.14, 0.30);
+    this._autoDisconnect(nSrc, [nSrc, hp, ng]);
+
+    // Radiant C-pentatonic golden needle bell arpeggio (C6 -> E6 -> G6)
+    this._trigCelestaNote(t + 0.012, NOTE.C6 * jit, 0.20, -0.18, this.sfxBus);
+    this._trigCelestaNote(t + 0.045, NOTE.E6 * jit, 0.21, 0.0, this.sfxBus);
+    this._trigCelestaNote(t + 0.082, NOTE.G6 * jit, 0.22, 0.20, this.sfxBus);
+  };
+
+  // Urgent QC Order Completed: Crisp Red-Ink Workshop Stamp Thud + Cheerful 4-Note Pentatonic Fanfare
+  KukuAudio.prototype.playOrderComplete = function (when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('orderdone', 90, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+
+    this._duckBgm(t, 0.72, 0.26);
+
+    // Carved wooden QC stamp impact
+    var thud = ctx.createOscillator();
+    var tg = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(180, t);
+    thud.frequency.exponentialRampToValueAtTime(68, t + 0.065);
+    tg.gain.setValueAtTime(0.0001, t);
+    tg.gain.linearRampToValueAtTime(0.32, t + 0.004);
+    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    thud.connect(tg);
+    tg.connect(this.sfxBus);
+    thud.start(t);
+    thud.stop(t + 0.13);
+    this._autoDisconnect(thud, [thud, tg]);
+
+    var fanfare = [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6];
+    for (var i = 0; i < fanfare.length; i++) {
+      this._trigMarimbaNote(t + 0.025 + i * 0.046, fanfare[i], 0.21, this.sfxBus, (i - 1.5) * 0.14);
+      if (i >= 2) {
+        this._trigCelestaNote(t + 0.032 + i * 0.046, fanfare[i], 0.15, (i - 1.5) * 0.16, this.sfxBus);
+      }
+    }
+  };
+
+  // Desktop Left-Tray "笑!" Wooden Stamp Click Easter Egg SFX
+  KukuAudio.prototype.playStampEasterEgg = function (when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('stampegg', 55, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var jit = this._jitter(0.03, when);
+
+    var pad = ctx.createOscillator();
+    var pg = ctx.createGain();
+    pad.type = 'sine';
+    pad.frequency.setValueAtTime(175 * jit, t);
+    pad.frequency.exponentialRampToValueAtTime(64, t + 0.055);
+    pg.gain.setValueAtTime(0.0001, t);
+    pg.gain.linearRampToValueAtTime(0.30, t + 0.003);
+    pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+    pad.connect(pg);
+    pg.connect(this.sfxBus);
+    pad.start(t);
+    pad.stop(t + 0.11);
+    this._autoDisconnect(pad, [pad, pg]);
+
+    var src = ctx.createBufferSource();
+    src.buffer = this.pinkBuf;
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(860 * jit, t);
+    bp.Q.value = 3.0;
+    var ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(0.24, t + 0.002);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.sfxBus);
+    src.start(t, 0.32, 0.055);
+    this._autoDisconnect(src, [src, bp, ng]);
+
+    this._trigMarimbaNote(t + 0.016, NOTE.G5 * jit, 0.20, this.sfxBus, -0.22);
+  };
+
+  // Desktop Left-Tray "划粉" Tailor Chalk Click Easter Egg SFX
+  KukuAudio.prototype.playChalkEasterEgg = function (when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('chalkegg', 65, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var jit = this._jitter(0.035, when);
+
+    var src = ctx.createBufferSource();
+    src.buffer = this.feltBuf;
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650 * jit, t);
+    bp.frequency.exponentialRampToValueAtTime(2850 * jit, t + 0.085);
+    bp.Q.value = 3.2;
+    var gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.22, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.sfxBus);
+    src.start(t, 0.18, 0.13);
+    this._autoDisconnect(src, [src, bp, gain]);
+
+    this._trigWoodblock(t + 0.01, NOTE.E6 * jit, 0.12, this.sfxBus);
+  };
+
+  // Hot Needle 3s Combo Window (+20%) Crisp Brass Thimble Harmonic Chime (escalates with smileChain!)
+  KukuAudio.prototype.playHotNeedleChime = function (smileChain, when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('hotneedle', 45, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var jit = this._jitter(0.014, when);
+    var pairs = [
+      [NOTE.G5, NOTE.C6],
+      [NOTE.A5, NOTE.D6],
+      [NOTE.C6, NOTE.E6],
+      [NOTE.D6, NOTE.G6]
+    ];
+    var pair = pairs[clamp((smileChain || 2) - 2, 0, pairs.length - 1)];
+
+    // Crisp molten brass thimble transient ping (1.0 + 2.756 modal)
+    var o1 = ctx.createOscillator();
+    var o2 = ctx.createOscillator();
+    var g1 = ctx.createGain();
+    var g2 = ctx.createGain();
+    o1.type = 'sine';
+    o1.frequency.setValueAtTime(pair[1] * jit, t);
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(pair[1] * 2.756 * jit, t);
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.linearRampToValueAtTime(0.18, t + 0.002);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(0.06, t + 0.0015);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    o1.connect(g1);
+    o2.connect(g2);
+    g1.connect(this.sfxBus);
+    g2.connect(this.sfxBus);
+    o1.start(t);
+    o2.start(t);
+    o1.stop(t + 0.155);
+    o2.stop(t + 0.065);
+    this._autoDisconnect(o1, [o1, o2, g1, g2]);
+
+    // Shimmering stereo 5th/octave celesta harmony
+    this._trigCelestaNote(t + 0.012, pair[0] * jit, 0.16, -0.18, this.sfxBus);
+    this._trigCelestaNote(t + 0.042, pair[1] * jit, 0.18, 0.20, this.sfxBus);
+  };
+
+  // 18F+ Brass Giant Button Bumper "叮咚!" Resonant Bronze Bell Ricochet
+  KukuAudio.prototype.playBrassButtonDing = function (hitCount, isGoldenNeedle, when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('brassbtn', 42, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+    var jit = this._jitter(0.015, when);
+    var high = (hitCount || 1) >= 2 || isGoldenNeedle;
+    var fDing = (high ? NOTE.A5 : NOTE.G5) * jit;
+    var fDong = (high ? NOTE.E6 : NOTE.C6) * jit;
+
+    // Tactile walnut-brass button knock transient
+    this._trigWoodblock(t, NOTE.G5 * jit, 0.18, this.sfxBus);
+
+    // Two-tone resonant bronze bell ("叮" -> "咚!") with 2.756x + 4.18x metallic partials
+    var tones = [
+      { f: fDing, delay: 0.0,   amp: 0.24, pan: -0.16 },
+      { f: fDong, delay: 0.058, amp: 0.26, pan: 0.18 }
+    ];
+    for (var i = 0; i < tones.length; i++) {
+      var tn = tones[i];
+      var st = t + tn.delay;
+      var oA = ctx.createOscillator();
+      var oB = ctx.createOscillator();
+      var oC = ctx.createOscillator();
+      var gA = ctx.createGain();
+      var gB = ctx.createGain();
+      var gC = ctx.createGain();
+
+      oA.type = 'sine';
+      oA.frequency.setValueAtTime(tn.f, st);
+      oB.type = 'sine';
+      oB.frequency.setValueAtTime(tn.f * 2.756, st);
+      oC.type = 'sine';
+      oC.frequency.setValueAtTime(Math.min(7200, tn.f * 4.18), st);
+
+      gA.gain.setValueAtTime(0.0001, st);
+      gA.gain.linearRampToValueAtTime(tn.amp, st + 0.003);
+      gA.gain.exponentialRampToValueAtTime(0.0001, st + 0.34);
+
+      gB.gain.setValueAtTime(0.0001, st);
+      gB.gain.linearRampToValueAtTime(tn.amp * 0.24, st + 0.002);
+      gB.gain.exponentialRampToValueAtTime(0.0001, st + 0.12);
+
+      gC.gain.setValueAtTime(0.0001, st);
+      gC.gain.linearRampToValueAtTime(tn.amp * 0.10, st + 0.002);
+      gC.gain.exponentialRampToValueAtTime(0.0001, st + 0.065);
+
+      var clean = [oA, oB, oC, gA, gB, gC];
+      oA.connect(gA);
+      oB.connect(gB);
+      oC.connect(gC);
+      this._routeToBus([gA, gB, gC], this.sfxBus, tn.pan, clean);
+
+      oA.start(st);
+      oB.start(st);
+      oC.start(st);
+      oA.stop(st + 0.36);
+      oB.stop(st + 0.14);
+      oC.stop(st + 0.08);
+      this._autoDisconnect(oA, clean);
+    }
+  };
+
+  // 20F / 40F Boss Inspection Golden Embroidery Ring Coronation Fanfare
+  KukuAudio.prototype.playGoldRingCrown = function (when) {
+    if (!this._canPlay()) return;
+    if (this._throttle('goldring', 90, when)) return;
+    var ctx = this.ctx;
+    var t = when !== undefined ? when : ctx.currentTime;
+
+    this._duckBgm(t, 0.64, 0.42);
+
+    var gliss = [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6, NOTE.E6, NOTE.G6];
+    var pans = [-0.28, -0.17, -0.06, 0.06, 0.17, 0.28];
+    for (var i = 0; i < gliss.length; i++) {
+      var st = t + i * 0.032;
+      this._trigCelestaNote(st, gliss[i], 0.17, pans[i], this.sfxBus);
+      if (i % 2 === 0) {
+        this._trigWarmPluck(st, gliss[i] * 0.5, 0.16, -pans[i] * 0.5, this.sfxBus);
+      }
+    }
+
+    // Airy silk whoosh burst as pony glides through the golden embroidery ring
+    var nSrc = ctx.createBufferSource();
+    nSrc.buffer = this.pinkBuf;
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, t);
+    bp.frequency.exponentialRampToValueAtTime(4800, t + 0.18);
+    bp.Q.value = 1.8;
+    var ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(0.16, t + 0.015);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    nSrc.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.sfxBus);
+    nSrc.start(t, 0.22, 0.26);
+    this._autoDisconnect(nSrc, [nSrc, bp, ng]);
   };
 
   // ======================== 5.0-Second Studio Showcase Mix (OfflineAudioContext Ready) ========================
@@ -1649,26 +2394,29 @@
     var t0 = startTime !== undefined && startTime !== null ? startTime : 0.05;
     var step = this.stepSec; // ~0.12712s; 36 steps ~ 4.58s + smooth natural outro by 4.98s
 
-    // 1. Full 32-step + 4-step outro swung stereo 3-layer C-pentatonic BGM
+    // 1. Sampled showcase across 4 eras of our 128-step A-A'-B-C C-pentatonic symphony
     for (var i = 0; i < 36; i++) {
       var st = t0 + i * step + ((i % 2 === 1) ? step * 0.08 : 0);
       var l1 = 1.0;
       var l2 = i >= 6 ? 1.0 : 0.0;
       var l3 = i >= 14 ? 1.0 : 0.0;
+      var demoEraW = i < 9 ? [1, 0, 0, 0] : (i < 18 ? [0, 1, 0, 0] : (i < 27 ? [0, 0, 1, 0] : [0, 0, 0, 1]));
       if (i >= 32) {
         var fade = (36 - i) / 4;
         l1 *= fade;
         l2 *= fade;
         l3 *= fade;
       }
-      this._scheduleBgmStep(i % 32, st, l1, l2, l3);
+      this._scheduleBgmStep((i * 3) % TOTAL_BGM_STEPS, st, l1, l2, l3, demoEraW, i >= 24 ? 0.8 : 0);
     }
 
     // 2. Complete 5.0s physical-modeling acoustic gameplay loop showcase
-    this.playLaunch(0.88, false, t0 + 0.12);
+    this.playLaunch(0.88, true, t0 + 0.12);
+    this.playAlignTick(t0 + 0.42);
     this.playHoverPing(t0 + 0.54);
     this.playSlam(0, true, t0 + 0.72);
-    this.playSmileChirp(t0 + 0.79);
+    this.playGoldenNeedleCrash(t0 + 0.75);
+    this.playSmileChirp(t0 + 0.82);
 
     this.playSlam(2, false, t0 + 1.30);
     this.playSilkStitchLock(t0 + 1.38);
@@ -1678,9 +2426,13 @@
     this.playCardboardBurst(t0 + 2.18);
 
     this.playRibbonTear(t0 + 2.74);
-    this.playSteamBlast(t0 + 3.22);
-    this.playSoftPlop(680, true, t0 + 3.68);
-    this.playWhimper(t0 + 4.22);
+    this.playHotNeedleChime(3, t0 + 2.90);
+    this.playOrderComplete(t0 + 3.04);
+    this.playBrassButtonDing(1, true, t0 + 3.22);
+    this.playSteamBlast(t0 + 3.42);
+    this.playGoldRingCrown(t0 + 3.66);
+    this.playSoftPlop(680, true, t0 + 3.94);
+    this.playWhimper(t0 + 4.28);
 
     return 5.0;
   };

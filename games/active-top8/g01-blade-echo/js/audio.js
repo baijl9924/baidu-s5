@@ -53,12 +53,36 @@
     this.volRain = 1.0;
     this._ksCache = {};
     this._ksCacheKeys = [];
+    this._prewarmQueue = [];
+    this._prewarmTimer = null;
+    this._prewarmIdleId = null;
+    this._prewarmDone = false;
     this._lastSlashVariant = -1;
     this._lastLandVariant = -1;
+    this._lastPropBreakMs = 0;
+    this._lastTitleSwipeMs = 0;
+    this._lastLeafCutMs = 0;
+    this._lastTitleOmenMs = 0;
+    this._lastTriPreviewMs = 0;
+    this._lastPhaseBellMs = 0;
+    this._lastTalismanCastMs = 0;
+    this._lastSynergyMs = 0;
     this._bindVisibility();
   }
 
+  SoundEngine.prototype._stopPrewarm = function () {
+    if (this._prewarmTimer) {
+      clearTimeout(this._prewarmTimer);
+      this._prewarmTimer = null;
+    }
+    if (this._prewarmIdleId && typeof global.cancelIdleCallback === 'function') {
+      try { global.cancelIdleCallback(this._prewarmIdleId); } catch (e) {}
+      this._prewarmIdleId = null;
+    }
+  };
+
   SoundEngine.prototype._stopTimers = function () {
+    this._stopPrewarm();
     if (this.schedulerTimer) {
       clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
@@ -86,6 +110,9 @@
       this.nextNoteTime = this.ctx.currentTime + 0.08;
       this._startBambooDrops();
       this._startLookaheadMusic();
+      if (!this._prewarmDone && this._prewarmQueue.length > 0) {
+        this._schedulePrewarmStep();
+      }
     } catch (e) {}
   };
 
@@ -330,17 +357,77 @@
         this._startRain();
         this._startBambooDrops();
         this._startLookaheadMusic();
+        this._startPrewarm();
       } catch (e) {
         return false;
       }
     }
     if (this.ctx && this.ctx.state === 'suspended' && !document.hidden) {
       try {
-        this.ctx.resume();
+        var rp = this.ctx.resume();
+        if (rp && typeof rp.catch === 'function') rp.catch(function () {});
         this.nextNoteTime = this.ctx.currentTime + 0.08;
       } catch (e) {}
     }
     return !!this.ctx;
+  };
+
+  // ==================== 空闲帧分批预热核心五声 Karplus-Strong 波形缓存 ====================
+  SoundEngine.prototype._startPrewarm = function () {
+    if (this._prewarmDone || !this.ctx) return;
+    this._prewarmQueue = [
+      // 首斩连击与首小节主干五声（覆盖高低八度与标准明度，彻底消除首斩微抖）
+      [PENTATONIC[0], 0.54, 0.56, 0.22, 0],
+      [PENTATONIC[0] * 0.5, 0.94, 0.60, 0.22, 0],
+      [PENTATONIC[1], 0.54, 0.56, 0.22, 0],
+      [PENTATONIC[2], 0.54, 0.56, 0.22, 0],
+      [PENTATONIC[2] * 0.5, 0.94, 0.48, 0.22, 0],
+      [PENTATONIC[3], 0.54, 0.56, 0.22, 0],
+      [PENTATONIC[3] * 0.5, 0.94, 0.48, 0.22, 0],
+      [PENTATONIC[4], 0.54, 0.56, 0.22, 0],
+      [PENTATONIC[5], 0.74, 0.66, 0.16, 0],
+      [PENTATONIC[5] * 0.5, 1.27, 0.60, 0.22, 0],
+      [PENTATONIC[6], 0.62, 0.65, 0.22, 0],
+      [PENTATONIC[7], 0.72, 0.68, 0.22, 0],
+      [PENTATONIC[8], 0.85, 0.65, 0.16, 0],
+      [PENTATONIC[0], 0.54, 0.56, 0.22, 1],
+      [PENTATONIC[3], 0.54, 0.56, 0.22, 1],
+      [PENTATONIC[5], 0.74, 0.66, 0.16, 1]
+    ];
+    this._schedulePrewarmStep();
+  };
+
+  SoundEngine.prototype._schedulePrewarmStep = function () {
+    var self = this;
+    if (this._prewarmDone || !this.ctx || this.muted || document.hidden) return;
+    if (this._prewarmTimer || this._prewarmIdleId) return;
+    if (this._prewarmQueue.length === 0) {
+      this._prewarmDone = true;
+      return;
+    }
+    var runBatch = function () {
+      self._prewarmTimer = null;
+      self._prewarmIdleId = null;
+      if (!self.ctx || self.muted || document.hidden) return;
+      var item = self._prewarmQueue.shift();
+      if (item) {
+        try {
+          self._getGuzhengBuffer(item[0], item[1], item[2], item[3], item[4]);
+        } catch (e) {}
+      }
+      if (self._prewarmQueue.length === 0) {
+        self._prewarmDone = true;
+      } else {
+        self._schedulePrewarmStep();
+      }
+    };
+    if (typeof global.requestIdleCallback === 'function') {
+      try {
+        this._prewarmIdleId = global.requestIdleCallback(runBatch, { timeout: 180 });
+        return;
+      } catch (e) {}
+    }
+    this._prewarmTimer = setTimeout(runBatch, 45);
   };
 
   // Paul Kellet 7 极点温润粉红噪声（3.6s 首尾交叉淡化无缝循环）+ 短白噪瞬态缓冲
@@ -2100,6 +2187,503 @@
     var triad = [587.33, 739.99, 880.0];
     for (var i = 0; i < triad.length; i++) {
       this._pluck(triad[i], now + 0.04 + i * 0.055, 0.13, 0.72, this.guzhengBody || this.sfxBus, true, { brightness: 0.7 });
+    }
+  };
+
+  // ==================== 场景劈裂：朱砂油灯爆燃 / 玄墨陶坛碎裂 ====================
+  SoundEngine.prototype.playPropBreak = function (kind) {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastPropBreakMs < 38) return;
+    this._lastPropBreakMs = nowMs;
+
+    var now = this.ctx.currentTime;
+    var isLantern = kind === 'lantern';
+    var jitter = 0.94 + Math.random() * 0.12;
+
+    // 1. 陶瓷/灯骨脆裂多点高频碎响（4 枚错落瓷片落地弹跳拟音）
+    var shardFreqs = isLantern ? [2480, 3360, 4120, 2920] : [1380, 2140, 2860, 1740];
+    var shardDelays = [0, 0.016, 0.036, 0.062];
+    for (var i = 0; i < shardFreqs.length; i++) {
+      var st = now + shardDelays[i];
+      var sf = shardFreqs[i] * jitter * (0.96 + Math.random() * 0.08);
+      var dur = (isLantern ? 0.068 : 0.082) / (1 + i * 0.18);
+      var osc = this.ctx.createOscillator();
+      var g = this.ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(sf * 1.04, st);
+      osc.frequency.exponentialRampToValueAtTime(sf * 0.91, st + dur);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime((isLantern ? 0.11 : 0.13) / (1 + i * 0.25), st + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(st);
+      osc.stop(st + dur + 0.015);
+    }
+
+    // 2. 脆裂瞬态白噪（14ms 壳体裂开瞬间）
+    if (this.whiteNoiseBuffer) {
+      var snap = this.ctx.createBufferSource();
+      snap.buffer = this.whiteNoiseBuffer;
+      var sBp = this.ctx.createBiquadFilter();
+      sBp.type = 'bandpass';
+      sBp.frequency.value = (isLantern ? 3600 : 2550) * jitter;
+      sBp.Q.value = 1.9;
+      var sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, now);
+      sg.gain.linearRampToValueAtTime(0.28, now + 0.003);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
+      snap.connect(sBp);
+      sBp.connect(sg);
+      sg.connect(this.sfxBus);
+      snap.start(now, Math.random() * 0.7, 0.034);
+    }
+
+    // 3. 爆燃火焰气浪（油灯）或 泼墨冲击波（陶坛）
+    if (this.pinkNoiseBuffer) {
+      var blast = this.ctx.createBufferSource();
+      blast.buffer = this.pinkNoiseBuffer;
+      var bBp = this.ctx.createBiquadFilter();
+      bBp.type = 'bandpass';
+      if (isLantern) {
+        bBp.frequency.setValueAtTime(340, now);
+        bBp.frequency.exponentialRampToValueAtTime(1420, now + 0.055);
+        bBp.frequency.exponentialRampToValueAtTime(310, now + 0.28);
+        bBp.Q.value = 1.25;
+      } else {
+        bBp.frequency.setValueAtTime(1120, now);
+        bBp.frequency.exponentialRampToValueAtTime(340, now + 0.24);
+        bBp.Q.value = 1.85;
+      }
+      var bg = this.ctx.createGain();
+      bg.gain.setValueAtTime(0.0001, now);
+      bg.gain.linearRampToValueAtTime(isLantern ? 0.30 : 0.26, now + 0.015);
+      bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.30);
+      blast.connect(bBp);
+      bBp.connect(bg);
+      bg.connect(this.sfxBus);
+      if (this.sfxDelaySend) bg.connect(this.sfxDelaySend);
+      blast.start(now, Math.random() * 1.8, 0.32);
+    }
+
+    // 4. 气浪低频沉拳 + 爽感五声点睛
+    this._drum(isLantern ? 82 : 68, now, 0.36, this.sfxBus);
+    if (isLantern) {
+      this._pluck(659.25, now + 0.018, 0.14, 0.50, this.sfxBus, true, { brightness: 0.72 });
+    } else {
+      // 墨坛溅滴气泡双音
+      for (var d = 0; d < 2; d++) {
+        var dt0 = now + 0.042 + d * 0.048;
+        var df = (520 + d * 190) * jitter;
+        var drop = this.ctx.createOscillator();
+        var dg = this.ctx.createGain();
+        drop.type = 'sine';
+        drop.frequency.setValueAtTime(df, dt0);
+        drop.frequency.exponentialRampToValueAtTime(df * 1.48, dt0 + 0.038);
+        dg.gain.setValueAtTime(0.0001, dt0);
+        dg.gain.linearRampToValueAtTime(0.058, dt0 + 0.004);
+        dg.gain.exponentialRampToValueAtTime(0.0001, dt0 + 0.046);
+        drop.connect(dg);
+        dg.connect(this.sfxBus);
+        drop.start(dt0);
+        drop.stop(dt0 + 0.055);
+      }
+    }
+
+    this.duck(0.42, 0.30);
+  };
+
+  // ==================== 三痕成阵 · 墨狱封杀（古筝七弦扫弦 + 青铜禅钟 + 三段十字绝杀钢锋） ====================
+  SoundEngine.prototype.playTriSealBurst = function () {
+    if (!this.ensure()) return;
+    var now = this.ctx.currentTime;
+    this.duck(0.18, 0.88);
+
+    // 1. 庄严青铜古刹禅钟共鸣（含低沉钟嗡 + 非谐泛音微拍）
+    var bellRoot = 146.83; // D3
+    var subHum = this.ctx.createOscillator();
+    var subG = this.ctx.createGain();
+    subHum.type = 'sine';
+    subHum.frequency.setValueAtTime(bellRoot * 0.5, now);
+    subG.gain.setValueAtTime(0.0001, now);
+    subG.gain.linearRampToValueAtTime(0.20, now + 0.016);
+    subG.gain.exponentialRampToValueAtTime(0.0001, now + 1.55);
+    subHum.connect(subG);
+    subG.connect(this.sfxBus);
+    if (this.sfxDelaySend) subG.connect(this.sfxDelaySend);
+    subHum.start(now);
+    subHum.stop(now + 1.60);
+
+    for (var i = 0; i < BELL_MODES.length; i++) {
+      var pf = bellRoot * BELL_MODES[i];
+      var bDur = 1.48 / (1 + i * 0.42);
+      var bAmp = 0.16 / (1 + i * 0.65);
+      var osc = this.ctx.createOscillator();
+      var g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(pf, now);
+      osc.frequency.exponentialRampToValueAtTime(pf * 0.992, now + bDur);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(bAmp, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + bDur);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      if (i <= 2 && this.sfxDelaySend) g.connect(this.sfxDelaySend);
+      osc.start(now);
+      osc.stop(now + bDur + 0.04);
+
+      if (i <= 1) {
+        var bOsc = this.ctx.createOscillator();
+        var bG = this.ctx.createGain();
+        bOsc.type = 'sine';
+        bOsc.frequency.setValueAtTime(pf + (i === 0 ? 1.9 : 3.2), now);
+        bG.gain.setValueAtTime(0.0001, now);
+        bG.gain.linearRampToValueAtTime(bAmp * 0.52, now + 0.015);
+        bG.gain.exponentialRampToValueAtTime(0.0001, now + bDur * 0.9);
+        bOsc.connect(bG);
+        bG.connect(this.sfxBus);
+        bOsc.start(now);
+        bOsc.stop(now + bDur);
+      }
+    }
+
+    // 2. 古筝七弦疾扫琶音（结阵骤亮定格期间直冲云霄）
+    var gliss = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 739.99, 880.0];
+    for (var k = 0; k < gliss.length; k++) {
+      this._pluck(gliss[k], now + 0.01 + k * 0.024, 0.145 + k * 0.006, 0.88, this.guzhengBody || this.sfxBus, true, {
+        brightness: 0.62 + k * 0.025,
+        pluckPos: 0.16,
+        vibrato: k === gliss.length - 1
+      });
+    }
+
+    // 3. 110ms 顿帧后连续三道十字绝杀钢锋斩裂声
+    var cutOffsets = [0.11, 0.165, 0.225];
+    for (var c = 0; c < cutOffsets.length; c++) {
+      var ct = now + cutOffsets[c];
+      var cFreq = 3900 + c * 420;
+      if (this.whiteNoiseBuffer) {
+        var sl = this.ctx.createBufferSource();
+        sl.buffer = this.whiteNoiseBuffer;
+        var bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(cFreq, ct);
+        bp.frequency.exponentialRampToValueAtTime(680, ct + 0.09);
+        bp.Q.value = 2.6;
+        var sg = this.ctx.createGain();
+        sg.gain.setValueAtTime(0.0001, ct);
+        sg.gain.linearRampToValueAtTime(0.24 - c * 0.02, ct + 0.005);
+        sg.gain.exponentialRampToValueAtTime(0.0001, ct + 0.095);
+        sl.connect(bp);
+        bp.connect(sg);
+        sg.connect(this.sfxBus);
+        sl.start(ct, Math.random() * 0.6, 0.11);
+      }
+      var ping = this.ctx.createOscillator();
+      var pg = this.ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(1760 * (1 + c * 0.14), ct);
+      ping.frequency.exponentialRampToValueAtTime(1180 * (1 + c * 0.10), ct + 0.10);
+      pg.gain.setValueAtTime(0.0001, ct);
+      pg.gain.linearRampToValueAtTime(0.065, ct + 0.004);
+      pg.gain.exponentialRampToValueAtTime(0.0001, ct + 0.11);
+      ping.connect(pg);
+      pg.connect(this.sfxBus);
+      ping.start(ct);
+      ping.stop(ct + 0.12);
+    }
+
+    this._drum(62, now, 0.44, this.sfxBus);
+    this._drum(82, now + 0.11, 0.34, this.sfxBus);
+  };
+
+  // ==================== 卷首活体试斩 · 清风拂刃与削竹叶清音 ====================
+  SoundEngine.prototype.playTitleSwipe = function (speedNorm) {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastTitleSwipeMs < 115) return;
+    this._lastTitleSwipeMs = nowMs;
+    var now = this.ctx.currentTime;
+    var spd = Math.max(0.45, Math.min(1.25, speedNorm || 0.8));
+    var jitter = 0.94 + Math.random() * 0.12;
+    if (this.pinkNoiseBuffer) {
+      var air = this.ctx.createBufferSource();
+      air.buffer = this.pinkNoiseBuffer;
+      var bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2150 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime(520 * jitter, now + 0.11);
+      bp.Q.value = 2.0;
+      var g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.16 * spd, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.125);
+      air.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxBus);
+      air.start(now, Math.random() * 1.8, 0.14);
+    }
+  };
+
+  SoundEngine.prototype.playLeafCut = function (chainIdx) {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastLeafCutMs < 42) return;
+    this._lastLeafCutMs = nowMs;
+    var now = this.ctx.currentTime;
+    var jitter = 0.96 + Math.random() * 0.08;
+    // 1. 轻脆削叶瞬态（18ms）
+    if (this.whiteNoiseBuffer) {
+      var sn = this.ctx.createBufferSource();
+      sn.buffer = this.whiteNoiseBuffer;
+      var bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(3400 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime(1650 * jitter, now + 0.022);
+      bp.Q.value = 3.2;
+      var sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, now);
+      sg.gain.linearRampToValueAtTime(0.13, now + 0.002);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
+      sn.connect(bp);
+      bp.connect(sg);
+      sg.connect(this.sfxBus);
+      sn.start(now, Math.random() * 0.7, 0.032);
+    }
+    // 2. 清越五声古筝泛音应和（令封面试刀自带韵律）
+    var noteIdx = Math.max(0, (chainIdx || 0)) % 8;
+    this._pluck(PENTATONIC[noteIdx], now + 0.004, 0.14, 0.48, this.sfxBus, true, { brightness: 0.68, pluckPos: 0.15 });
+  };
+
+  // ==================== 卷首斩三叶彩蛋 · 「开鞘吉兆！」五声古筝清脆泛音 ====================
+  SoundEngine.prototype.playTitleOmen = function () {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastTitleOmenMs < 320) return;
+    this._lastTitleOmenMs = nowMs;
+    var now = this.ctx.currentTime;
+    // 清脆五声上行古筝泛音（D5 E5 F#5 A5 D6）
+    var notes = [587.33, 659.25, 739.99, 880.0, 1174.66];
+    for (var i = 0; i < notes.length; i++) {
+      var st = now + i * 0.048;
+      this._pluck(notes[i], st, 0.145 + i * 0.008, i === notes.length - 1 ? 1.05 : 0.62, this.guzhengBody || this.sfxBus, true, {
+        brightness: 0.78,
+        pluckPos: 0.12,
+        vibrato: i === notes.length - 1
+      });
+      // 清透泛音晶铃伴奏
+      var h = this.ctx.createOscillator();
+      var hg = this.ctx.createGain();
+      h.type = 'sine';
+      h.frequency.setValueAtTime(Math.min(3600, notes[i] * 2.0), st);
+      hg.gain.setValueAtTime(0.0001, st);
+      hg.gain.linearRampToValueAtTime(0.032, st + 0.008);
+      hg.gain.exponentialRampToValueAtTime(0.0001, st + (i === notes.length - 1 ? 0.56 : 0.26));
+      h.connect(hg);
+      hg.connect(this.sfxBus);
+      if (this.sfxDelaySend) hg.connect(this.sfxDelaySend);
+      h.start(st);
+      h.stop(st + 0.60);
+    }
+    this._woodblock(1180, now + 0.015, 0.072, this.sfxBus, true);
+  };
+
+  // ==================== 三痕准闭合慢镜预影 · 极轻玉磬与古筝泛音提示 ====================
+  SoundEngine.prototype.playTriPreviewLock = function () {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastTriPreviewMs < 220) return;
+    this._lastTriPreviewMs = nowMs;
+    var now = this.ctx.currentTime;
+    this._woodblock(980, now, 0.046, this.sfxBus, true);
+    this._pluck(880.0, now + 0.006, 0.088, 0.34, this.sfxBus, true, { brightness: 0.72, pluckPos: 0.14 });
+    var chime = this.ctx.createOscillator();
+    var cg = this.ctx.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(1174.66, now + 0.012);
+    cg.gain.setValueAtTime(0.0001, now + 0.012);
+    cg.gain.linearRampToValueAtTime(0.038, now + 0.024);
+    cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    chime.connect(cg);
+    cg.connect(this.sfxBus);
+    chime.start(now + 0.012);
+    chime.stop(now + 0.30);
+  };
+
+  // ==================== 第七折 Boss 转阶 · 青铜古刹禅钟低鸣 + 天裂墨电惊雷 ====================
+  SoundEngine.prototype.playBossPhaseBell = function (phase) {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastPhaseBellMs < 240) return;
+    this._lastPhaseBellMs = nowMs;
+    var now = this.ctx.currentTime;
+    var isFinal = phase >= 3;
+    var root = isFinal ? 98.0 : 110.0; // G2 / A2 深沉古刹巨钟
+
+    this.duck(0.20, 1.05);
+
+    // 1. 瞬时天裂墨电劈空声（白噪高频撕裂 + 滚雷低沉回荡）
+    if (this.whiteNoiseBuffer) {
+      var crack = this.ctx.createBufferSource();
+      crack.buffer = this.whiteNoiseBuffer;
+      var cBp = this.ctx.createBiquadFilter();
+      cBp.type = 'bandpass';
+      cBp.frequency.setValueAtTime(4200, now);
+      cBp.frequency.exponentialRampToValueAtTime(640, now + 0.14);
+      cBp.Q.value = 1.65;
+      var cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(0.0001, now);
+      cg.gain.linearRampToValueAtTime(isFinal ? 0.32 : 0.26, now + 0.004);
+      cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+      crack.connect(cBp);
+      cBp.connect(cg);
+      cg.connect(this.sfxBus);
+      if (this.sfxDelaySend) cg.connect(this.sfxDelaySend);
+      crack.start(now, Math.random() * 0.5, 0.18);
+    }
+
+    if (this.pinkNoiseBuffer) {
+      var thunder = this.ctx.createBufferSource();
+      thunder.buffer = this.pinkNoiseBuffer;
+      var tLp = this.ctx.createBiquadFilter();
+      tLp.type = 'lowpass';
+      tLp.frequency.setValueAtTime(340, now + 0.015);
+      tLp.frequency.exponentialRampToValueAtTime(86, now + 0.82);
+      tLp.Q.value = 0.85;
+      var tg = this.ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, now + 0.015);
+      tg.gain.linearRampToValueAtTime(isFinal ? 0.30 : 0.24, now + 0.055);
+      tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.88);
+      thunder.connect(tLp);
+      tLp.connect(tg);
+      tg.connect(this.sfxBus);
+      thunder.start(now + 0.015, Math.random() * 1.4, 0.92);
+    }
+
+    // 2. 古刹青铜禅钟低鸣（深沉钟嗡 + 5 阶非谐泛音 + 慢速双频拍音）
+    var bellT = now + 0.03;
+    var hum = this.ctx.createOscillator();
+    var humG = this.ctx.createGain();
+    hum.type = 'sine';
+    hum.frequency.setValueAtTime(root * 0.5, bellT);
+    humG.gain.setValueAtTime(0.0001, bellT);
+    humG.gain.linearRampToValueAtTime(isFinal ? 0.22 : 0.19, bellT + 0.025);
+    humG.gain.exponentialRampToValueAtTime(0.0001, bellT + 2.15);
+    hum.connect(humG);
+    humG.connect(this.sfxBus);
+    if (this.sfxDelaySend) humG.connect(this.sfxDelaySend);
+    hum.start(bellT);
+    hum.stop(bellT + 2.20);
+
+    for (var i = 0; i < BELL_MODES.length; i++) {
+      var pf = root * BELL_MODES[i];
+      var bDur = (isFinal ? 2.25 : 1.95) / (1 + i * 0.40);
+      var bAmp = (isFinal ? 0.175 : 0.155) / (1 + i * 0.62);
+      var osc = this.ctx.createOscillator();
+      var g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(pf, bellT);
+      osc.frequency.exponentialRampToValueAtTime(pf * 0.992, bellT + bDur);
+      g.gain.setValueAtTime(0.0001, bellT);
+      g.gain.linearRampToValueAtTime(bAmp, bellT + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, bellT + bDur);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      if (i <= 2 && this.sfxDelaySend) g.connect(this.sfxDelaySend);
+      osc.start(bellT);
+      osc.stop(bellT + bDur + 0.04);
+
+      if (i <= 1) {
+        var bOsc = this.ctx.createOscillator();
+        var bG = this.ctx.createGain();
+        bOsc.type = 'sine';
+        bOsc.frequency.setValueAtTime(pf + (i === 0 ? 1.55 : 2.65), bellT);
+        bG.gain.setValueAtTime(0.0001, bellT);
+        bG.gain.linearRampToValueAtTime(bAmp * 0.56, bellT + 0.02);
+        bG.gain.exponentialRampToValueAtTime(0.0001, bellT + bDur * 0.92);
+        bOsc.connect(bG);
+        bG.connect(this.sfxBus);
+        bOsc.start(bellT);
+        bOsc.stop(bellT + bDur);
+      }
+    }
+
+    this._drum(isFinal ? 50 : 58, now, isFinal ? 0.44 : 0.36, this.sfxBus);
+  };
+
+  // ==================== 双印共鸣 · 古筝高音泛音加花 ====================
+  SoundEngine.prototype.playSealSynergy = function () {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastSynergyMs < 180) return;
+    this._lastSynergyMs = nowMs;
+    var now = this.ctx.currentTime;
+    var notes = [587.33, 739.99, 880.0, 1174.66];
+    for (var i = 0; i < notes.length; i++) {
+      this._pluck(notes[i], now + i * 0.036, 0.13, 0.68, this.guzhengBody || this.sfxBus, true, {
+        brightness: 0.78,
+        pluckPos: 0.14,
+        vibrato: i === notes.length - 1
+      });
+    }
+    var bell = this.ctx.createOscillator();
+    var bg = this.ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(1174.66, now + 0.02);
+    bg.gain.setValueAtTime(0.0001, now + 0.02);
+    bg.gain.linearRampToValueAtTime(0.052, now + 0.032);
+    bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+    bell.connect(bg);
+    bg.connect(this.sfxBus);
+    if (this.sfxDelaySend) bg.connect(this.sfxDelaySend);
+    bell.start(now + 0.02);
+    bell.stop(now + 0.58);
+  };
+
+  // ==================== 墨符咒师 · 凝符施咒（幽玄符纸轻震 + 空灵道铃） ====================
+  SoundEngine.prototype.playTalismanCast = function () {
+    if (!this.ensure()) return;
+    var nowMs = performance.now();
+    if (nowMs - this._lastTalismanCastMs < 85) return;
+    this._lastTalismanCastMs = nowMs;
+    var now = this.ctx.currentTime;
+    var jitter = 0.95 + Math.random() * 0.10;
+    // 1. 灵符离手振纸声
+    if (this.pinkNoiseBuffer) {
+      var paper = this.ctx.createBufferSource();
+      paper.buffer = this.pinkNoiseBuffer;
+      var bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1950 * jitter, now);
+      bp.frequency.exponentialRampToValueAtTime(760 * jitter, now + 0.11);
+      bp.Q.value = 3.0;
+      var pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.0001, now);
+      pg.gain.linearRampToValueAtTime(0.15, now + 0.012);
+      pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.125);
+      paper.connect(bp);
+      bp.connect(pg);
+      pg.connect(this.sfxBus);
+      paper.start(now, Math.random() * 1.9, 0.14);
+    }
+    // 2. 玄门铜铃双音滑鸣
+    var freqs = [554.37 * jitter, 830.61 * jitter];
+    for (var i = 0; i < freqs.length; i++) {
+      var osc = this.ctx.createOscillator();
+      var g = this.ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freqs[i] * 0.92, now);
+      osc.frequency.exponentialRampToValueAtTime(freqs[i] * 1.12, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(freqs[i] * 0.98, now + 0.24);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.085 : 0.05, now + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      if (this.sfxDelaySend) g.connect(this.sfxDelaySend);
+      osc.start(now);
+      osc.stop(now + 0.27);
     }
   };
 

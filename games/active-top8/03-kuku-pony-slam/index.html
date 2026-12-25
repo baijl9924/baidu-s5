@@ -24,6 +24,12 @@
         <div class="stitch-tag tag-cushion" id="hud-cushions" aria-label="软棉托底枕数量">枕×1</div>
         <div class="stitch-tag tag-tide is-hidden" id="hud-tide" aria-label="剪刀红潮距离">剪刀 14寸</div>
       </div>
+      <div class="hud-order-slip" id="hud-order" aria-label="车间加急质检单">
+        <span class="order-seal" id="hud-order-seal">急件</span>
+        <span class="order-text" id="hud-order-text">连砸2次红心</span>
+        <span class="order-prog" id="hud-order-prog">0/2</span>
+        <span class="order-reward" id="hud-order-reward">+280</span>
+      </div>
     </header>
 
     <!-- 首屏浮层：紧凑上置，绝不遮挡底部 0 层活体哭哭马，支持直接拖拽画布开弹 -->
@@ -32,6 +38,11 @@
         <div class="stamp-badge">裁缝工坊 · 质检返工</div>
         <h1 class="game-title">哭哭马弹飞了！</h1>
         <p class="game-intro">拉弹软糯哭哭马，滞空连砸把缝反嘴弹笑！</p>
+        <div class="mode-switch" role="group" aria-label="玩法模式切换">
+          <button type="button" class="mode-tab is-active" id="btn-mode-normal" data-mode="normal" aria-pressed="true">常规返工</button>
+          <button type="button" class="mode-tab" id="btn-mode-daily" data-mode="daily" aria-pressed="false">今日加急</button>
+        </div>
+        <div class="daily-meta is-hidden" id="title-daily-meta">今日同款工坊 · 今日最佳 0分</div>
         <div class="howto-strip" aria-label="三步玩法提示">
           <div class="howto-item">
             <span class="howto-mark mark-pull">拉</span>
@@ -50,8 +61,14 @@
           <span class="swatch-label" id="title-skin-name">朱红原版</span>
           <div class="swatch-dots" id="title-skin-swatches"></div>
         </div>
+        <div class="title-goal-hook" id="title-goal-hook" aria-label="下一阶段解锁目标">
+          <span class="title-prog-text" id="title-prog-text">距【柿子福马】还差 6 次砸笑</span>
+          <span class="title-prog-track" aria-hidden="true">
+            <span class="title-prog-fill" id="title-prog-fill"></span>
+          </span>
+        </div>
         <button type="button" class="stamp-btn" id="btn-start">开工弹马</button>
-        <p class="title-hint">点印章或直接拖动画面开始 · 键鼠支持 A/D + 空格</p>
+        <p class="title-hint">点印章或直接拖动画面开始<span class="desktop-only-hint"> · 键鼠支持 A/D + 空格</span></p>
       </div>
     </section>
 
@@ -60,7 +77,24 @@
       <div class="receipt-card pause-card">
         <div class="card-seam"></div>
         <h2 class="panel-title">工坊小憩</h2>
-        <p class="panel-desc" id="pause-stats">拆线剪刀已定格，喘口气再把哭哭马弹笑！</p>
+        <div class="pause-stats-grid" id="pause-stats" aria-label="本局进度统计">
+          <div class="pause-stat-cell">
+            <span class="pause-stat-k">当前楼层</span>
+            <strong class="pause-stat-v" id="pause-cur-floor">0层</strong>
+          </div>
+          <div class="pause-stat-cell">
+            <span class="pause-stat-k">最高攀登</span>
+            <strong class="pause-stat-v" id="pause-peak-floor">0层</strong>
+          </div>
+          <div class="pause-stat-cell">
+            <span class="pause-stat-k">已落袋分</span>
+            <strong class="pause-stat-v pause-stat-accent" id="pause-score">0分</strong>
+          </div>
+          <div class="pause-stat-cell">
+            <span class="pause-stat-k">托底软枕</span>
+            <strong class="pause-stat-v" id="pause-cushions">×1</strong>
+          </div>
+        </div>
         <div class="btn-stack">
           <button type="button" class="stamp-btn" id="btn-resume">继续弹马</button>
           <div class="btn-row">
@@ -122,7 +156,7 @@
               <strong class="tele-val tele-accent" id="res-score">0</strong>
             </div>
             <div class="tele-cell">
-              <span class="tele-label">历史最高</span>
+              <span class="tele-label" id="res-best-label">历史最高</span>
               <strong class="tele-val" id="res-best">0</strong>
             </div>
             <div class="tele-cell">
@@ -132,15 +166,20 @@
           </div>
         </div>
 
+        <div class="medal-row" id="result-medals" aria-label="本局高光火漆微勋章"></div>
+
         <p class="recap-note" id="result-recap">小马嘴角还反着呢！起跳后点屏直砸红心，把哭哭马弹笑！</p>
-        <p class="gap-hook" id="result-hook">再冲 6 层就能盖上【初版萌马】质检红章！</p>
+        <p class="gap-hook" id="result-hook">再冲 6 层就能盖上【初版萌马】红章！</p>
 
         <div class="swatch-bar swatch-bar-result" aria-label="结算毛毡图鉴切换">
           <span class="swatch-label" id="result-skin-name">毛毡：朱红原版</span>
           <div class="swatch-dots" id="result-skin-swatches"></div>
         </div>
 
-        <button type="button" class="stamp-btn" id="btn-restart">再弹一局</button>
+        <div class="result-btn-row">
+          <button type="button" class="stamp-btn" id="btn-restart">再弹一局</button>
+          <button type="button" class="linen-btn result-mode-btn" id="btn-switch-mode">今日加急</button>
+        </div>
       </div>
     </section>
   </div>

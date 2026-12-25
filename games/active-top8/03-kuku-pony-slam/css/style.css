@@ -82,8 +82,25 @@ html, body {
   flex-wrap: wrap;
 }
 
-#stage.is-title .hud-row-sub {
+#stage.is-title .hud-row-sub,
+#stage.is-title .hud-order-slip,
+#stage.is-title #btn-pause {
   display: none;
+}
+
+@keyframes btnReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#stage:not(.is-title) #btn-pause {
+  animation: btnReveal 0.18s ease-out;
 }
 
 .stitch-tag {
@@ -161,16 +178,163 @@ html, body {
   display: none;
 }
 
+@keyframes tidePulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
 .tag-tide.is-danger {
   background-color: var(--vermilion);
   color: #fff9ee;
   border-color: var(--brass);
+  animation: tidePulse 0.72s ease-in-out infinite;
 }
 
 .tag-tide.is-slowed {
   background-color: #f4e6b8;
   color: #5c4438;
   border-color: var(--brass-dark);
+}
+
+/* 局内「车间加急质检单」极简纸角微任务条（不抢视线、pointer-events: none） */
+@keyframes orderStampPop {
+  0% {
+    transform: scale(1.16) rotate(-2deg);
+  }
+  65% {
+    transform: scale(0.97) rotate(0.5deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.hud-order-slip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  height: 23px;
+  padding: 0 7px 0 5px;
+  background-color: rgba(250, 240, 220, 0.94);
+  border: 1.5px solid var(--ink);
+  border-left: 3.5px solid var(--vermilion);
+  border-radius: 4px;
+  box-shadow: 2px 2px 0 rgba(36, 22, 18, 0.78);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.hud-order-slip.is-complete {
+  background-color: #ffe388;
+  border-color: var(--vermilion);
+  animation: orderStampPop 0.34s ease-out;
+}
+
+.order-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  border-radius: 2.5px;
+  background-color: var(--vermilion);
+  color: #fff9ee;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.hud-order-slip.is-complete .order-seal {
+  background-color: #9e1b14;
+}
+
+.order-text {
+  color: var(--ink);
+  font-weight: 800;
+  transition: max-width 0.24s ease, opacity 0.2s ease;
+}
+
+.hud-order-slip.is-complete .order-text {
+  color: #9e1b14;
+  font-weight: 900;
+}
+
+.order-prog {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background-color: rgba(36, 22, 18, 0.10);
+  color: var(--vermilion-dark);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.order-reward {
+  color: #8f5608;
+  font-size: 10px;
+  font-weight: 900;
+  transition: max-width 0.24s ease, opacity 0.2s ease;
+}
+
+.hud-order-slip.is-complete .order-prog {
+  display: none;
+}
+
+.hud-order-slip.is-complete .order-reward {
+  color: #9e1b14;
+}
+
+/* 矮屏（<=700px 如 375x667）：急件条常态收拢为极简徽章，新单/推进/达标时平滑展开 1.8s，释放 ~32px 上方落点视野 */
+@media (max-height: 700px) and (max-width: 639px) {
+  .hud-top {
+    gap: 3px;
+  }
+  .hud-order-slip {
+    height: 20px;
+    padding: 0 5px 0 4px;
+    gap: 0;
+    opacity: 0.92;
+    transition: background-color 0.18s ease, border-color 0.18s ease, padding 0.22s ease, gap 0.22s ease, opacity 0.2s ease;
+  }
+  .hud-order-slip .order-text,
+  .hud-order-slip .order-reward {
+    display: inline-block;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+  }
+  .hud-order-slip .order-prog {
+    margin-left: 3px;
+  }
+  .hud-order-slip.is-expanded,
+  .hud-order-slip.is-complete {
+    height: 22px;
+    padding: 0 7px 0 5px;
+    gap: 5px;
+    opacity: 1;
+  }
+  .hud-order-slip.is-expanded .order-text,
+  .hud-order-slip.is-complete .order-text {
+    max-width: 170px;
+    opacity: 1;
+  }
+  .hud-order-slip.is-expanded .order-reward,
+  .hud-order-slip.is-complete .order-reward {
+    max-width: 64px;
+    opacity: 1;
+  }
+  .hud-order-slip.is-expanded .order-prog,
+  .hud-order-slip.is-complete .order-prog {
+    margin-left: 0;
+  }
 }
 
 .craft-btn {
@@ -199,7 +363,7 @@ html, body {
   box-shadow: 1px 1px 0 rgba(36, 22, 18, 0.85);
 }
 
-/* 桌面端清爽单行顶栏（仍严格避让右上 116x56 胶囊） */
+/* 桌面端清爽单行顶栏（仍严格避让右上 116x56 胶囊）；急件单贴合左上空白带（y: 49..75px，严格位于左陈列架 82px 上方） */
 @media (min-width: 640px) {
   .hud-top {
     flex-direction: row;
@@ -217,6 +381,24 @@ html, body {
     height: 36px;
     font-size: 12px;
     padding: 0 10px;
+  }
+  .hud-order-slip {
+    position: fixed;
+    top: 49px;
+    top: calc(var(--safe-top) + 49px);
+    left: 14px;
+    height: 26px;
+    padding: 0 9px 0 6px;
+    font-size: 11px;
+    gap: 6px;
+  }
+  .order-seal {
+    font-size: 10px;
+    padding: 2px 5px;
+  }
+  .order-prog,
+  .order-reward {
+    font-size: 10.5px;
   }
 }
 
@@ -309,11 +491,99 @@ html, body {
 }
 
 .game-intro {
-  margin: 0 0 8px;
+  margin: 0 0 7px;
   font-size: 12px;
   font-weight: 700;
   line-height: 1.38;
   color: var(--ink-soft);
+}
+
+/* 首屏紧凑模式切签：常规返工 / 今日加急（保证 >=32px 移动端触控热区） */
+.mode-switch {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.mode-tab {
+  flex: 1;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
+  background-color: var(--cream-warm);
+  color: var(--ink-soft);
+  border: 1.5px solid rgba(36, 22, 18, 0.35);
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.mode-tab.is-active {
+  background-color: #ffe388;
+  color: var(--vermilion-dark);
+  border-color: var(--vermilion);
+  box-shadow: 1.5px 1.5px 0 rgba(36, 22, 18, 0.85);
+}
+
+.daily-meta {
+  margin: -2px 0 6px;
+  padding: 2px 7px;
+  background-color: rgba(216, 58, 46, 0.10);
+  border: 1px dashed rgba(216, 58, 46, 0.48);
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--vermilion-dark);
+  line-height: 1.35;
+}
+
+.daily-meta.is-hidden {
+  display: none;
+}
+
+/* 首屏色点区下方极简 1 行解锁进度条 */
+.title-goal-hook {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  padding: 4px 8px;
+  background-color: #fff8e6;
+  border: 1.4px solid rgba(182, 132, 37, 0.52);
+  border-radius: 4px;
+}
+
+.title-prog-text {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title-prog-track {
+  width: 54px;
+  height: 7px;
+  flex-shrink: 0;
+  background-color: var(--cream-warm);
+  border: 1.3px solid var(--ink);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.title-prog-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  background-color: var(--vermilion);
+  transition: width 0.25s ease;
 }
 
 .howto-strip {
@@ -367,14 +637,14 @@ html, body {
   color: var(--ink);
 }
 
-/* 紧凑 6 色手工毛毡色点切换栏（首屏 & 结算共用） */
+/* 6 色手工毛毡色点切换栏（上下双行防截断，完整显示解锁条件） */
 .swatch-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   margin-bottom: 7px;
-  padding: 2px 6px 2px 8px;
+  padding: 5px 8px 4px;
   background-color: var(--cream-warm);
   border: 1.5px solid rgba(36, 22, 18, 0.22);
   border-radius: 4px;
@@ -385,18 +655,27 @@ html, body {
 }
 
 .swatch-label {
-  font-size: 10.5px;
+  display: block;
+  font-size: 11px;
   font-weight: 800;
+  line-height: 1.32;
   color: var(--ink-soft);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-align: center;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: keep-all;
+}
+
+.swatch-label.is-locked-hint {
+  color: var(--vermilion-dark);
 }
 
 .swatch-dots {
   display: flex;
   align-items: center;
-  gap: 1px;
+  justify-content: center;
+  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -481,14 +760,20 @@ html, body {
   color: var(--ink-soft);
 }
 
-/* 暂停卡片 */
+@media (pointer: coarse) {
+  .desktop-only-hint {
+    display: none;
+  }
+}
+
+/* 暂停卡片：2x2 紧凑防折行统计格，彻底杜绝两位数楼层下「软枕 / ×1」孤字折行 */
 .pause-card {
   text-align: center;
-  max-width: 316px;
+  max-width: 318px;
 }
 
 .panel-title {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   font-size: 21px;
   font-weight: 900;
 }
@@ -498,6 +783,44 @@ html, body {
   font-size: 12.5px;
   line-height: 1.48;
   color: var(--ink-soft);
+}
+
+.pause-stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 0 0 13px;
+}
+
+.pause-stat-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  background-color: var(--cream-warm);
+  border: 1.5px solid rgba(36, 22, 18, 0.24);
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.pause-stat-k {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.pause-stat-v {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.pause-stat-accent {
+  color: var(--vermilion-dark);
 }
 
 .btn-stack {
@@ -530,11 +853,11 @@ html, body {
   transform: translate(1px, 1px);
 }
 
-/* 12层裁缝改件二选一 */
+/* 12层裁缝改件二选一（375x667/390x844 零单字孤行精排） */
 .patch-panel {
   max-width: 356px;
   text-align: center;
-  padding: 13px 13px 11px;
+  padding: 12px 10px 10px;
 }
 
 .ribbon-header {
@@ -559,19 +882,20 @@ html, body {
 
 .patch-grid {
   display: flex;
-  gap: 9px;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
 .patch-card {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
-  min-height: 142px;
-  padding: 11px 9px 10px;
+  min-height: 136px;
+  padding: 10px 7px 9px;
   background-color: var(--cream-warm);
   color: var(--ink);
   border: 2px solid var(--ink);
@@ -615,8 +939,10 @@ html, body {
 .patch-desc {
   font-size: 11px;
   font-weight: 700;
-  line-height: 1.38;
+  line-height: 1.4;
   color: var(--ink-soft);
+  text-wrap: balance;
+  word-break: keep-all;
 }
 
 .patch-lock-hint {
@@ -753,6 +1079,103 @@ html, body {
   color: var(--vermilion);
 }
 
+/* 结算回执「高光火漆微勋章」1-3 枚红金火漆章 */
+.medal-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.wax-medal {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px 2px 3px;
+  border-radius: 999px;
+  border: 1.5px solid var(--vermilion-dark);
+  background-color: #fff4d6;
+  color: var(--vermilion-dark);
+  box-shadow: 1.5px 1.5px 0 rgba(36, 22, 18, 0.45);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.wax-medal:nth-child(odd) {
+  transform: rotate(-1.2deg);
+}
+
+.wax-medal:nth-child(even) {
+  transform: rotate(1.1deg);
+}
+
+.wax-medal.tier-gold {
+  background-color: #ffe388;
+  border-color: #9e1b14;
+  color: #8f1810;
+}
+
+.wax-medal.tier-crimson {
+  background-color: #fce2da;
+  border-color: var(--vermilion);
+  color: #9e1b14;
+}
+
+.wax-medal.tier-brass {
+  background-color: #f6e6be;
+  border-color: var(--brass-dark);
+  color: #6b450c;
+}
+
+.wax-seal-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: var(--vermilion);
+  border: 1px solid #ffd166;
+  color: #fff9ee;
+  font-size: 9px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.wax-medal.tier-gold .wax-seal-dot {
+  background-color: #b82118;
+  border-color: #fff6c8;
+  color: #ffe388;
+}
+
+.wax-medal.tier-brass .wax-seal-dot {
+  background-color: var(--brass-dark);
+  border-color: #fff6d6;
+}
+
+.result-btn-row {
+  display: flex;
+  gap: 7px;
+  align-items: stretch;
+}
+
+.result-btn-row .stamp-btn {
+  flex: 1.55;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.result-mode-btn {
+  flex: 1;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
 .recap-note {
   margin: 0 0 6px;
   padding: 6px 8px;
@@ -763,6 +1186,7 @@ html, body {
   font-weight: 700;
   line-height: 1.38;
   color: var(--ink);
+  text-wrap: balance;
 }
 
 .gap-hook {
@@ -773,77 +1197,175 @@ html, body {
   border-radius: 3px;
   font-size: 11.5px;
   font-weight: 800;
-  line-height: 1.32;
+  line-height: 1.34;
   color: var(--ink);
+  text-wrap: balance;
 }
 
 .swatch-bar-result {
   margin-bottom: 8px;
 }
 
-/* 矮屏微调（375x667 等）：无条件保留底部 92px 安全区，仅微压内距保证零滚动全屏可见 */
-@media (max-height: 690px) {
+/* 桌面 720p 中等高度：顶栏居中避空，适度上提首屏卡让 0F 活体哭哭马完整露脸（含今日加急切签） */
+@media (min-width: 640px) and (max-height: 760px) {
   .overlay-title {
-    padding-top: 56px;
-    padding-top: calc(var(--safe-top) + 56px);
+    padding-top: 26px;
+    padding-top: calc(var(--safe-top) + 26px);
   }
   .title-card {
     padding: 9px 12px 8px;
   }
   .game-title {
-    font-size: 22px;
+    font-size: 23px;
+    margin-bottom: 3px;
   }
   .game-intro {
-    margin-bottom: 6px;
-    font-size: 11px;
+    margin-bottom: 5px;
+    font-size: 11.5px;
+  }
+  .mode-switch {
+    margin-bottom: 5px;
   }
   .howto-strip {
-    margin-bottom: 6px;
-    padding: 5px 4px;
+    margin-bottom: 5px;
+    padding: 4px 5px;
+  }
+  .swatch-bar-title {
+    margin-bottom: 5px;
+    padding: 3px 7px 2px;
+  }
+  .title-goal-hook {
+    margin-bottom: 5px;
+    padding: 3px 7px;
+  }
+  .title-card .stamp-btn {
+    min-height: 38px;
+    padding: 7px 14px;
+    font-size: 14.5px;
+  }
+  .title-hint {
+    margin-top: 4px;
+  }
+}
+
+/* 矮屏微调（375x667 等）：无条件保留底部 92px 安全区，仅微压内距保证零滚动全屏可见 */
+@media (max-height: 690px) {
+  .overlay-title {
+    padding-top: 52px;
+    padding-top: calc(var(--safe-top) + 52px);
+  }
+  .title-card {
+    padding: 8px 11px 7px;
+  }
+  .stamp-badge {
+    margin-bottom: 3px;
+    font-size: 9.5px;
+  }
+  .game-title {
+    font-size: 21px;
+    margin-bottom: 3px;
+  }
+  .game-intro {
+    margin-bottom: 5px;
+    font-size: 11px;
+  }
+  .mode-switch {
+    margin-bottom: 5px;
+  }
+  .daily-meta {
+    margin: -2px 0 4px;
+    font-size: 10px;
+  }
+  .howto-strip {
+    margin-bottom: 5px;
+    padding: 4px 4px;
+  }
+  .howto-mark {
+    width: 21px;
+    height: 21px;
+    font-size: 11px;
+  }
+  .howto-txt {
+    font-size: 10px;
   }
   .swatch-bar {
-    margin-bottom: 5px;
-    padding: 1px 5px 1px 7px;
+    margin-bottom: 4px;
+    padding: 2px 6px 2px;
+    gap: 1px;
+  }
+  .swatch-label {
+    font-size: 10.5px;
+    line-height: 1.22;
   }
   .swatch-chip {
     width: 20px;
     height: 20px;
   }
+  .title-goal-hook {
+    margin-bottom: 5px;
+    padding: 3px 7px;
+  }
+  .title-prog-text {
+    font-size: 10px;
+  }
   .stamp-btn {
     min-height: 38px;
-    padding: 7px 14px;
+    padding: 7px 12px;
     font-size: 14px;
   }
+  .title-hint {
+    margin-top: 4px;
+    font-size: 10px;
+  }
+  .linen-btn {
+    min-height: 38px;
+    padding: 6px 8px;
+  }
   #hoop-canvas {
-    width: 94px;
-    height: 94px;
+    width: 88px;
+    height: 88px;
+  }
+  .hoop-tip {
+    font-size: 9.5px;
   }
   .result-card {
-    padding: 9px 11px;
+    padding: 8px 11px 8px;
   }
   .result-head {
-    margin-bottom: 5px;
+    margin-bottom: 4px;
     padding-bottom: 4px;
   }
   .result-body-row {
     gap: 8px;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
+  }
+  .medal-row {
+    margin-bottom: 4px;
+    gap: 4px;
+  }
+  .wax-medal {
+    padding: 1.5px 6px 1.5px 2.5px;
+    font-size: 9.5px;
   }
   .tele-cell {
-    padding: 4px 3px;
+    padding: 3px 3px;
   }
   .tele-val {
-    font-size: 14px;
+    font-size: 13.5px;
   }
   .recap-note {
-    margin-bottom: 5px;
-    padding: 5px 7px;
-    font-size: 10.5px;
-    line-height: 1.32;
-  }
-  .gap-hook {
-    margin-bottom: 5px;
+    margin-bottom: 4px;
     padding: 4px 7px;
     font-size: 10.5px;
+    line-height: 1.28;
+  }
+  .gap-hook {
+    margin-bottom: 4px;
+    padding: 3.5px 7px;
+    font-size: 10.5px;
+    line-height: 1.26;
+  }
+  .swatch-bar-result {
+    margin-bottom: 5px;
   }
 }

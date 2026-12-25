@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-24T15:02:59+0800",
+ "checked_at": "2026-12-25T16:47:22+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 5,
-  "bytes": 526831,
+  "bytes": 696448,
   "digest": "14c46cf9b35eb88cf21d9608bdc055b5"
  },
  "orientation": {
@@ -39,7 +39,7 @@
    {
     "api": "localStorage",
     "file": "js/game.js",
-    "line": 389,
+    "line": 546,
     "kind": "storage",
     "rights": [
      4
@@ -57,7 +57,7 @@
  },
  "meta": {
   "title": "一刃回响",
-  "intro": "水墨竹林一刀贯穿，凝神慢镜弹反破敌",
+  "intro": "水墨竹林一刀贯穿，凝神慢镜弹反三痕封杀",
   "source_mode": "existing",
   "confirmed_by_author": true
  },
@@ -103,8 +103,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 1141054,
-   "md5": "47652391cacc1b29d89516d83680b027",
+   "bytes": 1112161,
+   "md5": "d5819970be6eefb78c8c6f9442a577da",
    "source": "screenshot",
    "status": "ok"
   },
@@ -114,8 +114,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 1010500,
-   "md5": "58ca4e28ba6c044f911925379dbc6242",
+   "bytes": 1137347,
+   "md5": "fb9dab7130b68ed1e67eb668bfefbd8a",
    "source": "screenshot",
    "status": "ok"
   }
