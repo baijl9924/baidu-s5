@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-23T12:12:21+0800",
+ "checked_at": "2026-12-25T16:53:04+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 8,
-  "bytes": 306291,
+  "bytes": 482398,
   "digest": "c4fabe0ac92083255378de36a24166df"
  },
  "orientation": {
@@ -31,6 +31,15 @@
    4
   ],
   "findings": [
+   {
+    "api": "caches",
+    "file": "js/game.js",
+    "line": 3435,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
    {
     "api": "localStorage",
     "file": "js/storage.js",
@@ -107,8 +116,8 @@
  "meta": {
   "title": "哭哭马弹飞了！",
   "intro": "拉弹软糯哭哭马，滞空连砸把缝反嘴弹笑！",
-  "source_mode": "scratch",
-  "confirmed_by_author": false
+  "source_mode": "existing",
+  "confirmed_by_author": true
  },
  "assets": {
   "icon": {
@@ -152,8 +161,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 419559,
-   "md5": "2d81ec653d6b3d6cbf42e13877c79b5a",
+   "bytes": 399764,
+   "md5": "9a48c88dd547047cb2a3cec0848cd5ff",
    "source": "screenshot",
    "status": "ok"
   },
@@ -163,8 +172,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 301853,
-   "md5": "dd691eb37386a012bc5b4869a099b269",
+   "bytes": 295136,
+   "md5": "7e7a3ed99a884bec5ff67ea0f30b0510",
    "source": "screenshot",
    "status": "ok"
   }

@@ -10,31 +10,49 @@
       id: 'gold_edge',
       icon: '金',
       name: '金丝弹边',
-      desc: '撞胡桃木井壁不泄速，折返额外 +240 向上推力（每跳1次）'
+      desc: '撞壁不泄速，折返额外 +240 上升推力'
     },
     {
       id: 'anti_slip',
       icon: '锚',
       name: '防滑回针',
-      desc: '免疫丝绸台打滑，黄铜裁缝尺跷跷板抗倾覆 +60%'
+      desc: '免疫丝绸打滑，裁缝尺跷跷板抗翻 +60%'
     },
     {
       id: 'wide_bull',
       icon: '心',
       name: '加宽红心',
-      desc: '全部红心宽度 +28%，砸中释放金线震波吸纳周边绣线团'
+      desc: '全部红心加宽 28%，砸中震波吸金线轴'
     },
     {
       id: 'thick_cushion',
       icon: '枕',
       name: '加厚棉垫',
-      desc: '立刻缝补 +1 层托底软枕（上限扩至3层），轻落落袋分 +30%'
+      desc: '即补 +1 软枕扩至3层，轻落落袋 +30%'
     },
     {
       id: 'magic_needle',
       icon: '针',
       name: '回弹神针',
-      desc: '3连笑起慢镜选向窗扩至 420ms，软垫救场保留 60% 倍率'
+      desc: '3连笑慢镜延至 420ms，救场保60%倍率'
+    },
+    {
+      id: 'golden_needle',
+      icon: '穿',
+      name: '金针引线',
+      desc: '过载红区提前开启，金针穿心暴击翻倍'
+    },
+    {
+      id: 'fluff_bounce',
+      icon: '云',
+      name: '云棉保底',
+      desc: '擦边保连给满额高弹，即落袋 +60 安全分'
+    },
+    {
+      id: 'double_stitch',
+      icon: '绣',
+      name: '双线绣花',
+      desc: '3连狂潮每次砸笑，额外抛3枚金线轴'
     }
   ];
 
@@ -46,6 +64,8 @@
     this.platforms = [];
     this.threads = [];
     this.ribbons = [];
+    this.bumpers = [];
+    this.goldRings = [];
     this.maxGeneratedFloor = 0;
     this.lastY = 0;
     this.lastX = SHAFT_W * 0.5;
@@ -64,13 +84,17 @@
     this.platforms.length = 0;
     this.threads.length = 0;
     this.ribbons.length = 0;
+    this.bumpers.length = 0;
+    this.goldRings.length = 0;
     this.maxGeneratedFloor = 0;
     this.lastY = 0;
     this.lastX = SHAFT_W * 0.5;
     this.prevLastX = SHAFT_W * 0.5;
     this.lastType = 'ironing';
     this.nextPincushionFloor = 4;
-    this._rngState = (seed || (Date.now() & 0x7fffffff)) ^ 0x5a17;
+    var baseSeed = (seed !== undefined && seed !== null) ? (seed >>> 0) : ((Date.now() & 0x7fffffff) >>> 0);
+    this._rngState = (baseSeed ^ 0x5a17) | 0;
+    if (this._rngState === 0) this._rngState = 104729;
 
     // Floor 0: wide starting tailor ironing board
     this.platforms.push({
@@ -100,38 +124,67 @@
       stampX: 0,
       stampRot: 0,
       bounceOffset: 0,
-      bounceVel: 0
+      bounceVel: 0,
+      fluffAnim: 0,
+      isCarnival: false,
+      goldenReinforced: false
     });
 
     this.ensureUpToFloor(28);
   };
 
+  function isCarnivalFloor(floor) {
+    return floor > 12 && ((floor - 1) % 12) < 3;
+  }
+
   KukuLevel.prototype._pickPlatformType = function (floor) {
+    // First-30-second high-density workshop contraption showcase (guaranteed early landmarks!)
+    if (floor === 3) return 'cardboard';
+    if (floor === 4) {
+      this.nextPincushionFloor = 10;
+      return 'pincushion';
+    }
+    if (floor === 5) return 'seesaw';
+    if (floor === 8) return 'silk';
+    if (floor === 11) return 'mover';
+    if (floor === 12) return 'ironing';
+    if (floor === 15) return 'steam';
+
+    // 12F / 24F / 36F+ 3-floor Golden Button Carnival wave (festive welcoming decks!)
+    if (isCarnivalFloor(floor)) {
+      var cStep = (floor - 1) % 12; // 0, 1, 2
+      if (cStep === 2) {
+        this.nextPincushionFloor = Math.max(this.nextPincushionFloor, floor + 5);
+        return 'pincushion';
+      }
+      return 'ironing';
+    }
+
+    // Milestone 12F floor is always a reliable welcoming ironing board
+    if (floor % 12 === 0) {
+      return 'ironing';
+    }
+
     // Guaranteed warm-yellow pincushion every 5-7 floors
     if (floor >= this.nextPincushionFloor) {
       this.nextPincushionFloor = floor + 5 + Math.floor(this._rand() * 3); // 5, 6, or 7
       return 'pincushion';
     }
 
-    // Milestone 12F floor is always a reliable welcoming ironing board or pincushion
-    if (floor % 12 === 0) {
-      return 'ironing';
-    }
-
-    var pool = ['ironing', 'ironing', 'ironing'];
-    if (floor >= 6 && this.lastType !== 'cardboard') {
+    var pool = ['ironing', 'ironing'];
+    if (floor >= 3 && this.lastType !== 'cardboard') {
       pool.push('cardboard', 'cardboard');
     }
-    if (floor >= 12) {
+    if (floor >= 5 && !(floor <= 10 && this.lastType === 'seesaw')) {
       pool.push('seesaw', 'seesaw');
     }
-    if (floor >= 18) {
+    if (floor >= 8) {
       pool.push('silk', 'silk');
     }
-    if (floor >= 24) {
+    if (floor >= 11) {
       pool.push('mover', 'mover');
     }
-    if (floor >= 30) {
+    if (floor >= 15) {
       pool.push('steam', 'steam');
     }
 
@@ -151,8 +204,9 @@
 
   KukuLevel.prototype._spawnNextFloor = function () {
     var floor = this.maxGeneratedFloor + 1;
-    // Invariant 1: Δy in [110, 128] px (mean 118, < 0.66 * H_80)
-    var dy = 110 + this._rand() * 18;
+    var carnival = isCarnivalFloor(floor);
+    // Invariant 1: Δy in [104, 114] on Golden Carnival waves, [110, 128] normal (mean 118, < 0.66 * H_80)
+    var dy = carnival ? (104 + this._rand() * 10) : (110 + this._rand() * 18);
     var y = this.lastY - dy;
 
     var type = this._pickPlatformType(floor);
@@ -168,8 +222,14 @@
     } else if (type === 'steam') {
       w = Math.max(96, Math.round(baseW + 4));
     }
+    if (carnival) {
+      w = Math.max(w, Math.round(baseW + 16));
+    }
 
     var bullW = Math.max(30, Math.round(48 - progress * 18)); // 48 -> 30
+    if (carnival) {
+      bullW = Math.min(Math.round(w * 0.72), Math.round(bullW * 1.35));
+    }
 
     // Invariant 1: x in [78, 342], |Δx| <= 198, and zero overlap into walnut wood rails
     var railSafeMin = Math.max(78, WALL_PAD + Math.ceil(w * 0.5) + 4);
@@ -211,7 +271,7 @@
     if (type === 'mover') {
       var halfSpace = Math.min(x - (WALL_PAD + w * 0.5 + 8), (SHAFT_W - WALL_PAD - w * 0.5 - 8) - x);
       moveAmp = clamp(Math.min(72, halfSpace), 30, 72);
-      moveSpeed = 1.45 + Math.min(0.95, floor * 0.015);
+      moveSpeed = 1.28 + Math.min(0.95, floor * 0.015);
     }
 
     var plat = {
@@ -241,13 +301,32 @@
       stampX: 0,
       stampRot: 0,
       bounceOffset: 0,
-      bounceVel: 0
+      bounceVel: 0,
+      fluffAnim: 0,
+      isCarnival: carnival,
+      goldenReinforced: false
     };
 
     this.platforms.push(plat);
 
-    // Spawn enticing golden embroidery thread spool along jump arc (~48% chance)
-    if (floor >= 2 && this._rand() < 0.48) {
+    // 12F / 24F / 36F Golden Button Carnival wave: dense 3-spool golden arc on every carnival floor!
+    if (carnival) {
+      for (var cs = 0; cs < 3; cs++) {
+        var frac = (cs + 1) / 4; // 0.25, 0.50, 0.75
+        var arcX = clamp(this.lastX + (x - this.lastX) * frac + Math.sin(frac * Math.PI) * (cs === 1 ? 0 : (x >= this.lastX ? -12 : 12)), 48, SHAFT_W - 48);
+        var arcY = y + dy * (1 - frac) - Math.sin(frac * Math.PI) * 18;
+        this.threads.push({
+          x: arcX,
+          y: arcY,
+          baseY: arcY,
+          phase: this._rand() * Math.PI * 2 + cs * 0.9,
+          collected: false,
+          floor: floor,
+          isGoldCarnival: true
+        });
+      }
+    } else if (floor >= 2 && (floor % 20 !== 0) && this._rand() < 0.48) {
+      // Spawn enticing golden embroidery thread spool along jump arc (~48% chance; keep 20F/40F Gold Ring center clear!)
       var midX = clamp((this.lastX + x) * 0.5 + (this._rand() - 0.5) * 44, 52, SHAFT_W - 52);
       var midY = y + dy * 0.44;
       this.threads.push({
@@ -256,7 +335,8 @@
         baseY: midY,
         phase: this._rand() * Math.PI * 2,
         collected: false,
-        floor: floor
+        floor: floor,
+        isGoldCarnival: false
       });
     }
 
@@ -270,6 +350,76 @@
       });
     }
 
+    // Every 20 floors (20F, 40F, 60F...): Boss Inspection Rotating Golden Embroidery Ring ("老板抽检 · 金绣环"!)
+    if (floor > 0 && floor % 20 === 0) {
+      var ringX = clamp((this.lastX + x) * 0.5, 96, SHAFT_W - 96);
+      var ringY = y + dy * 0.55;
+      this.goldRings.push({
+        x: ringX,
+        y: ringY,
+        floor: floor,
+        rx: 34,
+        ry: 20,
+        phase: this._rand() * Math.PI * 2,
+        passed: false,
+        burstAnim: 0
+      });
+    } else if (floor >= 18) {
+      // 18F+ Embossed Brass Giant Button Bumpers (guaranteed debut at 18F; 1-2 mid-air bumpers after!)
+      var bumperCount = 0;
+      if (floor === 18) {
+        bumperCount = 1;
+      } else if (carnival) {
+        bumperCount = this._rand() < 0.52 ? 1 : 0;
+      } else if (this._rand() < 0.62) {
+        bumperCount = (floor >= 22 && this._rand() < 0.48) ? 2 : 1;
+      }
+
+      if (bumperCount === 1) {
+        var bMidX = (this.lastX + x) * 0.5;
+        var flankDir = bMidX >= SHAFT_W * 0.5 ? -1 : 1;
+        var bX = clamp(bMidX + flankDir * (28 + this._rand() * 44), WALL_PAD + 44, SHAFT_W - WALL_PAD - 44);
+        var bY = y + dy * 0.50;
+        this.bumpers.push({
+          x: bX,
+          y: bY,
+          r: 16,
+          floor: floor,
+          hitCooldown: 0,
+          hitCount: 0,
+          pulse: 0,
+          spinPhase: this._rand() * Math.PI * 2,
+          spoolsDropped: false
+        });
+      } else if (bumperCount === 2) {
+        var leftBx = clamp(WALL_PAD + 56 + this._rand() * 76, WALL_PAD + 44, SHAFT_W * 0.5 - 48);
+        var rightBx = clamp(SHAFT_W * 0.5 + 48 + this._rand() * 76, SHAFT_W * 0.5 + 48, SHAFT_W - WALL_PAD - 44);
+        var midBy = y + dy * 0.50;
+        this.bumpers.push({
+          x: leftBx,
+          y: midBy - 9,
+          r: 16,
+          floor: floor,
+          hitCooldown: 0,
+          hitCount: 0,
+          pulse: 0,
+          spinPhase: this._rand() * Math.PI * 2,
+          spoolsDropped: false
+        });
+        this.bumpers.push({
+          x: rightBx,
+          y: midBy + 9,
+          r: 16,
+          floor: floor,
+          hitCooldown: 0,
+          hitCount: 0,
+          pulse: 0,
+          spinPhase: this._rand() * Math.PI * 2 + 1.4,
+          spoolsDropped: false
+        });
+      }
+    }
+
     this.maxGeneratedFloor = floor;
     this.lastY = y;
     this.prevLastX = this.lastX;
@@ -277,13 +427,62 @@
     this.lastType = type;
   };
 
-  KukuLevel.prototype.stampPlatform = function (plat, hitX, comboIdx) {
+  KukuLevel.prototype.stampPlatform = function (plat, hitX, comboIdx, customWord) {
     if (!plat) return;
-    var word = STAMP_WORDS[Math.min(STAMP_WORDS.length - 1, Math.floor((comboIdx || 0) / 2))];
+    var word = customWord || STAMP_WORDS[Math.min(STAMP_WORDS.length - 1, Math.floor((comboIdx || 0) / 2))];
     plat.stampText = word;
     plat.stampX = clamp(hitX - plat.x, -plat.w * 0.34, plat.w * 0.34);
     plat.stampRot = ((plat.floor * 17) % 11 - 5) * 0.035;
     plat.bounceVel = 155;
+  };
+
+  // Spawn 3 bonus golden embroidery spools along an inviting fan (for "双线绣花" double_stitch patch in Frenzy!)
+  KukuLevel.prototype.spawnBonusSpools = function (cx, cy, floor) {
+    var offsets = [
+      { dx: -36, dy: -36 },
+      { dx: 0,   dy: -68 },
+      { dx: 36,  dy: -36 }
+    ];
+    for (var i = 0; i < offsets.length; i++) {
+      var sx = clamp(cx + offsets[i].dx, WALL_PAD + 28, SHAFT_W - WALL_PAD - 28);
+      var sy = cy + offsets[i].dy;
+      this.threads.push({
+        x: sx,
+        y: sy,
+        baseY: sy,
+        phase: i * 1.1,
+        collected: false,
+        floor: floor || 0,
+        isGoldCarnival: true
+      });
+    }
+  };
+
+  // Spawn 2 collectible golden embroidery spools popped cleanly from an 18F+ Brass Button Bumper hit!
+  KukuLevel.prototype.spawnBumperSpools = function (bx, by, floor) {
+    var offsets = [
+      { dx: -36, dy: -42 },
+      { dx: 36,  dy: -42 }
+    ];
+    for (var i = 0; i < offsets.length; i++) {
+      var sx = clamp(bx + offsets[i].dx, WALL_PAD + 28, SHAFT_W - WALL_PAD - 28);
+      var sy = by + offsets[i].dy;
+      this.threads.push({
+        x: sx,
+        y: sy,
+        baseY: sy,
+        phase: i * 1.5,
+        collected: false,
+        floor: floor || 18,
+        isGoldCarnival: true
+      });
+    }
+  };
+
+  KukuLevel.prototype.triggerPincushionFluff = function (plat) {
+    if (!plat) return;
+    plat.bounceVel = Math.max(plat.bounceVel, 215);
+    plat.fluffAnim = 1.0;
   };
 
   KukuLevel.prototype.update = function (simDt, realDt, pruneBelowY, onCardboardCollapse) {
@@ -302,6 +501,10 @@
       } else {
         p.bounceOffset = 0;
         p.bounceVel = 0;
+      }
+
+      if (p.fluffAnim > 0) {
+        p.fluffAnim = Math.max(0, p.fluffAnim - rdt * 2.1);
       }
 
       // Sliding sewing presser foot platform
@@ -355,6 +558,23 @@
       }
     }
 
+    // 18F+ Brass Giant Button Bumpers recoil & gleam
+    for (var bi = 0; bi < this.bumpers.length; bi++) {
+      var bm = this.bumpers[bi];
+      bm.spinPhase += rdt * 2.6;
+      if (bm.hitCooldown > 0) bm.hitCooldown = Math.max(0, bm.hitCooldown - rdt);
+      if (bm.pulse > 0) bm.pulse = Math.max(0, bm.pulse - rdt * 2.8);
+    }
+
+    // 20F / 40F Boss Inspection Golden Embroidery Rings spin & dissolve
+    for (var gi = 0; gi < this.goldRings.length; gi++) {
+      var gr = this.goldRings[gi];
+      gr.phase += rdt * 2.5;
+      if (gr.passed && gr.burstAnim > 0) {
+        gr.burstAnim = Math.max(0, gr.burstAnim - rdt * 1.9);
+      }
+    }
+
     // Prune far-below elements for long endless runs (keep recent buffer cleanly)
     if (pruneBelowY !== undefined) {
       while (this.platforms.length > 0 && this.platforms[0].y > pruneBelowY + 420) {
@@ -362,6 +582,12 @@
       }
       while (this.threads.length > 0 && (this.threads[0].collected || this.threads[0].baseY > pruneBelowY + 420)) {
         this.threads.shift();
+      }
+      while (this.bumpers.length > 0 && this.bumpers[0].y > pruneBelowY + 420) {
+        this.bumpers.shift();
+      }
+      while (this.goldRings.length > 0 && (this.goldRings[0].y > pruneBelowY + 420 || (this.goldRings[0].passed && this.goldRings[0].burstAnim <= 0))) {
+        this.goldRings.shift();
       }
     }
   };
@@ -406,7 +632,22 @@
       this._drawPlatform(ctx, textures, p, hasWideBull, highestSlammedFloor, beatPulse, camY, scale, openBoost);
     }
 
-    // 3. Draw Golden Embroidery Thread Spools
+    // 3. Draw 18F+ Embossed Brass Giant Button Bumpers
+    for (var b = 0; b < this.bumpers.length; b++) {
+      var bm = this.bumpers[b];
+      if (bm.y < topLim || bm.y > botLim) continue;
+      this._drawBrassBumper(ctx, textures, bm, beatPulse);
+    }
+
+    // 4. Draw 20F / 40F Boss Inspection Rotating Golden Embroidery Rings
+    for (var g = 0; g < this.goldRings.length; g++) {
+      var gr = this.goldRings[g];
+      if (gr.passed && gr.burstAnim <= 0) continue;
+      if (gr.y < topLim || gr.y > botLim) continue;
+      this._drawGoldRing(ctx, textures, gr, camY, scale);
+    }
+
+    // 5. Draw Golden Embroidery Thread Spools
     for (var j = 0; j < this.threads.length; j++) {
       var th = this.threads[j];
       if (th.collected) continue;
@@ -533,14 +774,26 @@
       ctx.translate((Math.sin(p.collapseTimer * 65)) * 2.5, 0);
     }
 
-    // Soft drop shadow on cutting mat
-    ctx.fillStyle = 'rgba(10, 18, 14, 0.34)';
+    // Rich two-layer soft offset drop shadow onto green cutting mat (Yoshi's Crafted World tactile elevation!)
+    ctx.fillStyle = 'rgba(7, 15, 11, 0.22)';
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(-hw + 2, 4, p.w, p.h, 5) : ctx.rect(-hw + 2, 4, p.w, p.h);
+    ctx.roundRect ? ctx.roundRect(-hw + 5, 8, p.w, p.h + 2, 6) : ctx.rect(-hw + 5, 8, p.w, p.h + 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(10, 18, 14, 0.36)';
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(-hw + 2.5, 4.5, p.w, p.h + 1, 5) : ctx.rect(-hw + 2.5, 4.5, p.w, p.h + 1);
     ctx.fill();
 
     if (p.type === 'ironing') {
-      // Warm wooden ironing board bottom (#DFB887) + cream linen top (#F4E9D2)
+      // 3D beveled birch-wood underside edge lip + warm wooden board (#DFB887) + cream linen top (#F4E9D2)
+      ctx.fillStyle = '#AD814F';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 1, 8, p.w - 2, p.h - 4, 5) : ctx.rect(-hw + 1, 8, p.w - 2, p.h - 4);
+      ctx.fill();
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = '#241612';
+      ctx.stroke();
+
       ctx.fillStyle = '#DFB887';
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(-hw, 5, p.w, p.h - 5, 5) : ctx.rect(-hw, 5, p.w, p.h - 5);
@@ -549,46 +802,82 @@
       ctx.strokeStyle = '#241612';
       ctx.stroke();
 
-      ctx.fillStyle = '#F4E9D2';
+      // Padded cream linen fabric cover with top specular sheen & hand-sewn blanket edge stitches
+      ctx.fillStyle = p.isCarnival ? '#FFF5DC' : '#F4E9D2';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, 10, 5) : ctx.rect(-hw, 0, p.w, 10);
+      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, 10.5, 5) : ctx.rect(-hw, 0, p.w, 10.5);
       ctx.fill();
       ctx.stroke();
 
-      // Subtle red tailor trim stitching
-      ctx.strokeStyle = 'rgba(196, 86, 62, 0.55)';
-      ctx.lineWidth = 1.2;
+      ctx.fillStyle = 'rgba(255, 255, 248, 0.55)';
+      ctx.fillRect(-hw + 6, 1.5, p.w - 12, 2);
+
+      // Handcrafted fabric blanket-stitch pips along side thickness seam
+      ctx.strokeStyle = p.isCarnival ? 'rgba(216, 152, 28, 0.85)' : 'rgba(196, 86, 62, 0.62)';
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(-hw + 8, 7.5);
-      ctx.lineTo(hw - 8, 7.5);
+      for (var stx = -hw + 9; stx <= hw - 13; stx += 12) {
+        ctx.moveTo(stx, 7.6);
+        ctx.lineTo(stx + 6, 7.6);
+      }
       ctx.stroke();
 
-      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse);
+      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse, p.isCarnival);
     } else if (p.type === 'pincushion') {
-      // Cozy warm yellow pincushion (#F2C55C) with quilted cross lines + 4 red tassels
-      ctx.fillStyle = '#F2C55C';
+      // Cozy warm yellow pincushion (#F2C55C) with 3D quilted bolster side-band + fluffy cotton recoil + red tassels
+      ctx.save();
+      if (p.fluffAnim > 0) {
+        var puff = Math.sin(p.fluffAnim * Math.PI * 2.5) * p.fluffAnim;
+        ctx.translate(0, p.h * 0.5);
+        ctx.scale(1 + puff * 0.13, 1 - puff * 0.18);
+        ctx.translate(0, -p.h * 0.5);
+      }
+      // Thick underside ochre bolster skirt
+      ctx.fillStyle = '#C9932B';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-hw, -2, p.w, p.h, 10) : ctx.rect(-hw, -2, p.w, p.h);
+      ctx.roundRect ? ctx.roundRect(-hw + 1, 5, p.w - 2, p.h - 2, 10) : ctx.rect(-hw + 1, 5, p.w - 2, p.h - 2);
+      ctx.fill();
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = '#241612';
+      ctx.stroke();
+
+      ctx.fillStyle = p.fluffAnim > 0.05 ? '#F7D474' : '#F2C55C';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw, -2, p.w, p.h - 1, 10) : ctx.rect(-hw, -2, p.w, p.h - 1);
       ctx.fill();
       ctx.lineWidth = 2.2;
       ctx.strokeStyle = '#241612';
       ctx.stroke();
 
-      // Quilted cross-stitch lines
-      ctx.strokeStyle = 'rgba(164, 108, 22, 0.45)';
+      // Plush fabric top highlight
+      ctx.fillStyle = 'rgba(255, 250, 224, 0.45)';
+      ctx.fillRect(-hw + 12, 0, p.w - 24, 2.2);
+
+      // Quilted cross-stitch lines + piped cream blanket stitches along lower cushion seam
+      ctx.strokeStyle = 'rgba(164, 108, 22, 0.48)';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       for (var qx = -hw + 16; qx <= hw - 16; qx += 22) {
         ctx.moveTo(qx - 6, 1);
-        ctx.lineTo(qx + 6, p.h - 4);
+        ctx.lineTo(qx + 6, p.h - 5);
         ctx.moveTo(qx + 6, 1);
-        ctx.lineTo(qx - 6, p.h - 4);
+        ctx.lineTo(qx - 6, p.h - 5);
       }
       ctx.stroke();
 
-      // Crimson corner tassels
+      ctx.strokeStyle = 'rgba(255, 246, 214, 0.72)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (var pqx = -hw + 12; pqx <= hw - 16; pqx += 14) {
+        ctx.moveTo(pqx, p.h - 4.5);
+        ctx.lineTo(pqx + 6, p.h - 4.5);
+      }
+      ctx.stroke();
+
+      // Crimson corner tassels (spring outward subtly during fluffy bounce!)
+      var tasselLift = p.fluffAnim > 0 ? Math.sin(p.fluffAnim * Math.PI * 3) * 3.5 * p.fluffAnim : 0;
       ctx.fillStyle = '#D83A2E';
-      var corners = [[-hw + 2, 10], [hw - 2, 10]];
+      var corners = [[-hw + 2, 10 - tasselLift], [hw - 2, 10 - tasselLift]];
       for (var c = 0; c < 2; c++) {
         ctx.beginPath();
         ctx.arc(corners[c][0], corners[c][1], 4.2, 0, Math.PI * 2);
@@ -598,10 +887,35 @@
         ctx.stroke();
       }
 
-      this._drawBullseye(ctx, bullW, -2, alreadySlammed, beatPulse);
+      // Subtle embroidered warm-cotton "+15%" tag at lower-right rim (readable diegetic identity!)
+      if (p.w >= 116) {
+        ctx.fillStyle = '#FFF6D6';
+        ctx.strokeStyle = '#241612';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(hw - 35, 5, 28, 12, 3) : ctx.rect(hw - 35, 5, 28, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#B82118';
+        ctx.font = '900 8px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('+15%', hw - 21, 11.5);
+      }
+
+      this._drawBullseye(ctx, bullW, -2, alreadySlammed, beatPulse, p.isCarnival);
+      ctx.restore();
     } else if (p.type === 'cardboard') {
-      // Corrugated kraft cardboard (#D9A76A) + wave flutes + tear notch
-      ctx.fillStyle = '#D9A76A';
+      // Thick twin-wall corrugated kraft cardboard (#D9A76A) with dark underside lip + wave flutes + tear notch
+      ctx.fillStyle = '#9D6A36';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 1, 5, p.w - 2, p.h - 2, 3) : ctx.rect(-hw + 1, 5, p.w - 2, p.h - 2);
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#241612';
+      ctx.stroke();
+
+      ctx.fillStyle = p.goldenReinforced ? '#E8BF72' : '#D9A76A';
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 3) : ctx.rect(-hw, 0, p.w, p.h);
       ctx.fill();
@@ -609,20 +923,24 @@
       ctx.strokeStyle = '#241612';
       ctx.stroke();
 
+      // Top kraft linerboard highlight
+      ctx.fillStyle = 'rgba(255, 240, 210, 0.35)';
+      ctx.fillRect(-hw + 3, 1.5, p.w - 6, 2);
+
       // Corrugated inner wave band
-      ctx.strokeStyle = '#8F5F30';
+      ctx.strokeStyle = '#7A4D22';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       for (var wx = -hw + 5; wx < hw - 5; wx += 8) {
-        ctx.moveTo(wx, 13);
-        ctx.lineTo(wx + 4, 6);
-        ctx.lineTo(wx + 8, 13);
+        ctx.moveTo(wx, 14);
+        ctx.lineTo(wx + 4, 6.5);
+        ctx.lineTo(wx + 8, 14);
       }
       ctx.stroke();
 
       // Center tear notch + red-heart bullseye target strip ("砸爆!")
-      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse);
-      ctx.fillStyle = '#A6241B';
+      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse, p.isCarnival);
+      ctx.fillStyle = p.goldenReinforced ? '#FFD166' : '#A6241B';
       ctx.beginPath();
       ctx.moveTo(-6, 5);
       ctx.lineTo(6, 5);
@@ -644,7 +962,15 @@
         ctx.stroke();
       }
     } else if (p.type === 'seesaw') {
-      // Dark walnut ruler body (#7D4D32) + BOLD >= 5px bright brass ruler top strip (#F2C864)
+      // Dark walnut ruler body (#7D4D32) with 3D wood underside bevel + BOLD 6px bright brass ruler top strip (#F2C864)
+      ctx.fillStyle = '#53301D';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 1, 8, p.w - 2, p.h - 4, 3) : ctx.rect(-hw + 1, 8, p.w - 2, p.h - 4);
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#241612';
+      ctx.stroke();
+
       ctx.fillStyle = '#7D4D32';
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(-hw, 5, p.w, p.h - 3, 3) : ctx.rect(-hw, 5, p.w, p.h - 3);
@@ -653,9 +979,11 @@
       ctx.strokeStyle = '#241612';
       ctx.stroke();
 
-      // Thick 6px bright brass top measurement bar
+      // Thick 6px bright brass top measurement bar + metallic specular
       ctx.fillStyle = '#F2C864';
       ctx.fillRect(-hw + 1, 0, p.w - 2, 6);
+      ctx.fillStyle = 'rgba(255, 252, 232, 0.52)';
+      ctx.fillRect(-hw + 2, 1, p.w - 4, 1.5);
       ctx.strokeRect(-hw + 1, 0, p.w - 2, 6);
 
       // Ruler graduation tick marks
@@ -682,18 +1010,26 @@
       ctx.arc(0, 7, 3.2, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.type === 'silk') {
-      // High-contrast Pearlescent Lavender / Ice-Mist Silk (#C4CCF8) + crisp white diagonal satin sheen
+      // High-contrast Pearlescent Lavender Silk (#C4CCF8) with rolled satin hem thickness + white diagonal sheen
+      ctx.fillStyle = '#8F9AD6';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 1, 5, p.w - 2, p.h - 2, 6) : ctx.rect(-hw + 1, 5, p.w - 2, p.h - 2);
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#241612';
+      ctx.stroke();
+
       ctx.fillStyle = '#C4CCF8';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 6) : ctx.rect(-hw, 0, p.w, p.h);
+      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h - 1, 6) : ctx.rect(-hw, 0, p.w, p.h - 1);
       ctx.fill();
 
       // Diagonal bright white satin reflection stripes
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-hw + 2, 1, p.w - 4, p.h - 2, 5) : ctx.rect(-hw + 2, 1, p.w - 4, p.h - 2);
+      ctx.roundRect ? ctx.roundRect(-hw + 2, 1, p.w - 4, p.h - 3, 5) : ctx.rect(-hw + 2, 1, p.w - 4, p.h - 3);
       ctx.clip();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
       for (var sx = -hw - 10; sx < hw + 20; sx += 26) {
         ctx.beginPath();
         ctx.moveTo(sx, 0);
@@ -708,10 +1044,20 @@
       ctx.lineWidth = 2.2;
       ctx.strokeStyle = '#241612';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 6) : ctx.rect(-hw, 0, p.w, p.h);
+      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h - 1, 6) : ctx.rect(-hw, 0, p.w, p.h - 1);
       ctx.stroke();
 
-      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse);
+      // Delicate silver whip-stitches along rolled hem
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (var shx = -hw + 10; shx <= hw - 14; shx += 12) {
+        ctx.moveTo(shx, p.h - 4);
+        ctx.lineTo(shx + 5, p.h - 4);
+      }
+      ctx.stroke();
+
+      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse, p.isCarnival);
 
       // Golden cross-stitch lock mark once slammed!
       if (p.silkLocked) {
@@ -725,29 +1071,49 @@
         ctx.stroke();
       }
     } else if (p.type === 'mover') {
-      // Sliding sewing machine presser-foot metal deck
+      // Sliding sewing machine presser-foot brushed metal deck + underside steel bevel
+      ctx.fillStyle = '#8F969E';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 1, 5, p.w - 2, p.h - 2, 4) : ctx.rect(-hw + 1, 5, p.w - 2, p.h - 2);
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#241612';
+      ctx.stroke();
+
       ctx.fillStyle = '#D6D9DE';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 4) : ctx.rect(-hw, 0, p.w, p.h);
+      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h - 1, 4) : ctx.rect(-hw, 0, p.w, p.h - 1);
       ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.fillRect(-hw + 4, 1.5, p.w - 8, 2);
       ctx.lineWidth = 2.2;
       ctx.strokeStyle = '#241612';
       ctx.stroke();
 
-      // Brass sliding rollers on sides
+      // Brass sliding rollers on sides with tiny rivet glint
       ctx.fillStyle = '#E2B44E';
-      ctx.fillRect(-hw + 4, 4, 10, 10);
-      ctx.fillRect(hw - 14, 4, 10, 10);
-      ctx.strokeRect(-hw + 4, 4, 10, 10);
-      ctx.strokeRect(hw - 14, 4, 10, 10);
+      ctx.fillRect(-hw + 4, 3.5, 10, 10);
+      ctx.fillRect(hw - 14, 3.5, 10, 10);
+      ctx.strokeRect(-hw + 4, 3.5, 10, 10);
+      ctx.strokeRect(hw - 14, 3.5, 10, 10);
 
-      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse);
+      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse, p.isCarnival);
     } else if (p.type === 'steam') {
-      // Vintage Steam Iron Deck + Brass Pressure Gauge
+      // Vintage Steam Iron Cast-Iron Soleplate underside + Polished Chrome Deck + Brass Pressure Gauge
+      ctx.fillStyle = '#7A868B';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 1, 5, p.w - 2, p.h - 2, 5) : ctx.rect(-hw + 1, 5, p.w - 2, p.h - 2);
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#241612';
+      ctx.stroke();
+
       ctx.fillStyle = p.steamActive ? '#FFF1CC' : '#C9D2D4';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 5) : ctx.rect(-hw, 0, p.w, p.h);
+      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h - 1, 5) : ctx.rect(-hw, 0, p.w, p.h - 1);
       ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.fillRect(-hw + 6, 1.5, p.w - 12, 2);
       ctx.lineWidth = 2.2;
       ctx.strokeStyle = '#241612';
       ctx.stroke();
@@ -786,7 +1152,36 @@
       ctx.lineTo(gx + Math.cos(needleAng) * 6.2, gy + Math.sin(needleAng) * 6.2);
       ctx.stroke();
 
-      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse);
+      this._drawBullseye(ctx, bullW, 0, alreadySlammed, beatPulse, p.isCarnival);
+    }
+
+    // Golden Button Carnival festive twin embossed gold buttons on platform edges!
+    if (p.isCarnival) {
+      var btnXs = [-hw + 9, hw - 9];
+      for (var bi = 0; bi < 2; bi++) {
+        var bxp = btnXs[bi];
+        ctx.fillStyle = '#FFD166';
+        ctx.beginPath();
+        ctx.arc(bxp, 9, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#7A4A0B';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#7A4A0B';
+        ctx.beginPath();
+        ctx.arc(bxp - 1.3, 9, 0.8, 0, Math.PI * 2);
+        ctx.arc(bxp + 1.3, 9, 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Overload Golden Needle Reinforced Stitch Plate (when pierced without breaking cardboard / locking silk!)
+    if (p.goldenReinforced) {
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 2, 1, p.w - 4, p.h - 2, 4) : ctx.rect(-hw + 2, 1, p.w - 4, p.h - 2);
+      ctx.stroke();
     }
 
     // Permanent tailor quality-inspection red ink stamp (笑! / 旺! / 绝版!)
@@ -810,7 +1205,7 @@
     }
 
     // Floor number chalk mark (auto-flips to right side if left would clip walnut rail; fades smoothly below <84px top HUD!)
-    if (p.floor > 0 && (p.floor % 5 === 0 || p.floor % 12 === 0)) {
+    if (p.floor > 0 && (p.floor % 5 === 0 || p.floor % 12 === 0 || p.floor === 3 || p.floor === 8 || p.floor === 11)) {
       var screenY = (py - (camY || 0)) * (viewScale || 1);
       if (screenY >= 64) {
         var fAlpha = screenY < 84 ? clamp((screenY - 64) / 20, 0, 1) : 1;
@@ -829,26 +1224,229 @@
     ctx.restore();
   };
 
-  KukuLevel.prototype._drawBullseye = function (ctx, bullW, topY, dimmed, beatPulse) {
-    var bh = 6;
+  KukuLevel.prototype._drawBullseye = function (ctx, bullW, topY, dimmed, beatPulse, isCarnival) {
+    var bh = isCarnival ? 7 : 6;
+    if (isCarnival && !dimmed) {
+      // Extra glowing gold-brocade outer rim for 12F/24F/36F Carnival widened red hearts!
+      ctx.fillStyle = '#FFD166';
+      ctx.fillRect(-bullW * 0.5 - 2.5, topY - 1.5, bullW + 5, bh + 3);
+    }
     ctx.fillStyle = dimmed ? 'rgba(180, 90, 78, 0.48)' : '#D9382E';
     ctx.fillRect(-bullW * 0.5, topY, bullW, bh);
-    ctx.strokeStyle = dimmed ? 'rgba(255, 209, 102, 0.45)' : '#FFD166';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = dimmed ? 'rgba(255, 209, 102, 0.45)' : (isCarnival ? '#FFF6D6' : '#FFD166');
+    ctx.lineWidth = isCarnival ? 1.8 : 1.5;
     ctx.strokeRect(-bullW * 0.5, topY, bullW, bh);
 
     // Center gold embroidery diamond synced gently to pure-math beat phase
     if (!dimmed) {
-      var dScale = 1 + (beatPulse || 0) * 0.35;
+      var dScale = (isCarnival ? 1.18 : 1.0) + (beatPulse || 0) * 0.35;
       ctx.fillStyle = '#FFE38A';
       ctx.beginPath();
-      ctx.moveTo(0, topY + 3.0 - 2.2 * dScale);
-      ctx.lineTo(3.2 * dScale, topY + 3.0);
-      ctx.lineTo(0, topY + 3.0 + 2.2 * dScale);
-      ctx.lineTo(-3.2 * dScale, topY + 3.0);
+      ctx.moveTo(0, topY + bh * 0.5 - 2.2 * dScale);
+      ctx.lineTo(3.2 * dScale, topY + bh * 0.5);
+      ctx.lineTo(0, topY + bh * 0.5 + 2.2 * dScale);
+      ctx.lineTo(-3.2 * dScale, topY + bh * 0.5);
       ctx.closePath();
       ctx.fill();
     }
+  };
+
+  KukuLevel.prototype._drawBrassBumper = function (ctx, textures, bm, beatPulse) {
+    var r = bm.r;
+    var bounce = bm.pulse > 0 ? (1 + Math.sin(bm.pulse * Math.PI * 2.5) * 0.24 * bm.pulse) : (1 + (beatPulse || 0) * 0.045);
+
+    if (textures && textures.goldGlow) {
+      var glowSz = (r * 3.8) * (1 + bm.pulse * 0.45);
+      ctx.save();
+      ctx.globalAlpha = 0.65 + bm.pulse * 0.35;
+      ctx.drawImage(textures.goldGlow, bm.x - glowSz * 0.5, bm.y - glowSz * 0.5, glowSz, glowSz);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(bm.x, bm.y);
+    ctx.scale(bounce, bounce);
+
+    // Tactile cutting-mat elevation shadow
+    ctx.fillStyle = 'rgba(10, 18, 14, 0.36)';
+    ctx.beginPath();
+    ctx.arc(2.5, 4.5, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Embossed 3D brushed-brass body dome
+    var grad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, 2, 0, 0, r);
+    grad.addColorStop(0, '#FFF5BF');
+    grad.addColorStop(0.42, '#E8BA4E');
+    grad.addColorStop(0.85, '#B67D1D');
+    grad.addColorStop(1, '#84540F');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 2.3;
+    ctx.strokeStyle = '#241612';
+    ctx.stroke();
+
+    // Inner recessed raised rim bevel
+    ctx.strokeStyle = '#FFF0A8';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 3.6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#7A4C0C';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 4.8, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4 classic sewing button holes + vermilion cross-stitch X thread
+    var ho = 4.1;
+    var holes = [[-ho, -ho], [ho, -ho], [-ho, ho], [ho, ho]];
+    ctx.fillStyle = '#241612';
+    for (var i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(holes[i][0], holes[i][1], 1.75, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#D83A2E';
+    ctx.lineWidth = 2.1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-ho, -ho);
+    ctx.lineTo(ho, ho);
+    ctx.moveTo(ho, -ho);
+    ctx.lineTo(-ho, ho);
+    ctx.stroke();
+
+    // Orbiting specular glint pip on brass bevel
+    var gx = Math.cos(bm.spinPhase) * (r - 2.2);
+    var gy = Math.sin(bm.spinPhase) * (r - 2.2);
+    ctx.fillStyle = '#FFFDF0';
+    ctx.beginPath();
+    ctx.arc(gx, gy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  };
+
+  KukuLevel.prototype._drawGoldRing = function (ctx, textures, gr, camY, scale) {
+    var screenY = (gr.y - (camY || 0)) * (scale || 1);
+    var hudFade = screenY < 62 ? 0 : (screenY < 88 ? clamp((screenY - 62) / 26, 0, 1) : 1);
+
+    ctx.save();
+    if (gr.passed) {
+      // Expanding golden crown halo dissolve after flying through!
+      var t = 1 - clamp(gr.burstAnim, 0, 1);
+      ctx.globalAlpha = clamp(gr.burstAnim, 0, 1);
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = 4.5 * (1 - t * 0.6);
+      ctx.beginPath();
+      ctx.ellipse(gr.x, gr.y, gr.rx * (1 + t * 1.15), gr.ry * (1 + t * 1.15), 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFF9E0';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.ellipse(gr.x, gr.y, gr.rx * (1 + t * 0.72), gr.ry * (1 + t * 0.72), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Suspended fine golden silk threads hanging from brass tack pins
+    ctx.strokeStyle = 'rgba(255, 218, 118, 0.52)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(gr.x - 10, gr.y - gr.ry - 24);
+    ctx.lineTo(gr.x - 6, gr.y - gr.ry - 3);
+    ctx.moveTo(gr.x + 10, gr.y - gr.ry - 24);
+    ctx.lineTo(gr.x + 6, gr.y - gr.ry - 3);
+    ctx.stroke();
+
+    // Pre-baked soft radiant golden halo behind hoop
+    if (textures && textures.goldGlow) {
+      var glowW = gr.rx * 3.1;
+      var glowH = gr.ry * 3.2;
+      ctx.globalAlpha = 0.72 + Math.sin(gr.phase * 2) * 0.14;
+      ctx.drawImage(textures.goldGlow, gr.x - glowW * 0.5, gr.y - glowH * 0.5, glowW, glowH);
+      ctx.globalAlpha = 1;
+    }
+
+    // 3D foreshortened rotating gold embroidery hoop
+    var spinScale = 0.66 + 0.34 * Math.abs(Math.cos(gr.phase));
+    var rxNow = gr.rx * spinScale;
+    var ryNow = gr.ry;
+
+    // Dark ink silhouette rim
+    ctx.strokeStyle = '#241612';
+    ctx.lineWidth = 7.4;
+    ctx.beginPath();
+    ctx.ellipse(gr.x, gr.y, rxNow, ryNow, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rich gleaming gold hoop ring
+    ctx.strokeStyle = '#F5BC3D';
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.ellipse(gr.x, gr.y, rxNow, ryNow, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Champagne gold inner specular gleam
+    ctx.strokeStyle = '#FFF6C8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(gr.x, gr.y, Math.max(4, rxNow - 1.2), Math.max(4, ryNow - 1.2), 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Top embroidery-hoop brass screw clasp
+    ctx.fillStyle = '#E2B44E';
+    ctx.strokeStyle = '#241612';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(gr.x - 7, gr.y - ryNow - 7, 14, 7);
+    ctx.strokeRect(gr.x - 7, gr.y - ryNow - 7, 14, 7);
+    ctx.fillRect(gr.x - 11, gr.y - ryNow - 5, 22, 3);
+    ctx.strokeRect(gr.x - 11, gr.y - ryNow - 5, 22, 3);
+
+    // Orbiting luminous gold sparkle star on hoop rim
+    var spAng = gr.phase * 1.8;
+    var spX = gr.x + Math.cos(spAng) * rxNow;
+    var spY = gr.y + Math.sin(spAng) * ryNow;
+    ctx.fillStyle = '#FFFDF0';
+    ctx.beginPath();
+    ctx.moveTo(spX, spY - 5.5);
+    ctx.lineTo(spX + 1.8, spY - 1.8);
+    ctx.lineTo(spX + 5.5, spY);
+    ctx.lineTo(spX + 1.8, spY + 1.8);
+    ctx.lineTo(spX, spY + 5.5);
+    ctx.lineTo(spX - 1.8, spY + 1.8);
+    ctx.lineTo(spX - 5.5, spY);
+    ctx.lineTo(spX - 1.8, spY - 1.8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Floating compact Boss Inspection tag cleanly below hoop (never clips 20F platform above or top HUD!)
+    if (hudFade > 0.05) {
+      ctx.globalAlpha = hudFade * 0.96;
+      var tagY = gr.y + ryNow + 12;
+      var tw = 110;
+      var th = 18;
+      ctx.fillStyle = 'rgba(184, 33, 24, 0.94)';
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(gr.x - tw * 0.5, tagY - th * 0.5, tw, th, 9);
+      else ctx.rect(gr.x - tw * 0.5, tagY - th * 0.5, tw, th);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFF8DC';
+      ctx.font = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(gr.floor + 'F 金绣环 · ×1.5', gr.x, tagY + 0.5);
+    }
+    ctx.restore();
   };
 
   KukuLevel.prototype._drawThreadSpool = function (ctx, textures, th) {

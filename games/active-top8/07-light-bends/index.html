@@ -17,25 +17,33 @@
     <!-- 柔和居家生活警示浮条（不打断、不判死） -->
     <div id="toast-banner" class="toast-banner" aria-live="polite"></div>
 
-    <!-- 第 1 关极简开局引导条（首次旋镜即平滑隐去） -->
-    <div id="opening-cue" class="opening-cue hidden" role="status" aria-live="polite">拖动镜面或滑块调角 → 让光束命中终点目标</div>
+    <!-- 第 1 关极简开局引导条（首次挪镜或旋角即平滑隐去） -->
+    <div id="opening-cue" class="opening-cue hidden" role="status" aria-live="polite">拖镜心沿槽挪位 · 拨外环调角</div>
+
+    <!-- 暂隐赏光时的悬浮返回按钮 -->
+    <button id="btn-resume-clear" class="resume-clear-btn hidden" type="button">返回结算卡</button>
 
     <!-- 主控界面壳层：竖屏为顶栏+任务条+底部双行黄铜坞；桌面 >=960px 自动汇入右侧牛皮纸实验记录板 -->
     <div id="ui-shell" class="ui-shell">
-      <!-- 顶部三枚紧凑铜章（竖屏严格止于 x<=255px，避让右上 116x56 胶囊） -->
+      <!-- 顶部紧凑铜章（竖屏严格止于 x<=255px，避让右上 116x56 胶囊） -->
       <header class="hud-top">
-        <button id="btn-levels" class="brass-badge" type="button">关 1/8</button>
+        <button id="btn-levels" class="brass-badge" type="button">关 1/12</button>
         <button id="btn-journal" class="brass-badge" type="button">手账</button>
+        <button id="btn-hint" class="brass-badge brass-badge-hint hidden" type="button">线索</button>
+        <button id="btn-master" class="brass-badge brass-badge-master hidden" type="button" aria-pressed="false">盲测</button>
         <button id="btn-mute" class="brass-badge" type="button">声效</button>
       </header>
 
-      <!-- 牛皮纸任务引导条 + 实时三星印记 + 移动端紧凑光学读数条 -->
+      <!-- 牛皮纸任务引导条 + 时段天光微签 + 实时三星印记 + 移动端紧凑光学读数条 -->
       <section id="mission-bar" class="mission-bar" aria-label="本关情景">
         <div class="mission-head">
-          <span id="level-title" class="mission-title">一 · 阁楼第一缕光</span>
+          <div class="mission-title-wrap">
+            <span id="level-title" class="mission-title">一 · 阁楼第一缕光</span>
+            <span id="time-tag" class="time-tag">晨光微熹</span>
+          </div>
           <span id="star-strip" class="star-strip">☆ ☆ ☆</span>
         </div>
-        <p id="mission-text" class="mission-text">沿木槽移动并轻转梳妆圆镜，避开橘猫把斜阳送给桌底绿萝</p>
+        <p id="mission-text" class="mission-text">沿木槽挪镜并轻旋角度，避开橘猫把斜阳送给桌底绿萝</p>
         <div id="mobile-telemetry" class="mobile-telemetry" aria-label="实时光学读数">
           <span id="mob-tel-angle" class="mob-tel-angle">尚无光入射</span>
           <span class="mob-tel-sep" aria-hidden="true">·</span>
@@ -76,20 +84,39 @@
               <circle cx="119" cy="51" r="2.2" fill="rgba(255,236,184,0.68)"/>
               <circle cx="142" cy="54" r="2.2" fill="rgba(255,236,184,0.68)"/>
             </svg>
-            <div class="wm-caption">午后老阁楼 · 博物光学实测图谱</div>
+            <div id="wm-caption" class="wm-caption">晨光微熹 · 老阁楼博物光学图谱</div>
           </div>
         </div>
-        <div class="desktop-hints">点选器件 · 滚轮/方向键调角 · 空格键注/放水 · Tab 换件</div>
+        <div id="desktop-hints" class="desktop-hints">←/→ 调角 · Tab 切件 · 空格 注放水 · N 法线 · R 复位</div>
       </section>
 
-      <!-- 自由窗台沙盒添删工具条（仅自由窗台态可见） -->
-      <section id="sandbox-bar" class="sandbox-bar hidden" aria-label="自由窗台摆件箱">
-        <button class="sb-btn" data-add="mirror" type="button">添圆镜</button>
-        <button class="sb-btn" data-add="waterBall" type="button">添水球</button>
-        <button class="sb-btn" data-add="prism" type="button">添棱镜</button>
-        <button class="sb-btn" data-add="polarizer" type="button">添偏振</button>
-        <button class="sb-btn" data-add="card" type="button">添黑卡</button>
-        <button id="btn-sb-del" class="sb-btn sb-btn-warn" type="button">撤选件</button>
+      <!-- 自由窗台可玩光影工坊（竖屏默认单行高频条+可折叠黄铜抽屉，释放 ~65px 垂直光影空间） -->
+      <section id="sandbox-bar" class="sandbox-bar hidden" aria-label="自由窗台光影工坊">
+        <div id="sb-drawer-body" class="sb-drawer-body">
+          <div class="sb-row sb-row-presets">
+            <button class="sb-btn sb-btn-preset" data-preset="rainbow" type="button">三色虹桥</button>
+            <button class="sb-btn sb-btn-preset" data-preset="tir" type="button">倒水破镜</button>
+            <button class="sb-btn sb-btn-preset" data-preset="splitFocus" type="button">分束聚光阵</button>
+          </div>
+          <div class="sb-row sb-row-parts">
+            <button class="sb-btn" data-add="mirror" type="button">+圆镜</button>
+            <button class="sb-btn" data-add="waterBall" type="button">+水球</button>
+            <button class="sb-btn" data-add="prism" type="button">+棱镜</button>
+            <button class="sb-btn" data-add="beamSplitter" type="button">+分束</button>
+            <button class="sb-btn" data-add="glassTank" type="button">+砖槽</button>
+            <button class="sb-btn" data-add="polarizer" type="button">+偏振</button>
+            <button class="sb-btn" data-add="card" type="button">+黑卡</button>
+            <button class="sb-btn" data-add="chimeTarget" type="button">+风铃</button>
+          </div>
+        </div>
+        <div class="sb-row sb-row-quick">
+          <button id="btn-sb-drawer" class="sb-btn sb-btn-drawer" type="button" aria-expanded="false">摆件箱 ▴</button>
+          <button id="btn-sb-source" class="sb-btn sb-btn-source" type="button">窗光</button>
+          <button id="btn-sb-undo" class="sb-btn sb-btn-undo" type="button" disabled>撤销</button>
+          <button id="btn-sb-postcard" class="sb-btn sb-btn-postcard" type="button">明信片</button>
+          <button id="btn-sb-beam" class="sb-btn sb-btn-mode" type="button">单束</button>
+          <button id="btn-sb-del" class="sb-btn sb-btn-warn" type="button">撤件</button>
+        </div>
       </section>
 
       <!-- 实体双行黄铜控制坞（严格置于 88px 底部安全区正上方） -->
@@ -102,18 +129,20 @@
           <button id="btn-reset" class="brass-btn brass-btn-sm" type="button">复位</button>
         </div>
         <div class="dock-row dock-row-ctrl">
-          <!-- 连续旋角 / 水压 / 滑轨模式 -->
+          <!-- 连续旋角 / 水压 / 滑轨模式（支持 0.2° 瑞士表级精密微调） -->
           <div id="ctrl-continuous" class="ctrl-group">
-            <button id="btn-rot-left" class="brass-btn brass-btn-step" type="button">左转</button>
+            <button id="btn-rot-left" class="brass-btn brass-btn-step" type="button"><span class="step-main">左转</span><span class="step-sub">0.2°</span></button>
             <div id="vernier-track" class="vernier-track">
-              <div class="vernier-ticks"></div>
-              <div id="vernier-fill" class="vernier-fill"></div>
-              <div id="vernier-thumb" class="vernier-thumb"></div>
               <span id="vernier-min-lbl" class="vernier-end vernier-end-l" aria-hidden="true">0°</span>
+              <div id="vernier-rail" class="vernier-rail">
+                <div class="vernier-ticks"></div>
+                <div id="vernier-fill" class="vernier-fill"></div>
+                <div id="vernier-thumb" class="vernier-thumb"></div>
+                <input id="vernier-input" class="vernier-input" type="range" min="0" max="90" step="0.2" value="12" aria-label="精密黄铜角度微调尺">
+              </div>
               <span id="vernier-max-lbl" class="vernier-end vernier-end-r" aria-hidden="true">90°</span>
-              <input id="vernier-input" class="vernier-input" type="range" min="0" max="90" step="0.25" value="12" aria-label="精密黄铜角度微调尺">
             </div>
-            <button id="btn-rot-right" class="brass-btn brass-btn-step" type="button">右转</button>
+            <button id="btn-rot-right" class="brass-btn brass-btn-step" type="button"><span class="step-main">右转</span><span class="step-sub">0.2°</span></button>
           </div>
           <!-- 注水 / 放水铜栓模式（兼支持圆水球切换） -->
           <button id="btn-water" class="brass-btn brass-btn-water hidden" type="button" aria-pressed="false">空腔 · 点击注水</button>
@@ -124,14 +153,15 @@
     <!-- 标题覆层（叠在活生生斜阳老阁楼舞台之上，零塑料渐变大卡） -->
     <div id="title-overlay" class="modal-overlay title-overlay">
       <div class="title-card">
-        <div class="title-seal">午后老阁楼光学实验手账</div>
+        <div class="title-seal">午后老阁楼光学手账</div>
         <h1 class="game-title">这束光不走直线</h1>
-        <p class="game-subtitle">调镜子水球与棱镜，用真实光学引阳光拐弯</p>
+        <p class="game-subtitle">拨动镜子、水球与三棱镜，亲手引午后斜阳拐弯</p>
         <div class="title-actions">
           <button id="btn-start" class="brass-primary" type="button">开始实验</button>
           <button id="btn-sandbox" class="brass-secondary" type="button">自由窗台</button>
         </div>
-        <div class="title-note">八关日常光学奇观 · 全程零外链纯实算 · 静音亦可无损通关</div>
+        <p class="title-guide">拖摆件挪位 · 拨铜环调角 · 点水阀注放水</p>
+        <div class="title-note">十二幕日常光学奇观 · 亲手把阳光折进手账</div>
       </div>
     </div>
 
@@ -142,6 +172,14 @@
           <h2 class="modal-title">老阁楼实验目录</h2>
           <button id="btn-close-levels" class="modal-close" data-close="modal-levels" type="button">关闭</button>
         </div>
+        <div id="levels-naturalist" class="naturalist-bar" aria-label="博物学家收集进度"></div>
+        <div class="master-toggle-bar">
+          <div class="master-toggle-info">
+            <span class="master-toggle-title">无读数盲调挑战</span>
+            <span class="master-toggle-desc">隐藏数值读数与法线牌，通关烙鎏金大师印</span>
+          </div>
+          <button id="btn-master-modal" class="master-toggle-btn" type="button" aria-pressed="false">大师盲测：关</button>
+        </div>
         <div id="level-grid" class="level-grid"></div>
         <div class="modal-footer">
           <button id="btn-sandbox-from-levels" class="brass-secondary" type="button">进入自由光影窗台</button>
@@ -149,13 +187,14 @@
       </div>
     </div>
 
-    <!-- 八页四段式《日常光学手账》弹窗 -->
+    <!-- 十二页四段式《日常光学手账》弹窗 -->
     <div id="modal-journal" class="modal-overlay hidden">
       <div class="paper-modal journal-modal">
         <div class="modal-header">
           <h2 class="modal-title">日常光学手账</h2>
           <button id="btn-close-journal" class="modal-close" data-close="modal-journal" type="button">关闭</button>
         </div>
+        <div id="journal-naturalist" class="naturalist-bar" aria-label="博物学家收集进度"></div>
         <div id="journal-tabs" class="journal-tabs"></div>
         <div id="journal-body" class="journal-body"></div>
       </div>
@@ -164,26 +203,30 @@
     <!-- 过关结算弹窗 -->
     <div id="modal-clear" class="modal-overlay hidden">
       <div class="paper-modal clear-modal">
-        <div class="clear-seal">实验达成</div>
+        <div class="clear-seal-row">
+          <div class="clear-seal">实验达成</div>
+          <div id="clear-master-seal" class="clear-master-seal hidden">✦ 鎏金大师印</div>
+        </div>
         <h2 id="clear-title" class="modal-title">阁楼第一缕光</h2>
         <div id="clear-stars" class="clear-stars"></div>
         <div id="clear-achieved" class="clear-achieved"></div>
         <p id="clear-takeaway" class="clear-takeaway"></p>
         <div class="clear-actions">
-          <button id="btn-open-journal-clear" class="brass-secondary" type="button">翻看本页手账</button>
+          <button id="btn-peek-light" class="brass-secondary" type="button">暂隐赏光</button>
+          <button id="btn-open-journal-clear" class="brass-secondary" type="button">本页手账</button>
           <button id="btn-replay" class="brass-secondary" type="button">重玩本关</button>
           <button id="btn-next-level" class="brass-primary" type="button">下一关</button>
         </div>
       </div>
     </div>
 
-    <!-- 全 8 关结业印章卡 -->
+    <!-- 全 12 关结业印章卡 -->
     <div id="modal-grad" class="modal-overlay hidden">
       <div class="paper-modal clear-modal">
         <div class="clear-seal">首席光学手账 · 结业印章</div>
-        <h2 class="modal-title">老阁楼八大光学奇观圆满</h2>
+        <h2 class="modal-title">老阁楼十二幕光学奇观圆满</h2>
         <div id="grad-stats" class="grad-stats"></div>
-        <p class="clear-takeaway">你已亲手验证反射、厚球透镜焦散、临界角全反射、水流光纤、折射虚像、重火石色散与布鲁斯特偏振。自由光影窗台现已全面开放，随时组合器材玩光。</p>
+        <p class="clear-takeaway">你已亲手验证反射、双镜潜望、厚球焦散、临界角全反射、水流光纤、浅水折射、重火石色散、半透分束与布鲁斯特偏振。自由光影窗台随时开放，尽情组合玩光。</p>
         <div class="clear-actions">
           <button id="btn-grad-sandbox" class="brass-primary" type="button">打开自由窗台</button>
           <button id="btn-close-grad" class="brass-secondary" data-close="modal-grad" type="button">返回目录</button>

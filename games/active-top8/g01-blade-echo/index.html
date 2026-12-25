@@ -40,6 +40,9 @@
       <!-- 已择墨印心法微章（贴左上次安全区，零遮挡） -->
       <div id="active-seals-strip" class="active-seals-strip hidden" aria-label="已择墨印心法"></div>
 
+      <!-- 修罗无尽 · 天象血契赏格徽标 -->
+      <div id="oath-badge" class="oath-badge hidden" role="status" aria-live="polite"></div>
+
       <!-- Boss 血条与墨铠层数 -->
       <div id="boss-hud" class="hidden" role="status" aria-live="polite">
         <div class="boss-title" id="boss-title-text">残墨大将 · 墨铠护体</div>
@@ -90,7 +93,7 @@
       <div id="control-tip" class="hidden"></div>
 
       <!-- 瞬发弹反朱砂印（pointerdown 零延迟触发，严格位于底部 86px 安全区之上） -->
-      <button type="button" id="btn-parry-seal" class="parry-seal hidden" aria-label="瞬发圆斩弹反" title="圆斩弹反 (空格 / K)">
+      <button type="button" id="btn-parry-seal" class="parry-seal hidden" aria-label="瞬发圆斩弹反" title="瞬发圆斩弹反">
         <span class="parry-seal-char" aria-hidden="true">弹</span>
         <span class="parry-seal-sub" aria-hidden="true">圆斩</span>
       </button>
@@ -119,21 +122,27 @@
           </div>
         </div>
 
-        <div class="title-showcase-spacer" aria-hidden="true"></div>
+        <div class="title-showcase-spacer">
+          <div id="title-slash-hint" class="title-slash-hint" aria-hidden="true">
+            <span class="slash-hint-line"></span>
+            <span class="slash-hint-text">轻划竹叶试刃</span>
+            <span class="slash-hint-line"></span>
+          </div>
+        </div>
 
         <div class="title-bottom-block">
           <div class="title-rules-card">
             <div class="rule-row">
               <span class="rule-badge">划</span>
-              <span>划屏出刀穿敌，命中续滞空、下滑高台落刃，勿硬撞红光</span>
+              <span id="rule-text-1">划屏穿敌续滞空，劈灯碎坛清阵</span>
             </div>
             <div class="rule-row">
               <span class="rule-badge">凝</span>
-              <span>按住或拖动入慢镜凝神，击杀/弹反充能，交错剑痕爆墨莲</span>
+              <span id="rule-text-2">长按拖入慢镜，交错剑痕绽墨莲</span>
             </div>
             <div class="rule-row">
               <span class="rule-badge">弹</span>
-              <span>红光突刺轻点/空格弹反烙「破绽」，再划斩触发双倍居合断刃</span>
+              <span id="rule-text-3">红光来袭点印弹反，破绽追斩双伤</span>
             </div>
           </div>
 
@@ -304,10 +313,28 @@
               <h2 id="seal-draft-heading" class="seal-draft-title">折间择印</h2>
               <span class="seal-draft-hairline" aria-hidden="true"></span>
             </div>
-            <p class="seal-draft-sub" id="seal-draft-sub">择一入鞘 · 点选或按 1 / 2 / 3</p>
+            <p class="seal-draft-sub" id="seal-draft-sub">择一入鞘 · 点选心法</p>
           </div>
           <div id="seal-draft-current" class="seal-draft-current" aria-label="当前墨印与属性概览"></div>
           <div id="seal-draft-list" class="seal-draft-list" role="group" aria-label="墨印三选一"></div>
+        </div>
+      </section>
+
+      <!-- 修罗无尽 · 天象血契 2 选 1 风险对赌竹签（保留稳健免契，绝不强迫） -->
+      <section id="screen-oath-draft" class="overlay-screen oath-draft-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="oath-draft-heading">
+        <div class="oath-draft-stage">
+          <div class="oath-draft-header">
+            <div class="seal-draft-title-row">
+              <span class="oath-draft-hairline" aria-hidden="true"></span>
+              <h2 id="oath-draft-heading" class="oath-draft-title">天象血契</h2>
+              <span class="oath-draft-hairline" aria-hidden="true"></span>
+            </div>
+            <p class="oath-draft-sub" id="oath-draft-sub">择签对赌 · 险中求赏（生效四波）</p>
+          </div>
+          <div id="oath-draft-list" class="oath-draft-list" role="group" aria-label="天象血契二选一"></div>
+          <div class="oath-draft-footer">
+            <button type="button" class="oath-decline-btn" id="btn-oath-decline">稳健免契 · 常态续战</button>
+          </div>
         </div>
       </section>
 

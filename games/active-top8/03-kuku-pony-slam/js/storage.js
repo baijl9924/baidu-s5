@@ -94,7 +94,7 @@
       checkUnlock: function (profile) { return profile.totalSmiles >= 6; },
       gapText: function (profile) {
         var left = Math.max(0, 6 - profile.totalSmiles);
-        return left > 0 ? '再砸笑 ' + left + ' 次解锁【柿子福马】毛毡！' : '';
+        return left > 0 ? '再砸笑 ' + left + ' 次解锁【柿子福马】' : '';
       }
     },
     {
@@ -116,7 +116,7 @@
       checkUnlock: function (profile) { return profile.bestFloor >= 12; },
       gapText: function (profile, runFloor) {
         var left = Math.max(0, 12 - Math.max(profile.bestFloor, runFloor || 0));
-        return left > 0 ? '距【青瓷绣马】毛毡只差 ' + left + ' 层！' : '';
+        return left > 0 ? '再冲 ' + left + ' 层解锁【青瓷绣马】' : '';
       }
     },
     {
@@ -134,10 +134,10 @@
       cheek: 'rgba(255, 190, 206, 0.60)',
       swatch: '#DC6B86',
       swatchRim: '#FFF2E6',
-      unlockDesc: '单局最高倍率达 ×4 解锁',
+      unlockDesc: '单局倍率达 ×4 解锁',
       checkUnlock: function (profile) { return profile.bestComboMult >= 4; },
       gapText: function (profile) {
-        return profile.bestComboMult < 4 ? '单局砸出 ×4 倍率即可解锁【桃粉绒马】！' : '';
+        return profile.bestComboMult < 4 ? '单局砸出 ×4 倍率解锁【桃粉绒马】' : '';
       }
     },
     {
@@ -159,7 +159,7 @@
       checkUnlock: function (profile) { return profile.bestFloor >= 24; },
       gapText: function (profile, runFloor) {
         var left = Math.max(0, 24 - Math.max(profile.bestFloor, runFloor || 0));
-        return left > 0 ? '距【靛蓝粗布】毛毡只差 ' + left + ' 层！' : '';
+        return left > 0 ? '再冲 ' + left + ' 层解锁【靛蓝粗布】' : '';
       }
     },
     {
@@ -188,9 +188,9 @@
         var floorProgress = bestF / 42;
         var scoreProgress = bestS / 6000;
         if (scoreProgress > floorProgress && leftScore > 0) {
-          return '距绝版【鎏金宫锦】毛毡只差 ' + leftScore + ' 分！';
+          return '距绝版【鎏金宫锦】只差 ' + leftScore + ' 分';
         }
-        return '距绝版【鎏金宫锦】毛毡只差 ' + leftFloors + ' 层！';
+        return '距绝版【鎏金宫锦】只差 ' + leftFloors + ' 层';
       }
     }
   ];
@@ -207,6 +207,37 @@
     { floor: 75, label: '传世镇店', sub: '工坊老祖宗' }
   ];
 
+  // Offline deterministic local YYYY-MM-DD key & 32-bit FNV-1a date seed + Mulberry32 PRNG
+  function getLocalDateKey(dateObj) {
+    var d = dateObj || new Date();
+    var y = d.getFullYear();
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return y + '-' + (m < 10 ? '0' + m : String(m)) + '-' + (day < 10 ? '0' + day : String(day));
+  }
+
+  function hashDateSeed(dateKey) {
+    var str = 'KUKU-DAILY-' + String(dateKey || getLocalDateKey());
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul ? Math.imul(h, 16777619) : ((h * 16777619) | 0);
+    }
+    h = h >>> 0;
+    return h === 0 ? 0x13579bdf : h;
+  }
+
+  function createSeededRng(seed) {
+    var a = (seed >>> 0) || 0x6d2b79f5;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      var t = a;
+      t = Math.imul ? Math.imul(t ^ (t >>> 15), t | 1) : (((t ^ (t >>> 15)) * (t | 1)) | 0);
+      t ^= t + (Math.imul ? Math.imul(t ^ (t >>> 7), t | 61) : (((t ^ (t >>> 7)) * (t | 61)) | 0));
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   function createDefaultProfile() {
     return {
       bestFloor: 0,
@@ -217,7 +248,15 @@
       muted: false,
       activeSkin: 'vermilion',
       unlockedSkins: ['vermilion'],
-      tutorialDone: false
+      tutorialDone: false,
+      aimGuideLearned: false,
+      totalOrdersCompleted: 0,
+      dailyRecord: {
+        date: getLocalDateKey(),
+        bestScore: 0,
+        bestFloor: 0,
+        runs: 0
+      }
     };
   }
 
@@ -245,6 +284,20 @@
       def.totalGames = Math.max(0, Number(parsed.totalGames) || 0);
       def.muted = Boolean(parsed.muted);
       def.tutorialDone = Boolean(parsed.tutorialDone);
+      def.aimGuideLearned = Boolean(parsed.aimGuideLearned);
+      def.totalOrdersCompleted = Math.max(0, Number(parsed.totalOrdersCompleted) || 0);
+
+      var todayKey = getLocalDateKey();
+      if (parsed.dailyRecord && typeof parsed.dailyRecord === 'object' && parsed.dailyRecord.date === todayKey) {
+        def.dailyRecord = {
+          date: todayKey,
+          bestScore: Math.max(0, Number(parsed.dailyRecord.bestScore) || 0),
+          bestFloor: Math.max(0, Number(parsed.dailyRecord.bestFloor) || 0),
+          runs: Math.max(0, Number(parsed.dailyRecord.runs) || 0)
+        };
+      } else {
+        def.dailyRecord = { date: todayKey, bestScore: 0, bestFloor: 0, runs: 0 };
+      }
 
       if (Array.isArray(parsed.unlockedSkins)) {
         var validIds = {};
@@ -312,12 +365,167 @@
     return null;
   }
 
-  // 15-Branch Run-Telemetry-Driven Factory QC Comedy Recaps (pure artisan humor, zero crude slang)
+  function ensureTodayDailyRecord(profile) {
+    var todayKey = getLocalDateKey();
+    if (!profile.dailyRecord || profile.dailyRecord.date !== todayKey) {
+      profile.dailyRecord = { date: todayKey, bestScore: 0, bestFloor: 0, runs: 0 };
+    }
+    return profile.dailyRecord;
+  }
+
+  function recordDailyRun(profile, runFloor, runScore) {
+    var rec = ensureTodayDailyRecord(profile);
+    var prevScore = rec.bestScore;
+    var prevFloor = rec.bestFloor;
+    rec.runs += 1;
+    var beatDailyFloor = runFloor > prevFloor && runFloor > 0;
+    var beatDailyScore = runScore > prevScore && runScore > 0;
+    if (beatDailyFloor) rec.bestFloor = runFloor;
+    if (beatDailyScore) rec.bestScore = runScore;
+    return {
+      record: rec,
+      beatDailyFloor: beatDailyFloor,
+      beatDailyScore: beatDailyScore
+    };
+  }
+
+  // Concise 1-line Title-Screen Next-Unlock Progress Hook (closest felt colorway or red stamp)
+  function getTitleProgressHook(profile) {
+    var p = profile || createDefaultProfile();
+    var unlocked = p.unlockedSkins || ['vermilion'];
+    var nextStamp = getNextStampForFloor(p.bestFloor || 0);
+
+    // 1. Check early 6-smile Persimmon skin vs 6F first red stamp
+    if (unlocked.indexOf('persimmon') === -1) {
+      var leftS = Math.max(1, 6 - (p.totalSmiles || 0));
+      return {
+        text: '距【柿子福马】还差 ' + leftS + ' 次砸笑',
+        ratio: Math.min(0.98, Math.max(0, (p.totalSmiles || 0) / 6))
+      };
+    }
+    if (nextStamp && nextStamp.floor <= 6) {
+      var leftF0 = Math.max(1, nextStamp.floor - (p.bestFloor || 0));
+      return {
+        text: '距【' + nextStamp.label + '】红章还差 ' + leftF0 + ' 层',
+        ratio: Math.min(0.98, Math.max(0, (p.bestFloor || 0) / nextStamp.floor))
+      };
+    }
+    if (unlocked.indexOf('celadon') === -1) {
+      var leftC = Math.max(1, 12 - (p.bestFloor || 0));
+      return {
+        text: '距【青瓷绣马】还差 ' + leftC + ' 层',
+        ratio: Math.min(0.98, Math.max(0, (p.bestFloor || 0) / 12))
+      };
+    }
+    if (unlocked.indexOf('peach') === -1) {
+      return {
+        text: '单局砸出 ×4 倍率解锁【桃粉绒马】',
+        ratio: Math.min(0.95, Math.max(0, ((p.bestComboMult || 1) - 1) / 3))
+      };
+    }
+    if (unlocked.indexOf('indigo') === -1) {
+      var leftI = Math.max(1, 24 - (p.bestFloor || 0));
+      return {
+        text: '距【靛蓝粗布】还差 ' + leftI + ' 层',
+        ratio: Math.min(0.98, Math.max(0, (p.bestFloor || 0) / 24))
+      };
+    }
+    if (unlocked.indexOf('goldbrocade') === -1) {
+      var fProg = Math.min(1, (p.bestFloor || 0) / 42);
+      var sProg = Math.min(1, (p.bestScore || 0) / 6000);
+      if (sProg > fProg) {
+        return {
+          text: '距【鎏金宫锦】还差 ' + Math.max(1, 6000 - (p.bestScore || 0)) + ' 分',
+          ratio: Math.min(0.98, sProg)
+        };
+      }
+      return {
+        text: '距【鎏金宫锦】还差 ' + Math.max(1, 42 - (p.bestFloor || 0)) + ' 层',
+        ratio: Math.min(0.98, fProg)
+      };
+    }
+    if (nextStamp) {
+      var leftN = Math.max(1, nextStamp.floor - (p.bestFloor || 0));
+      return {
+        text: '距【' + nextStamp.label + '】红章还差 ' + leftN + ' 层',
+        ratio: Math.min(0.98, Math.max(0, (p.bestFloor || 0) / nextStamp.floor))
+      };
+    }
+    return {
+      text: '全花色红章已集齐 · 冲榜破纪录!',
+      ratio: 1
+    };
+  }
+
+  // Dynamic 1-3 Red-Gold Wax-Seal Highlight Medals for Settlement Receipt
+  function buildHighlightMedals(tel, peakFloor, runScore, maxSmileChain, isDaily) {
+    tel = tel || {};
+    var medals = [];
+    if ((tel.goldRingsPassed || 0) >= 1) {
+      medals.push({ id: 'ring_master', icon: '环', label: '穿环大师', tier: 'gold' });
+    }
+    if ((tel.goldenNeedleHits || 0) >= 1) {
+      medals.push({ id: 'needle_king', icon: '穿', label: '金针穿心王', tier: 'gold' });
+    }
+    if ((tel.hotNeedleHits || 0) >= 2) {
+      medals.push({ id: 'hot_needle', icon: '热', label: '热针快手', tier: 'crimson' });
+    }
+    if ((tel.bumperHits || 0) >= 2) {
+      medals.push({ id: 'bumper_ace', icon: '扣', label: '铜扣弹射王', tier: 'brass' });
+    }
+    if ((maxSmileChain || 0) >= 3 || (tel.frenzyCount || 0) >= 1) {
+      medals.push({ id: 'smile_streak', icon: '笑', label: '连笑不停', tier: 'crimson' });
+    }
+    if ((tel.ordersCompleted || 0) >= 2) {
+      medals.push({ id: 'order_swift', icon: '急', label: '急件神速', tier: 'crimson' });
+    }
+    if ((tel.pincushionBanks || 0) >= 1 || (tel.bankedTotal || 0) >= 600) {
+      medals.push({ id: 'cushion_keeper', icon: '枕', label: '软枕守财', tier: 'brass' });
+    }
+    if ((tel.aimSquashLaunches || 0) >= 2) {
+      medals.push({ id: 'aim_pro', icon: '镜', label: '慢镜拐弯王', tier: 'brass' });
+    }
+    if ((tel.cardboardSmashes || 0) >= 2) {
+      medals.push({ id: 'box_buster', icon: '纸', label: '纸板拆迁王', tier: 'brass' });
+    }
+    if ((peakFloor || 0) >= 12) {
+      medals.push({ id: 'ribbon_hero', icon: '绸', label: '剪彩红人', tier: 'crimson' });
+    }
+    if ((tel.ordersCompleted || 0) >= 1) {
+      medals.push({ id: 'order_done', icon: '单', label: '急件达标', tier: 'brass' });
+    }
+    if ((tel.bankedCount || 0) >= 1) {
+      medals.push({ id: 'safe_bank', icon: '袋', label: '稳妥落袋', tier: 'brass' });
+    }
+    if (isDaily && (peakFloor || 0) >= 6) {
+      medals.push({ id: 'daily_challenger', icon: '今', label: '今日急单客', tier: 'gold' });
+    }
+
+    if (medals.length === 0) {
+      if ((tel.totalSlams || 0) >= 1) {
+        medals.push({ id: 'first_smile', icon: '萌', label: '初试砸笑', tier: 'crimson' });
+      } else {
+        medals.push({ id: 'fresh_start', icon: '工', label: '开工见喜', tier: 'brass' });
+      }
+    }
+    return medals.slice(0, 3);
+  }
+
+  // 18-Branch Run-Telemetry-Driven Factory QC Comedy Recaps (pure artisan humor, zero crude slang)
   function buildTelemetryRecap(tel, runFloor, runScore) {
     tel = tel || {};
+    if ((tel.goldRingsPassed || 0) >= 1) {
+      return '老板抽检现场凌空飞穿 ' + tel.goldRingsPassed + ' 枚金绣环！在途倍率直冲云霄，全车间起立鼓掌！';
+    }
     // CRITICAL: check tel.bankedCount === 0 (NOT score === 0, since floor bonus adds score before banking!)
     if (tel.bankedCount === 0 && tel.totalSlams >= 2) {
       return '连砸 ' + tel.totalSlams + ' 下居然一次没落袋！倍率冲到 ×3 时松手轻落，稳稳存分还能补软枕！';
+    }
+    if ((tel.bumperHits || 0) >= 2) {
+      return '空中连撞 ' + tel.bumperHits + ' 回黄铜大纽扣，叮咚弹射炸满屏金线轴，直接玩成工坊弹珠台！';
+    }
+    if ((tel.hotNeedleHits || 0) >= 3) {
+      return '趁热针未冷连轰 ' + tel.hotNeedleHits + ' 发灼热追击，手速比电动平缝机还快三拍！';
     }
     if (tel.seesawWipeouts >= 2 || (tel.seesawWipeouts >= 1 && tel.deathCause === 'fall_seesaw')) {
       return '黄铜裁缝尺翘得比跷跷板还欢，小马空中劈叉劈出残影，质检员笑到盖歪红章！';
@@ -339,6 +547,12 @@
     }
     if (tel.cushionSaves >= 2) {
       return '托底软棉枕硬生生兜住你 ' + tel.cushionSaves + ' 条马命，棉絮满天飞还在往上窜！';
+    }
+    if (tel.goldenNeedleHits >= 2) {
+      return '单局轰出 ' + tel.goldenNeedleHits + ' 发过载【金针穿心】，丝绸纸板统统钉穿，车间老师傅集体起立鼓掌！';
+    }
+    if (tel.ordersCompleted >= 3) {
+      return '一口气盖满 ' + tel.ordersCompleted + ' 张车间加急质检单，这出货效率直接评上本月义乌模范标兵！';
     }
     if (tel.bullseyes >= 4) {
       return '精准砸中 ' + tel.bullseyes + ' 发红心正中靶眼！缝纫机压脚都没你落点准，老师傅直呼内行！';
@@ -368,34 +582,34 @@
     return '小马嘴角还反着呢！起跳后在空中轻点屏幕直砸红心，一击把哭哭马弹成笑笑马！';
   }
 
-  // Prioritized Next-Milestone Gap Hook motivating immediate "One More Run"
+  // Prioritized Next-Milestone Gap Hook motivating immediate "One More Run" (concise, zero 1-char widows!)
   function buildNextGoalHook(profile, runFloor, runScore, newlyUnlocked, beatFloorRecord, beatScoreRecord) {
     if (newlyUnlocked && newlyUnlocked.length > 0) {
-      return '新解锁【' + newlyUnlocked[0].name + '】毛毡！点下方色点立刻换上开弹！';
+      return '新解锁【' + newlyUnlocked[0].name + '】，点下方色点换装！';
     }
     if ((beatFloorRecord || beatScoreRecord) && runFloor >= 6) {
       var recPrefix = (beatFloorRecord && beatScoreRecord)
         ? '刷新双纪录！'
-        : (beatFloorRecord ? ('刷新最高攀登（' + runFloor + '层）！') : '刷新历史最高分！');
+        : (beatFloorRecord ? ('刷新纪录 ' + runFloor + ' 层！') : '刷新最高分！');
       var nextAfterPb = getNextStampForFloor(runFloor);
       if (nextAfterPb) {
         var gapPb = nextAfterPb.floor - runFloor;
-        return recPrefix + '再多爬 ' + gapPb + ' 层就能盖上【' + nextAfterPb.label + '】质检红章！';
+        return recPrefix + '再冲 ' + gapPb + ' 层拿【' + nextAfterPb.label + '】红章';
       }
-      return recPrefix + '已获传世镇店红章！敢不敢冲破 ' + (runFloor + 10) + ' 层留名车间荣誉墙？';
+      return recPrefix + '敢冲破 ' + (runFloor + 10) + ' 层留名荣誉墙吗？';
     }
     // Tantalizingly close to personal best floor (<= 4F)
     if (profile.bestFloor >= 6 && runFloor < profile.bestFloor && (profile.bestFloor - runFloor) <= 4) {
-      return '离你的历史纪录 ' + profile.bestFloor + ' 层只差 ' + (profile.bestFloor - runFloor) + ' 层，就差一脚！';
+      return '距个人纪录只差 ' + (profile.bestFloor - runFloor) + ' 层，再来一局！';
     }
     // Tantalizingly close to personal best score (<= 600 pts)
     if (profile.bestScore >= 400 && runScore < profile.bestScore && (profile.bestScore - runScore) <= 600) {
-      return '距破最高分只差 ' + (profile.bestScore - runScore) + ' 分，松手落袋保住高倍率就能反超！';
+      return '距破最高分只差 ' + (profile.bestScore - runScore) + ' 分，稳落反超！';
     }
     // Close to next red stamp (<= 5F)
     var nextStamp = getNextStampForFloor(runFloor);
     if (nextStamp && (nextStamp.floor - runFloor) <= 5) {
-      return '距【' + nextStamp.label + '】质检红章只差 ' + (nextStamp.floor - runFloor) + ' 层！';
+      return '再冲 ' + (nextStamp.floor - runFloor) + ' 层解锁【' + nextStamp.label + '】红章';
     }
     // Closest locked felt colorway unlock gap
     for (var i = 1; i < FELT_SKINS.length; i++) {
@@ -408,21 +622,28 @@
     // Next 12F red ribbon or stamp
     var nextRib = Math.ceil((runFloor + 1) / 12) * 12;
     if (nextStamp && nextStamp.floor <= nextRib) {
-      return '再冲 ' + (nextStamp.floor - runFloor) + ' 层即可夺得【' + nextStamp.label + '】红章！';
+      return '再冲 ' + (nextStamp.floor - runFloor) + ' 层夺【' + nextStamp.label + '】红章';
     }
-    return '再向上 ' + (nextRib - runFloor) + ' 层剪破 ' + nextRib + ' 层红绸，免费挑一件裁缝改件！';
+    return '再冲 ' + (nextRib - runFloor) + ' 层剪红绸，免费挑改件！';
   }
 
   global.KukuStorage = {
     getSafeStorage: getSafeStorage,
+    getLocalDateKey: getLocalDateKey,
+    hashDateSeed: hashDateSeed,
+    createSeededRng: createSeededRng,
     FELT_SKINS: FELT_SKINS,
     QUALITY_STAMPS: QUALITY_STAMPS,
     loadProfile: loadProfile,
     saveProfile: saveProfile,
+    ensureTodayDailyRecord: ensureTodayDailyRecord,
+    recordDailyRun: recordDailyRun,
     getSkinById: getSkinById,
     evaluateUnlocks: evaluateUnlocks,
     getStampForFloor: getStampForFloor,
     getNextStampForFloor: getNextStampForFloor,
+    getTitleProgressHook: getTitleProgressHook,
+    buildHighlightMedals: buildHighlightMedals,
     buildTelemetryRecap: buildTelemetryRecap,
     buildNextGoalHook: buildNextGoalHook
   };

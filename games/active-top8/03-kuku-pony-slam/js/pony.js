@@ -77,6 +77,7 @@
     this.pullY = 0;
     this.pullNorm = 0;
     this.isOverload = false;
+    this.isGoldenNeedleFlight = false;
     this.squashGroundY = null; // When set, flattens bottom nodes cleanly
     this.hitstopHold = false;
 
@@ -171,6 +172,7 @@
     this.pullY = 0;
     this.pullNorm = 0;
     this.isOverload = false;
+    this.isGoldenNeedleFlight = false;
     this.squashGroundY = null;
     this.hitstopHold = false;
     this.facing = 1;
@@ -656,16 +658,17 @@
     }
   };
 
-  KukuPony.prototype._drawMultiplierTag = function (ctx, mult, pendingScore) {
+  KukuPony.prototype._drawMultiplierTag = function (ctx, mult, pendingScore, hotNeedleFrac) {
     if ((!mult || mult <= 1) && (!pendingScore || pendingScore <= 0)) return;
     var hipX = this.wx[12] - 2;
     var hipY = this.wy[12] + 2;
     var tx = this.tagX;
     var ty = this.tagY;
+    var hot = clamp(hotNeedleFrac || 0, 0, 1);
 
     // Stitched twine cord
-    ctx.strokeStyle = '#FAF0DC';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = hot > 0.01 ? '#FFE566' : '#FAF0DC';
+    ctx.lineWidth = hot > 0.01 ? 1.9 : 1.6;
     ctx.beginPath();
     ctx.moveTo(hipX, hipY);
     ctx.lineTo(tx, ty);
@@ -682,9 +685,66 @@
     var h = 18;
     var isRich = mult >= 3;
 
-    ctx.fillStyle = isRich ? '#FFD66B' : '#EED7A8';
-    ctx.strokeStyle = '#241612';
-    ctx.lineWidth = 1.8;
+    // 3-Second "热针连击窗" Flowing Molten-Gold Countdown Ring orbiting the hip multiplier tag!
+    if (hot > 0.01) {
+      var ringCx = 0;
+      var ringCy = 8.5;
+      var ringRx = w * 0.5 + 6.5;
+      var ringRy = 14.5;
+      var startAng = -Math.PI * 0.5;
+      var endAng = startAng + TWO_PI * hot;
+      var urgentPulse = hot < 0.34 ? (0.82 + 0.18 * Math.sin(this.breathPhase * 18)) : 1.0;
+      var arcColor = hot > 0.52 ? '#FFE566' : (hot > 0.28 ? '#FF9F1C' : '#FF5238');
+
+      // Dark backing track ring for crisp contrast on cutting mat
+      ctx.strokeStyle = 'rgba(36, 22, 18, 0.55)';
+      ctx.lineWidth = 4.4;
+      ctx.beginPath();
+      ctx.ellipse(ringCx, ringCy, ringRx, ringRy, 0, 0, TWO_PI);
+      ctx.stroke();
+
+      // Outer molten glow halo stroke (zero shadowBlur!)
+      ctx.save();
+      ctx.globalAlpha = 0.38 * urgentPulse;
+      ctx.strokeStyle = arcColor;
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.ellipse(ringCx, ringCy, ringRx, ringRy, 0, startAng, endAng);
+      ctx.stroke();
+      ctx.restore();
+
+      // Incandescent molten-gold active countdown sweep
+      ctx.strokeStyle = arcColor;
+      ctx.lineWidth = 2.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.ellipse(ringCx, ringCy, ringRx, ringRy, 0, startAng, endAng);
+      ctx.stroke();
+
+      // White-hot inner flow highlight along active ring
+      ctx.strokeStyle = 'rgba(255, 253, 236, 0.82)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(ringCx, ringCy, ringRx, ringRy, 0, startAng, endAng);
+      ctx.stroke();
+
+      // Glowing molten needle spark bead riding the leading countdown tip!
+      var tipX = ringCx + Math.cos(endAng) * ringRx;
+      var tipY = ringCy + Math.sin(endAng) * ringRy;
+      ctx.fillStyle = arcColor;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 3.2, 0, TWO_PI);
+      ctx.fill();
+      ctx.fillStyle = '#FFFDF5';
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 1.5, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = isRich ? '#FFD66B' : (hot > 0.01 ? '#F7DF9A' : '#EED7A8');
+    ctx.strokeStyle = hot > 0.01 ? '#B82118' : '#241612';
+    ctx.lineWidth = hot > 0.01 ? 2.0 : 1.8;
     ctx.beginPath();
     ctx.moveTo(-w * 0.5 + 4, -2);
     ctx.lineTo(w * 0.5 - 4, -2);
@@ -703,7 +763,7 @@
     ctx.fill();
 
     // Crisp multiplier ink stamp
-    ctx.fillStyle = isRich ? '#B82118' : '#241612';
+    ctx.fillStyle = (isRich || hot > 0.01) ? '#B82118' : '#241612';
     ctx.font = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -720,6 +780,55 @@
     var beatPulse = (beatPhase !== undefined && beatPhase !== null && beatPhase >= 0)
       ? Math.pow(Math.max(0, 1 - beatPhase * 3.2), 2)
       : 0;
+
+    // 0. Overload "Golden Needle" blazing tail flame during piercing flight / dive!
+    if (this.isGoldenNeedleFlight) {
+      var spd = Math.hypot(this.vx, this.vy);
+      var dirX = spd > 40 ? (-this.vx / spd) : 0;
+      var dirY = spd > 40 ? (-this.vy / spd) : 1;
+      var tailLen = clamp(42 + spd * 0.042, 44, 88);
+      var perpX = -dirY;
+      var perpY = dirX;
+      var flicker = Math.sin(this.breathPhase * 22) * 3.5;
+
+      if (textures && textures.goldGlow) {
+        ctx.drawImage(textures.goldGlow, this.x - 46, this.y - 46, 92, 92);
+      }
+
+      ctx.save();
+      // Outer golden-crimson needle comet plume
+      ctx.beginPath();
+      ctx.moveTo(this.x + perpX * 15, this.y + perpY * 15);
+      ctx.quadraticCurveTo(
+        this.x + dirX * (tailLen * 0.55) + perpX * (8 + flicker * 0.4),
+        this.y + dirY * (tailLen * 0.55) + perpY * (8 + flicker * 0.4),
+        this.x + dirX * (tailLen + flicker),
+        this.y + dirY * (tailLen + flicker)
+      );
+      ctx.quadraticCurveTo(
+        this.x + dirX * (tailLen * 0.55) - perpX * (8 - flicker * 0.4),
+        this.y + dirY * (tailLen * 0.55) - perpY * (8 - flicker * 0.4),
+        this.x - perpX * 15,
+        this.y - perpY * 15
+      );
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 196, 64, 0.72)';
+      ctx.fill();
+
+      // Inner white-hot golden needle core
+      ctx.beginPath();
+      ctx.moveTo(this.x + perpX * 7.5, this.y + perpY * 7.5);
+      ctx.lineTo(this.x + dirX * (tailLen * 0.78), this.y + dirY * (tailLen * 0.78));
+      ctx.lineTo(this.x - perpX * 7.5, this.y - perpY * 7.5);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 250, 224, 0.92)';
+      ctx.fill();
+      ctx.restore();
+    } else if (this.isOverload && textures && textures.crimsonGlow) {
+      // Overload red-zone charging aura while pulling at full tension!
+      var ovSize = 86 + Math.sin(this.breathPhase * 18) * 6;
+      ctx.drawImage(textures.crimsonGlow, this.x - ovSize * 0.5, this.y - ovSize * 0.5, ovSize, ovSize);
+    }
 
     // 1. Golden thread frenzy halo behind pony (zero shadowBlur, rhythm-synced pulse!)
     if (this.frenzy) {
@@ -743,9 +852,9 @@
       ctx.restore();
     }
 
-    // 2. Hanging kraft multiplier tag at lower-left hip (drawn cleanly behind/beside hip)
+    // 2. Hanging kraft multiplier tag at lower-left hip (drawn cleanly behind/beside hip, with 3s Hot Needle ring!)
     if (showTag) {
-      this._drawMultiplierTag(ctx, mult, pendingScore);
+      this._drawMultiplierTag(ctx, mult, pendingScore, opts.hotNeedleFrac || 0);
     }
 
     // 3. Pointy felt ears attached symmetrically at crown temples 17 (left) and 3 (right)
@@ -802,8 +911,28 @@
     ctx.rotate(this.tiltAngle);
     ctx.scale(this.scaleX, this.scaleY);
 
-    // Subtle rosy blush cheeks when smiling or shy-hugging
-    if (this.mouthBend > 0.1 || this.shyHugTimer > 0) {
+    // Subtle rosy blush cheeks when smiling, shy-hugging, OR puffed-up breath-holding in Overload Red Zone!
+    if (this.isOverload && this.dizzyTimer <= 0) {
+      // Puffed-out cheeks ("鼓腮憋气") holding breath at full slingshot tension!
+      var puff = 1 + Math.sin(this.breathPhase * 16) * 0.08;
+      ctx.fillStyle = 'rgba(255, 134, 108, 0.76)';
+      ctx.strokeStyle = '#8F2018';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(-13.8, 4.4, 5.6 * puff, 4.4 * puff, -0.15, 0, TWO_PI);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(13.8, 4.4, 5.6 * puff, 4.4 * puff, 0.15, 0, TWO_PI);
+      ctx.fill();
+      ctx.stroke();
+      // Cute breath-puff cheek shine
+      ctx.fillStyle = 'rgba(255, 245, 232, 0.62)';
+      ctx.beginPath();
+      ctx.arc(-15.0, 3.0, 1.5, 0, TWO_PI);
+      ctx.arc(12.6, 3.0, 1.5, 0, TWO_PI);
+      ctx.fill();
+    } else if (this.mouthBend > 0.1 || this.shyHugTimer > 0) {
       ctx.fillStyle = this.skin.cheek;
       ctx.beginPath();
       ctx.ellipse(-13.5, 3.5, 4.2, 2.6, 0, 0, TWO_PI);
@@ -942,8 +1071,17 @@
           ctx.fill();
         }
 
-        // Droopy sad brows when frowning
-        if (mb < -0.15) {
+        // Determined angled brows when holding Overload breath, or droopy sad brows when frowning
+        if (this.isOverload && this.dizzyTimer <= 0) {
+          ctx.strokeStyle = '#241612';
+          ctx.lineWidth = 2.1;
+          ctx.lineCap = 'round';
+          var ovDir = e === 0 ? -1 : 1;
+          ctx.beginPath();
+          ctx.moveTo(ex + ovDir * 4.0, eyeY - 7.4);
+          ctx.lineTo(ex - ovDir * 3.4, eyeY - 5.2);
+          ctx.stroke();
+        } else if (mb < -0.15) {
           ctx.strokeStyle = '#241612';
           ctx.lineWidth = 1.9;
           ctx.lineCap = 'round';

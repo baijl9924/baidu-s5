@@ -1,0 +1,153 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-25T16:47:30+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "1b0e2a1d86d1"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 12,
+  "bytes": 27718212,
+  "digest": "8c691e35c3fce59823b5983afa724043"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "canvas-size",
+    "file": "index.html",
+    "snippet": "<canvas id=\"monitorCanvas\" width=\"224\" height=\"168"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   1,
+   4
+  ],
+  "findings": [
+   {
+    "api": "getUserMedia",
+    "file": "js/gesture.js",
+    "line": 328,
+    "kind": "probe",
+    "rights": []
+   },
+   {
+    "api": "getUserMedia",
+    "file": "js/gesture.js",
+    "line": 346,
+    "kind": "media",
+    "rights": [
+     1
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 46,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 58,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/game.js",
+    "line": 186,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": "摸摸布丁",
+  "intro": "隔空手势或触屏顺毛撸狗，摇铃喂食治愈互动",
+  "source_mode": "existing",
+  "confirmed_by_author": true
+ },
+ "assets": {
+  "icon": {
+   "path": "bjh_meta/icon.jpg",
+   "ratio": "1:1",
+   "mime": "image/jpeg",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 605572,
+   "md5": "89fa363a41739fe0e977c280ce4d294d",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_9_16": {
+   "path": "bjh_meta/cover_9_16.jpg",
+   "ratio": "9:16",
+   "safe_zone": "3:4_center",
+   "mime": "image/jpeg",
+   "width": 756,
+   "height": 1344,
+   "bytes": 748520,
+   "md5": "f7bc26cd802b59eb258c4b63158e0864",
+   "source": "generated",
+   "status": "ok"
+  },
+  "cover_16_9": {
+   "path": "bjh_meta/cover_16_9.jpg",
+   "ratio": "16:9",
+   "safe_zone": "4:3_center",
+   "mime": "image/jpeg",
+   "width": 1344,
+   "height": 756,
+   "bytes": 755044,
+   "md5": "67246e2decd5c6ed7690ebf44fe5812d",
+   "source": "generated",
+   "status": "ok"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 777422,
+   "md5": "708e73175cf84c8d6770ffd03ae409ae",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 886199,
+   "md5": "60b44c01f8d50601259cff05360ae9d1",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}

@@ -207,16 +207,17 @@
     return c;
   }
 
-  // Cached 16x86 rich top HUD anti-glare vignette (0.62 -> 0.28 -> 0, single drawImage per frame!)
+  // Cached 16x114 silky top HUD anti-glare vignette (soft smooth fade preventing platforms from hard-colliding into 2-row mobile HUD!)
   function bakeTopVignette() {
-    var c = makeCanvas(16, 86);
+    var c = makeCanvas(16, 114);
     var ctx = c.getContext('2d');
-    var g = ctx.createLinearGradient(0, 0, 0, 86);
-    g.addColorStop(0, 'rgba(18, 32, 26, 0.62)');
-    g.addColorStop(0.55, 'rgba(22, 38, 31, 0.28)');
+    var g = ctx.createLinearGradient(0, 0, 0, 114);
+    g.addColorStop(0, 'rgba(18, 32, 26, 0.66)');
+    g.addColorStop(0.45, 'rgba(20, 35, 29, 0.42)');
+    g.addColorStop(0.76, 'rgba(22, 38, 31, 0.16)');
     g.addColorStop(1, 'rgba(22, 38, 31, 0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 16, 86);
+    ctx.fillRect(0, 0, 16, 114);
     return c;
   }
 
@@ -232,6 +233,79 @@
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
     return c;
+  }
+
+  // Pre-baked soft diagonal atelier window light beams (zero per-frame gradient allocation!)
+  function bakeWindowBeamSprite() {
+    var size = 256;
+    var c = makeCanvas(size, size);
+    var ctx = c.getContext('2d');
+    ctx.save();
+    ctx.translate(size * 0.5, size * 0.5);
+    ctx.rotate(-0.46);
+
+    var beams = [
+      { x: -64, w: 62, a: 0.42 },
+      { x: 26, w: 46, a: 0.30 }
+    ];
+    for (var i = 0; i < beams.length; i++) {
+      var b = beams[i];
+      var g = ctx.createLinearGradient(b.x, -size * 0.7, b.x + b.w, -size * 0.7);
+      g.addColorStop(0, 'rgba(255, 246, 214, 0)');
+      g.addColorStop(0.5, 'rgba(255, 246, 214, ' + b.a + ')');
+      g.addColorStop(1, 'rgba(255, 246, 214, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(b.x, -size * 0.75, b.w, size * 1.5);
+    }
+    ctx.restore();
+    return c;
+  }
+
+  // Exact right-shelf 6-swatch layout constants (shared by baker & desktop pointer hit-test!)
+  var RIGHT_SWATCH_GRID = { x0: 24, y0: 40, dx: 84, dy: 64, w: 74, h: 54 };
+
+  // Exact left-shelf bottom craft tray interactive hit-zones ("笑!" stamp, lacquer inkpad & "划粉" tailor chalk!)
+  var LEFT_TRAY_ZONES = {
+    inkpad: { x: 42, y: 458, w: 68, h: 68, cx: 76, cy: 492 },
+    stamp:  { x: 130, y: 464, w: 62, h: 52, cx: 161, cy: 490 },
+    chalk:  { x: 206, y: 458, w: 58, h: 56, cx: 236, cy: 492 }
+  };
+
+  function drawRightSwatchCard(ctx, sk, sx, sy, isUnlocked, isActive) {
+    ctx.save();
+    ctx.fillStyle = sk.swatch || sk.body || '#D83A2E';
+    if (!isUnlocked) ctx.globalAlpha = 0.42;
+    drawRoundedRect(ctx, sx, sy, 74, 54, 5);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.lineWidth = isActive ? 2.6 : 1.6;
+    ctx.strokeStyle = isActive ? '#FFD166' : '#241612';
+    ctx.stroke();
+
+    // Inner stitch dashed lines
+    ctx.strokeStyle = isActive ? '#FFF9EE' : 'rgba(250, 240, 220, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx + 4, sy + 4, 66, 46);
+
+    // Brass tack at top center
+    ctx.fillStyle = '#E2B44E';
+    ctx.beginPath();
+    ctx.arc(sx + 37, sy + 9, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#241612';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Label plate
+    ctx.fillStyle = 'rgba(36, 22, 18, 0.78)';
+    ctx.fillRect(sx + 5, sy + 32, 64, 16);
+    ctx.fillStyle = isActive ? '#FFD166' : (isUnlocked ? '#FFF6E0' : '#BFA898');
+    ctx.font = '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isUnlocked ? sk.name : ('锁·' + sk.name.slice(0, 2)), sx + 37, sy + 40.5);
+    ctx.restore();
   }
 
   function bakeShaftStrip(cuttingMat, walnut, goldTrim) {
@@ -401,7 +475,7 @@
     ctx.restore();
   }
 
-  // Pre-baked Left 1280x720 Workshop Shelf (Walnut Stamp & Patch Board + Yarn Spools + Red Ink Pad)
+  // Pre-baked Left 1280x720 Workshop Shelf (8-Patch Walnut Board + Yarn Spools + Interactive Inkpad, "笑!" Stamp & Chalk)
   function bakeLeftShelfBoard(ownedPatches) {
     var w = 296;
     var h = 556;
@@ -409,15 +483,18 @@
     var ctx = c.getContext('2d');
     var owned = ownedPatches || {};
 
-    // 1. Top Plaque: Walnut Patch & Stamp Display Board
-    drawWalnutPlaque(ctx, 10, 6, 276, 222, '胡桃木印章与改件陈列板');
+    // 1. Top Plaque: Walnut 8-Patch Display Board (2 cols x 4 rows, high-contrast locked typography!)
+    drawWalnutPlaque(ctx, 10, 6, 276, 256, '胡桃木八件改件陈列板');
 
     var patchMeta = [
-      { id: 'gold_edge', icon: '金', name: '金丝弹边', sub: '撞壁不泄速' },
-      { id: 'anti_slip', icon: '锚', name: '防滑回针', sub: '抗滑抗跷板' },
-      { id: 'wide_bull', icon: '心', name: '加宽红心', sub: '吸纳绣线团' },
+      { id: 'gold_edge',     icon: '金', name: '金丝弹边', sub: '撞壁不泄速' },
+      { id: 'anti_slip',     icon: '锚', name: '防滑回针', sub: '抗滑抗跷板' },
+      { id: 'wide_bull',     icon: '心', name: '加宽红心', sub: '吸纳绣线团' },
       { id: 'thick_cushion', icon: '枕', name: '加厚棉垫', sub: '上限3枕+30%' },
-      { id: 'magic_needle', icon: '针', name: '回弹神针', sub: '慢镜420ms' }
+      { id: 'magic_needle',  icon: '针', name: '回弹神针', sub: '慢镜420ms' },
+      { id: 'golden_needle', icon: '穿', name: '金针引线', sub: '穿心爆分×2' },
+      { id: 'fluff_bounce',  icon: '云', name: '云棉保底', sub: '擦边高弹+60' },
+      { id: 'double_stitch', icon: '绣', name: '双线绣花', sub: '狂潮抛金线' }
     ];
 
     for (var i = 0; i < patchMeta.length; i++) {
@@ -425,54 +502,51 @@
       var col = i % 2;
       var row = Math.floor(i / 2);
       var bx = 22 + col * 128;
-      var by = 42 + row * 56;
-      var bw = 120;
-      var bh = 48;
-      if (i === 4) {
-        bx = 86;
-      }
+      var by = 40 + row * 52;
+      var bw = 122;
+      var bh = 45;
       var hasIt = !!owned[pm.id];
 
-      ctx.fillStyle = hasIt ? '#FAF0DC' : 'rgba(26, 16, 11, 0.52)';
+      ctx.fillStyle = hasIt ? '#FAF0DC' : 'rgba(42, 26, 17, 0.88)';
       drawRoundedRect(ctx, bx, by, bw, bh, 5);
       ctx.fill();
-      ctx.lineWidth = hasIt ? 2 : 1.2;
-      ctx.strokeStyle = hasIt ? '#FFD166' : 'rgba(226, 180, 78, 0.32)';
+      ctx.lineWidth = hasIt ? 2 : 1.3;
+      ctx.strokeStyle = hasIt ? '#FFD166' : 'rgba(235, 194, 102, 0.56)';
       ctx.stroke();
 
       // Badge circle
-      ctx.fillStyle = hasIt ? '#D83A2E' : 'rgba(130, 96, 68, 0.45)';
+      ctx.fillStyle = hasIt ? '#D83A2E' : 'rgba(176, 126, 74, 0.65)';
       ctx.beginPath();
-      ctx.arc(bx + 20, by + 24, 13, 0, Math.PI * 2);
+      ctx.arc(bx + 19, by + 22.5, 12, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#241612';
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      ctx.fillStyle = hasIt ? '#FFF9EE' : 'rgba(250, 240, 220, 0.45)';
-      ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = hasIt ? '#FFF9EE' : '#FFF4DC';
+      ctx.font = '900 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pm.icon, bx + 20, by + 24.5);
+      ctx.fillText(pm.icon, bx + 19, by + 23);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = hasIt ? '#241612' : 'rgba(250, 240, 220, 0.48)';
+      ctx.fillStyle = hasIt ? '#241612' : '#F7E9CE';
       ctx.font = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(pm.name, bx + 38, by + 18);
+      ctx.fillText(pm.name, bx + 36, by + 16.5);
 
-      ctx.fillStyle = hasIt ? '#7A4A2E' : 'rgba(226, 180, 78, 0.38)';
+      ctx.fillStyle = hasIt ? '#7A4A2E' : '#E8C67B';
       ctx.font = '700 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(hasIt ? '已缝装' : pm.sub, bx + 38, by + 33);
+      ctx.fillText(hasIt ? '已缝装' : pm.sub, bx + 36, by + 31.5);
     }
 
     // 2. Middle Rack: Layered Colorful Embroidery Yarn Spools
-    drawWalnutPlaque(ctx, 10, 242, 276, 146, '手工绕线轴陈列架');
+    drawWalnutPlaque(ctx, 10, 270, 276, 132, '手工绕线轴陈列架');
     // Wooden horizontal dowel bar
     ctx.fillStyle = '#8B5936';
-    ctx.fillRect(24, 342, 248, 9);
+    ctx.fillRect(24, 360, 248, 8);
     ctx.strokeStyle = '#1E110B';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(24, 342, 248, 9);
+    ctx.strokeRect(24, 360, 248, 8);
 
     var spoolCols = [
       { body: '#D83A2E', hi: '#F48A7E' },
@@ -483,41 +557,41 @@
     ];
     for (var s = 0; s < spoolCols.length; s++) {
       var sx = 34 + s * 48;
-      var sy = 286;
+      var sy = 310;
       // Top & bottom birch spool rims
       ctx.fillStyle = '#B88351';
       ctx.strokeStyle = '#241612';
       ctx.lineWidth = 1.6;
-      drawRoundedRect(ctx, sx, sy, 34, 8, 2);
+      drawRoundedRect(ctx, sx, sy, 34, 7, 2);
       ctx.fill();
       ctx.stroke();
-      drawRoundedRect(ctx, sx, sy + 48, 34, 8, 2);
+      drawRoundedRect(ctx, sx, sy + 43, 34, 7, 2);
       ctx.fill();
       ctx.stroke();
 
       // Wound yarn barrel
       ctx.fillStyle = spoolCols[s].body;
-      ctx.fillRect(sx + 4, sy + 8, 26, 40);
-      ctx.strokeRect(sx + 4, sy + 8, 26, 40);
+      ctx.fillRect(sx + 4, sy + 7, 26, 36);
+      ctx.strokeRect(sx + 4, sy + 7, 26, 36);
 
       // Yarn winding grooves
       ctx.strokeStyle = spoolCols[s].hi;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      for (var ly = sy + 13; ly <= sy + 44; ly += 6) {
+      for (var ly = sy + 12; ly <= sy + 39; ly += 6) {
         ctx.moveTo(sx + 6, ly);
         ctx.lineTo(sx + 28, ly - 1.5);
       }
       ctx.stroke();
     }
 
-    // 3. Bottom Craft Tray: Vermilion Lacquer Ink Pad + Wooden "笑!" Stamp + Tailor Chalk
-    drawWalnutPlaque(ctx, 10, 402, 276, 144, '质检印泥与裁缝粉笔');
+    // 3. Bottom Craft Tray: Interactive Vermilion Ink Pad + Clickable "笑!" Wooden Stamp + Clickable "划粉" Chalk!
+    drawWalnutPlaque(ctx, 10, 410, 276, 140, '质检印泥与划粉 · 点点看');
 
     // Round lacquer ink box
     ctx.fillStyle = '#6E1813';
     ctx.beginPath();
-    ctx.arc(76, 488, 34, 0, Math.PI * 2);
+    ctx.arc(76, 492, 32, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 2.2;
     ctx.strokeStyle = '#241612';
@@ -525,43 +599,54 @@
 
     ctx.fillStyle = '#D83A2E';
     ctx.beginPath();
-    ctx.arc(76, 488, 25, 0, Math.PI * 2);
+    ctx.arc(76, 492, 23.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255, 224, 198, 0.28)';
+    ctx.fillStyle = 'rgba(255, 224, 198, 0.30)';
     ctx.beginPath();
-    ctx.ellipse(68, 480, 9, 5, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(68, 484, 8.5, 4.8, -0.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Carved wooden stamp block
+    // Carved wooden "笑!" stamp block (clickable easter egg!)
+    ctx.fillStyle = 'rgba(12, 8, 5, 0.38)';
+    drawRoundedRect(ctx, 137, 471, 54, 44, 5);
+    ctx.fill();
     ctx.fillStyle = '#B87E4B';
     ctx.strokeStyle = '#241612';
     ctx.lineWidth = 2;
-    drawRoundedRect(ctx, 134, 464, 54, 44, 5);
+    drawRoundedRect(ctx, 134, 468, 54, 44, 5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#D83A2E';
-    drawRoundedRect(ctx, 141, 471, 40, 30, 3);
+    drawRoundedRect(ctx, 141, 475, 40, 30, 3);
     ctx.fill();
     ctx.fillStyle = '#FFF9EE';
     ctx.font = '900 18px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('笑!', 161, 487);
+    ctx.fillText('笑!', 161, 491);
 
-    // Triangular cream tailor chalk
+    // Triangular cream "划粉" tailor chalk (clickable easter egg!)
+    ctx.fillStyle = 'rgba(12, 8, 5, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(215, 513);
+    ctx.lineTo(263, 513);
+    ctx.lineTo(241, 463);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.fillStyle = '#FAF0DC';
     ctx.beginPath();
-    ctx.moveTo(212, 506);
-    ctx.lineTo(260, 506);
-    ctx.lineTo(238, 456);
+    ctx.moveTo(212, 510);
+    ctx.lineTo(260, 510);
+    ctx.lineTo(238, 460);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#241612';
     ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.fillStyle = '#5C4438';
-    ctx.font = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('划粉', 236, 495);
+    ctx.font = '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('划粉', 236, 499);
 
     return c;
   }
@@ -575,52 +660,18 @@
     var list = skins || [];
     var unlocked = unlockedSkins || ['vermilion'];
 
-    // 1. Top Plaque: 6-Color Felt Swatch Board
-    drawWalnutPlaque(ctx, 10, 4, 276, 174, '六色手工毛毡样板架');
+    // 1. Top Plaque: 6-Color Felt Swatch Board (clickable on desktop!)
+    drawWalnutPlaque(ctx, 10, 4, 276, 174, '六色毛毡样板 · 点击换装');
 
     for (var i = 0; i < Math.min(6, list.length); i++) {
       var sk = list[i];
       var col = i % 3;
       var row = Math.floor(i / 3);
-      var sx = 24 + col * 84;
-      var sy = 40 + row * 64;
+      var sx = RIGHT_SWATCH_GRID.x0 + col * RIGHT_SWATCH_GRID.dx;
+      var sy = RIGHT_SWATCH_GRID.y0 + row * RIGHT_SWATCH_GRID.dy;
       var isUnlocked = unlocked.indexOf(sk.id) !== -1;
       var isActive = sk.id === activeSkinId;
-
-      ctx.save();
-      ctx.fillStyle = sk.swatch || sk.body || '#D83A2E';
-      if (!isUnlocked) ctx.globalAlpha = 0.42;
-      drawRoundedRect(ctx, sx, sy, 74, 54, 5);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-
-      ctx.lineWidth = isActive ? 2.6 : 1.6;
-      ctx.strokeStyle = isActive ? '#FFD166' : '#241612';
-      ctx.stroke();
-
-      // Inner stitch dashed lines
-      ctx.strokeStyle = isActive ? '#FFF9EE' : 'rgba(250, 240, 220, 0.55)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(sx + 4, sy + 4, 66, 46);
-
-      // Brass tack at top center
-      ctx.fillStyle = '#E2B44E';
-      ctx.beginPath();
-      ctx.arc(sx + 37, sy + 9, 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#241612';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // Label plate
-      ctx.fillStyle = 'rgba(36, 22, 18, 0.78)';
-      ctx.fillRect(sx + 5, sy + 32, 64, 16);
-      ctx.fillStyle = isActive ? '#FFD166' : (isUnlocked ? '#FFF6E0' : '#BFA898');
-      ctx.font = '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(isUnlocked ? sk.name : ('锁·' + sk.name.slice(0, 2)), sx + 37, sy + 40.5);
-      ctx.restore();
+      drawRightSwatchCard(ctx, sk, sx, sy, isUnlocked, isActive);
     }
 
     // 2. Middle Plaque: Pincushion & Brass Thimble + Live Altitude Tape Frame
@@ -763,11 +814,20 @@
     this.linen = bakeLinenTile();
     this.topVignette = bakeTopVignette();
     this.deskLampGlow = bakeDeskLampGlow();
+    this.windowBeam = bakeWindowBeamSprite();
 
     // 1:1 physical-pixel pre-scaled shaft strip cache (zero per-frame bilinear rescale on DPR=2!)
     this._scaledStripCanvas = null;
     this._scaledStripGoldCanvas = null;
     this._scaledStripKey = '';
+
+    // 1:1 physical-pixel desktop wing backdrop cache (eliminates 3x wing overdraw on 1280x720!)
+    this._leftWingCache = null;
+    this._rightWingCache = null;
+    this._wingCacheKey = '';
+    this._wingLayout = null;
+    this._leftShelfVer = 1;
+    this._rightShelfVer = 1;
 
     this.goldGlow = bakeGlowSprite(
       'rgba(255, 226, 128, 0.72)',
@@ -818,11 +878,119 @@
 
   KukuTextures.prototype.refreshLeftShelf = function (ownedPatches) {
     this.leftShelfBoard = bakeLeftShelfBoard(ownedPatches);
+    this._leftShelfVer += 1;
   };
 
   KukuTextures.prototype.refreshRightShelf = function (skins, unlockedSkins, activeSkinId) {
     this.rightShelfBoard = bakeRightShelfBoard(skins, unlockedSkins, activeSkinId);
+    this._rightShelfVer += 1;
   };
+
+  // Pre-baked 1:1 physical-pixel side wing backdrop + shelves for 1280x720 desktop & 768x1024 tablet!
+  KukuTextures.prototype.getDesktopWingCaches = function (cssW, cssH, offsetX, dpr) {
+    var leftEnd = Math.ceil(offsetX) + 2;
+    var rightStart = Math.max(0, Math.floor(cssW - offsetX) - 2);
+    var rightW = Math.max(1, Math.ceil(cssW - rightStart));
+    var key = leftEnd + '|' + rightStart + '|' + Math.round(cssH) + '|' + dpr + '|' + this._leftShelfVer + '|' + this._rightShelfVer;
+
+    if (this._wingCacheKey === key && this._leftWingCache && this._rightWingCache) {
+      return this._wingLayout;
+    }
+
+    this._wingCacheKey = key;
+    var physLW = Math.max(1, Math.round(leftEnd * dpr));
+    var physRW = Math.max(1, Math.round(rightW * dpr));
+    var physH = Math.max(1, Math.round(cssH * dpr));
+
+    this._leftWingCache = makeCanvas(physLW, physH);
+    this._rightWingCache = makeCanvas(physRW, physH);
+
+    var lCtx = this._leftWingCache.getContext('2d');
+    var rCtx = this._rightWingCache.getContext('2d');
+    lCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    var wingImg = this.workshopWing;
+    var ww = wingImg.width;
+    var wh = wingImg.height;
+    for (var wy = 0; wy < cssH; wy += wh) {
+      for (var lx = 0; lx < leftEnd; lx += ww) {
+        lCtx.drawImage(wingImg, lx, wy);
+      }
+      for (var rx = 0; rx < rightW; rx += ww) {
+        rCtx.drawImage(wingImg, rx, wy);
+      }
+    }
+
+    // Warm atelier desk-lamp radial cone (baked ONCE, zero per-frame alpha overdraw!)
+    if (this.deskLampGlow) {
+      var lampW = Math.max(leftEnd * 1.15, 280);
+      var lampH = Math.max(cssH * 0.72, 360);
+      lCtx.drawImage(this.deskLampGlow, leftEnd * 0.5 - lampW * 0.5, -20, lampW, lampH);
+      rCtx.drawImage(this.deskLampGlow, rightW * 0.5 - lampW * 0.5, -20, lampW, lampH);
+    }
+
+    // Recessed outer walnut shaft framing shadows
+    lCtx.fillStyle = 'rgba(8, 15, 12, 0.44)';
+    lCtx.fillRect(Math.max(0, leftEnd - 5), 0, 5, cssH);
+    rCtx.fillStyle = 'rgba(8, 15, 12, 0.44)';
+    rCtx.fillRect(0, 0, 5, cssH);
+
+    var showDesktopShelves = offsetX >= 180 && cssH >= 460;
+    var leftShelfRect = { visible: false, x: 0, y: 0, w: 0, h: 0, scale: 1 };
+    var rightShelfRect = { visible: false, x: 0, y: 0, w: 0, h: 0, scale: 1 };
+
+    if (showDesktopShelves) {
+      var boardW = this.leftShelfBoard.width;
+      var boardH = this.leftShelfBoard.height;
+      var availW = offsetX - 24;
+      var availH = cssH - 102; // Strictly clears top >= 82px (capsule!) & bottom safe area
+      var fitScale = Math.min(1, availW / boardW, availH / boardH);
+      var drawW = Math.round(boardW * fitScale);
+      var drawH = Math.round(boardH * fitScale);
+
+      var leftBoardX = Math.round((offsetX - drawW) * 0.5);
+      var leftBoardY = Math.round(Math.max(82, 82 + (availH - drawH) * 0.5));
+      lCtx.drawImage(this.leftShelfBoard, leftBoardX, leftBoardY, drawW, drawH);
+
+      leftShelfRect = {
+        visible: true,
+        x: leftBoardX,
+        y: leftBoardY,
+        w: drawW,
+        h: drawH,
+        scale: fitScale
+      };
+
+      var rightBoardGlobalX = Math.round((cssW - offsetX) + (offsetX - drawW) * 0.5);
+      var rightBoardLocalX = rightBoardGlobalX - rightStart;
+      var rightBoardY = Math.round(Math.max(82, 82 + (availH - drawH) * 0.5));
+      rCtx.drawImage(this.rightShelfBoard, rightBoardLocalX, rightBoardY, drawW, drawH);
+
+      rightShelfRect = {
+        visible: true,
+        x: rightBoardGlobalX,
+        y: rightBoardY,
+        w: drawW,
+        h: drawH,
+        scale: fitScale
+      };
+    }
+
+    this._wingLayout = {
+      leftCanvas: this._leftWingCache,
+      rightCanvas: this._rightWingCache,
+      rightStartPhys: Math.round(rightStart * dpr),
+      showDesktopShelves: showDesktopShelves,
+      leftShelf: leftShelfRect,
+      rightShelf: rightShelfRect
+    };
+    return this._wingLayout;
+  };
+
+  KukuTextures.RIGHT_SWATCH_GRID = RIGHT_SWATCH_GRID;
+  KukuTextures.LEFT_TRAY_ZONES = LEFT_TRAY_ZONES;
+  KukuTextures.drawRightSwatchCard = drawRightSwatchCard;
 
   KukuTextures.prototype.ensurePatterns = function (ctx) {
     if (this._patternCtx === ctx && this._matPattern) return;
