@@ -1,0 +1,117 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-25T00:05:48+0800",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "1b0e2a1d86d1"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 21,
+  "bytes": 28621855,
+  "digest": "fda61331d0b1f05f9d15a5086aac561c"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": [
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (orientation: landscape"
+   }
+  ]
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   1,
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 9,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "getUserMedia",
+    "file": "js/gesture.js",
+    "line": 250,
+    "kind": "probe",
+    "rights": []
+   },
+   {
+    "api": "getUserMedia",
+    "file": "js/gesture.js",
+    "line": 254,
+    "kind": "media",
+    "rights": [
+     1
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": null,
+  "intro": null,
+  "source_mode": "existing",
+  "confirmed_by_author": false
+ },
+ "assets": {
+  "icon": {
+   "path": null,
+   "ratio": "1:1",
+   "status": "missing"
+  },
+  "cover_9_16": {
+   "path": null,
+   "ratio": "9:16",
+   "status": "missing",
+   "safe_zone": "3:4_center"
+  },
+  "cover_16_9": {
+   "path": null,
+   "ratio": "16:9",
+   "status": "missing",
+   "safe_zone": "4:3_center"
+  },
+  "first_frame_portrait": {
+   "path": "bjh_meta/first_screen_portrait.png",
+   "ratio": "portrait_xr",
+   "mime": "image/png",
+   "width": 828,
+   "height": 1792,
+   "bytes": 1261852,
+   "md5": "fc6d2797662b78152a5c78858db328f8",
+   "source": "screenshot",
+   "status": "ok"
+  },
+  "first_frame_landscape": {
+   "path": "bjh_meta/first_screen_landscape.png",
+   "ratio": "landscape_xr",
+   "mime": "image/png",
+   "width": 1792,
+   "height": 828,
+   "bytes": 24963,
+   "md5": "e2a68f32b250318e40187e29b1482b85",
+   "source": "screenshot",
+   "status": "ok"
+  }
+ }
+}

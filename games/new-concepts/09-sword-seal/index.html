@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>一指剑诀：青冥御剑</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="一指剑诀青冥御剑画布"></canvas>
+  </div>
+
+  <!-- 隐藏的前摄采集源：严格禁 autoplay、带同层与内联属性 -->
+  <video id="cam-video" class="sr-video" playsinline webkit-playsinline t7-video-player-type="h5" muted></video>
+
+  <!-- 游玩态顶部次安全区 HUD（严格避让右上 116x56 百度胶囊） -->
+  <header id="hud-top" class="hud-top hidden" aria-label="仙途战况">
+    <div class="hud-row-1">
+      <div id="hearts-row" class="hearts-row" aria-label="护体灵心"></div>
+      <div class="score-box">
+        <span class="score-label">剑功</span>
+        <span id="score-val" class="score-val">0</span>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-mute" class="mini-btn" type="button" aria-label="静音切换">音</button>
+        <button id="btn-pause" class="mini-btn" type="button" aria-label="暂停">停</button>
+      </div>
+    </div>
+    <div class="hud-row-2">
+      <div id="wave-pill" class="jade-pill">壹境 · 青冥初试</div>
+      <button id="btn-cam-toggle" class="cam-chip-btn" type="button" aria-label="切换隔空剑指">隔空剑指</button>
+    </div>
+  </header>
+
+  <!-- 连斩独立玉牌：置于右上胶囊下方安全区，不挤压左栏与灵瞳窗 -->
+  <div id="combo-badge" class="combo-badge hidden">连斩 x2</div>
+
+  <!-- 灵瞳手影小窗：仅在开启摄像头隔空手势时显示在左上主安全区 -->
+  <aside id="pip-wrap" class="pip-wrap hidden" aria-label="手势识别预览">
+    <canvas id="pip-canvas" width="128" height="96"></canvas>
+    <div id="pip-tag" class="pip-tag">灵瞳凝聚中</div>
+  </aside>
+
+  <!-- 非阻塞云霓换境飘带（半透明掠过，0秒不锁操作！） -->
+  <div id="act-banner" class="act-banner hidden" role="status" aria-live="polite">
+    <div class="act-seal" id="act-banner-seal">第壹境</div>
+    <div class="act-title" id="act-banner-title">青冥初试</div>
+    <div class="act-sub" id="act-banner-sub">指尖御剑游龙穿云斩煞，连斩满阵可化七星！</div>
+  </div>
+
+  <!-- 4步交互式实时剑诀指引条（非阻塞、随招式自动推进、随时一键跳过） -->
+  <aside id="guide-panel" class="guide-panel hidden" aria-label="剑诀实时指引">
+    <div class="guide-main">
+      <div class="guide-head">
+        <span id="guide-step-tag" class="guide-tag">指引 1/4</span>
+        <div id="guide-pips" class="guide-pips" aria-hidden="true"></div>
+        <button id="btn-skip-guide" class="guide-skip-btn" type="button">跳过指引</button>
+      </div>
+      <div id="guide-text" class="guide-text">滑屏或举手移动剑指，御剑穿斩前方赤煞妖鸦</div>
+    </div>
+  </aside>
+
+  <!-- 轻提示吐司 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- 游玩态底部仙侠法诀栏（严格高于底部 88px 安全区） -->
+  <footer id="hud-bottom" class="hud-bottom hidden">
+    <div id="gesture-hint" class="gesture-hint hidden">剑指御龙 · 捏指破甲 · 展掌弹反 · 握拳万剑</div>
+    <div class="bottom-bar">
+      <div class="array-panel">
+        <div class="array-head">
+          <span id="array-rank-label" class="array-rank">一剑初鸣</span>
+          <div id="stars-row" class="stars-row" aria-label="七星剑阵层数"></div>
+        </div>
+        <div class="skill-btns">
+          <button id="btn-lotus" class="jade-skill-btn" type="button"><span>青莲破云</span><small>破金钟罩</small></button>
+          <button id="btn-shield" class="jade-skill-btn shield-btn" type="button"><span>莲盾弹反</span><small>逆返魔弹</small></button>
+        </div>
+      </div>
+      <button id="btn-ult" class="ult-orb-btn" type="button" disabled>
+        <span class="ult-ring" id="ult-ring"></span>
+        <span class="ult-text">万剑</span>
+        <span class="ult-pct" id="ult-pct">0%</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- 首屏青玉星霄叠层（彻底去重，展现青冥云海、悬空仙山与七星周天星盘） -->
+  <section id="title-overlay" class="overlay title-overlay" aria-label="开始界面">
+    <div class="title-header">
+      <div class="title-top-bar">
+        <span class="meta-chip" id="best-chip">剑仙道果 · 尚未御剑</span>
+      </div>
+      <div class="title-lockup">
+        <h1 class="game-title">一指剑诀</h1>
+        <span class="vertical-jade-seal"><span>青</span><span>冥</span></span>
+      </div>
+      <div class="title-divider"><span></span><i></i><span></span></div>
+      <p class="game-subtitle">九霄云海 · 隔空御剑七星化龙</p>
+    </div>
+
+    <div class="title-bottom-group">
+      <div class="jade-slip-rules">
+        <div class="rule-row"><span class="jade-glyph">御</span><span>滑屏或剑指实时御龙斩妖，连斩晋升七星剑阵</span></div>
+        <div class="rule-row"><span class="jade-glyph">破</span><span>捏指 / 轻点发「青莲破云」秒碎鬼鼎金钟罩并聚气</span></div>
+        <div class="rule-row"><span class="jade-glyph">反</span><span>展掌「莲盾弹反」逆返满屏魔弹，满气握拳万剑归宗</span></div>
+      </div>
+
+      <div class="title-actions">
+        <button id="btn-start-touch" class="btn-celestial-primary" type="button">
+          <i class="star-node"></i><span>踏云御剑 · 触控出鞘</span><i class="star-node"></i>
+        </button>
+        <button id="btn-start-gesture" class="btn-celestial-gesture" type="button">
+          <i class="star-node"></i><span>开启隔空剑指（前摄灵手）</span><i class="star-node"></i>
+        </button>
+        <p class="perm-note">前摄仅本地驱动星光灵手，不上传画面；无摄像头亦可完整畅玩。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 暂停玉简弹窗 -->
+  <section id="pause-overlay" class="overlay modal-overlay hidden" aria-label="暂停菜单">
+    <div class="jade-modal">
+      <div class="modal-badge">归鞘暂歇</div>
+      <h2 class="modal-title">御剑心法</h2>
+      <p class="modal-desc" id="pause-mode-desc">当前模式：触控 / 鼠标御剑</p>
+      <div class="gesture-legend">
+        <div class="legend-item"><strong>御龙</strong><span>剑指移动或滑屏，本命飞剑群自动随指游龙穿刺妖邪</span></div>
+        <div class="legend-item"><strong>成长</strong><span>连斩不断自动觉醒剑阵：1柄 → 3柄 → 5柄 → 七星剑阵</span></div>
+        <div class="legend-item"><strong>破云</strong><span>捏指/扣拇、轻点或按「青莲破云」/ 空格，重创鬼鼎与劫眼</span></div>
+        <div class="legend-item"><strong>剑盾</strong><span>五指展掌、按「莲盾弹反」/ Shift，绽放光莲弹反魔弹</span></div>
+        <div class="legend-item"><strong>万剑</strong><span>灵气蓄满后握拳、点「万剑」或按 E 键，降下漫天剑雨</span></div>
+      </div>
+      <div class="card-btns">
+        <button id="btn-resume" class="btn-celestial-primary" type="button"><i class="star-node"></i><span>继续御剑</span><i class="star-node"></i></button>
+        <button id="btn-pause-cam" class="btn-celestial-gesture" type="button"><i class="star-node"></i><span>开启隔空剑指</span><i class="star-node"></i></button>
+        <button id="btn-restart-pause" class="btn-ghost" type="button">重开此局</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 结算仙榜弹窗 -->
+  <section id="result-overlay" class="overlay modal-overlay hidden" aria-label="结算战报">
+    <div class="jade-modal">
+      <div class="modal-badge" id="result-rank-seal">青冥剑仙</div>
+      <h2 class="modal-title" id="result-title">收剑归云</h2>
+      <p class="modal-desc" id="result-subtitle">九霄伏魔，剑气凌云</p>
+      <div class="stat-grid">
+        <div class="stat-cell"><span>总剑功</span><strong id="res-score">0</strong></div>
+        <div class="stat-cell"><span>最高连斩</span><strong id="res-combo">0</strong></div>
+        <div class="stat-cell"><span>诛魔总数</span><strong id="res-kills">0</strong></div>
+        <div class="stat-cell"><span>剑阵巅峰</span><strong id="res-array">一剑</strong></div>
+      </div>
+      <div class="best-banner" id="res-best">历次最高：0</div>
+      <div class="card-btns">
+        <button id="btn-continue-endless" class="btn-celestial-gesture hidden" type="button"><i class="star-node"></i><span>续战九霄无尽问道</span><i class="star-node"></i></button>
+        <button id="btn-replay" class="btn-celestial-primary" type="button"><i class="star-node"></i><span>再踏青冥</span><i class="star-node"></i></button>
+        <button id="btn-back-title" class="btn-ghost" type="button">返回仙门</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 仅针对粗指针手机横屏矮窗提示竖屏，绝不误杀桌面宽屏 -->
+  <div class="rotate-guard" aria-hidden="true">
+    <div class="rotate-card">
+      <div class="modal-badge">竖屏御剑</div>
+      <p>请竖握手机，悬空施展青冥一指剑诀</p>
+    </div>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>
