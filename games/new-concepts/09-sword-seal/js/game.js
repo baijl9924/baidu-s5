@@ -12,6 +12,7 @@ import {
   loadXianxiaAssets,
   createGlowSprite,
   drawPaintedBackdrop,
+  drawSceneLighting,
   drawTaperedRibbon,
   drawSpiritSword,
   drawDemonCrow,
@@ -2299,14 +2300,34 @@ function render() {
     ctx.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2);
   }
 
-  // 上升星光仙气微尘
+  // 2.5 场景级多光源实时光照（月华天光、道观暖晕、飞剑随行光源与法诀反光！）
+  drawSceneLighting(
+    ctx,
+    elapsedTime,
+    stormBlend,
+    aim,
+    mode === 'title' ? 7 : getActiveSwordCount(),
+    lotusWaves,
+    lotusShield,
+    ultimateSeq,
+    glowCyan,
+    glowGold,
+    glowViolet
+  );
+
+  // 上升星光仙气微尘（双层柔光散景萤点，零高填充率过绘）
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < spiritMotes.length; i++) {
     const m = spiritMotes[i];
-    ctx.fillStyle = m.gold ? 'rgba(255, 240, 184, 0.52)' : 'rgba(94, 240, 218, 0.45)';
+    const pulse = 0.55 + Math.sin(elapsedTime * 2.4 + m.phase) * 0.25;
+    ctx.fillStyle = m.gold ? `rgba(255, 224, 130, ${(pulse * 0.28).toFixed(2)})` : `rgba(94, 240, 218, ${(pulse * 0.26).toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+    ctx.arc(m.x, m.y, m.r * 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = m.gold ? `rgba(255, 250, 224, ${(pulse * 0.85).toFixed(2)})` : `rgba(218, 255, 250, ${(pulse * 0.82).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, m.r * 0.95, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -2318,12 +2339,12 @@ function render() {
     return;
   }
 
-  // 3. 玄冰法阵 & 青莲破云光莲波
+  // 3. 玄冰法阵 & AAA 精绘青莲破云光莲波
   for (let i = 0; i < frostMandalas.length; i++) {
     drawFrostMandala(ctx, frostMandalas[i], glowCyan);
   }
   for (let i = 0; i < lotusWaves.length; i++) {
-    drawLotusBurstWave(ctx, lotusWaves[i], glowCyan, glowGold);
+    drawLotusBurstWave(ctx, lotusWaves[i], glowCyan, glowGold, assets);
   }
 
   // 4. 景深排序绘制 AAA 厚涂妖邪与仙缘奇物
@@ -2345,7 +2366,7 @@ function render() {
     } else if (e.type === 'frost') {
       drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'frost', glowCyan);
     } else if (e.type === 'lotus') {
-      drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'lotus', glowCyan);
+      drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'lotus', glowCyan, assets);
     }
   }
 
@@ -2407,8 +2428,8 @@ function render() {
     drawSpiritSword(ctx, sw.x, sw.y, sw.angle, isMain ? 0.96 : 0.76, gold, gold ? glowGold : glowCyan, assets);
   }
 
-  // 9. 青莲剑盾护体光莲
-  drawLotusShield(ctx, lotusShield, elapsedTime, glowCyan, glowGold);
+  // 9. AAA 雕玉青莲剑盾 + 逆旋太虚八卦法轮
+  drawLotusShield(ctx, lotusShield, elapsedTime, glowCyan, glowGold, assets, slowMoTimer > 0.2);
 
   // 9.5 实时空间视觉指引（候手期仅保留居中手掌定位圈，不叠加斩鸦轨迹！）
   drawSpatialGuides(
@@ -2423,30 +2444,42 @@ function render() {
     glowGold
   );
 
-  // 10. 星尘与花瓣粒子（additive 熠熠生辉）
+  // 10. 柔光星尘、散景光斑与渐变灵瓣粒子（多层次光影！）
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
     const p = particles[i];
     if (!p.active) continue;
     const a = Math.max(0, p.life / p.maxLife);
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.rot);
-    ctx.fillStyle = p.color;
     if (p.shape === 'star') {
+      const sp = p.color === '#FFF0B8' || p.color === '#FFE488' ? glowGold : (p.color === '#FF5C6C' ? glowCrimson : (p.color === '#C77DFF' ? glowViolet : glowCyan));
+      const gs = p.size * 6.5;
+      ctx.globalAlpha = a * 0.65;
+      ctx.drawImage(sp, p.x - gs * 0.5, p.y - gs * 0.5, gs, gs);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.moveTo(-p.size * 1.4, 0); ctx.lineTo(0, -p.size * 0.42);
-      ctx.lineTo(p.size * 1.4, 0); ctx.lineTo(0, p.size * 0.42);
+      ctx.moveTo(-p.size * 1.45, 0); ctx.lineTo(0, -p.size * 0.34);
+      ctx.lineTo(p.size * 1.45, 0); ctx.lineTo(0, p.size * 0.34);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     } else {
+      ctx.save();
+      ctx.globalAlpha = a * 0.92;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size * 0.9, p.size * 0.42, 0, 0, Math.PI * 2);
+      ctx.moveTo(-p.size * 1.15, 0);
+      ctx.quadraticCurveTo(0, -p.size * 0.65, p.size * 1.15, 0);
+      ctx.quadraticCurveTo(0, p.size * 0.45, -p.size * 1.15, 0);
       ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
   }
   ctx.restore();
 
