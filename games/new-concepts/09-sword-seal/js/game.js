@@ -12,6 +12,7 @@ import {
   loadXianxiaAssets,
   createGlowSprite,
   drawPaintedBackdrop,
+  drawSceneLighting,
   drawTaperedRibbon,
   drawSpiritSword,
   drawDemonCrow,
@@ -182,6 +183,11 @@ const guideStepTag = document.getElementById('guide-step-tag');
 const guidePips = document.getElementById('guide-pips');
 const guideText = document.getElementById('guide-text');
 const btnSkipGuide = document.getElementById('btn-skip-guide');
+const handReadyCard = document.getElementById('hand-ready-card');
+const handReadyBadge = document.getElementById('hand-ready-badge');
+const handReadyTitle = document.getElementById('hand-ready-title');
+const handReadySub = document.getElementById('hand-ready-sub');
+const btnReadyTouch = document.getElementById('btn-ready-touch');
 
 const btnCamToggle = document.getElementById('btn-cam-toggle');
 const btnMute = document.getElementById('btn-mute');
@@ -244,6 +250,7 @@ const ultimateSeq = {
 
 // 核心战局状态
 let mode = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
+let awaitingHand = false; // 隔空御剑候手护盾：检测到手指前绝不刷怪、不计时、不扣血！
 let score = 0;
 let bestScore = parseInt(storage.get(STORAGE_BEST_KEY, '0'), 10) || 0;
 let hearts = MAX_HEARTS;
@@ -508,7 +515,7 @@ const hudCache = {
 };
 
 function syncGuideUI(force = false) {
-  const showNow = mode === 'playing' && !guideState.done && (guideState.step < 3 || ultCharge >= 100);
+  const showNow = mode === 'playing' && !awaitingHand && !guideState.done && (guideState.step < 3 || ultCharge >= 100);
   const key = showNow ? `${guideState.step}` : 'hidden';
   if (!force && hudCache.guideKey === key) return;
   hudCache.guideKey = key;
@@ -629,6 +636,39 @@ function syncHUD(force = false) {
   renderUltHUD(force);
 }
 
+function syncHandReadyUI() {
+  const show = mode === 'playing' && awaitingHand;
+  if (!show) {
+    handReadyCard.classList.add('hidden');
+    return;
+  }
+  if (gesture.isStarting()) {
+    handReadyBadge.textContent = '灵瞳凝聚中 · 暂缓刷妖';
+    handReadyTitle.textContent = '请允许前摄权限，正在加载隔空灵手…';
+    handReadySub.textContent = '就绪并检测到手指前，不会刷怪也不会扣灵心';
+  } else {
+    handReadyBadge.textContent = '灵瞳已就绪 · 抬手开战';
+    handReadyTitle.textContent = '请举起手掌入镜，感应到手指即刻出鞘！';
+    handReadySub.textContent = '未检测到手指前绝不刷怪；亦可滑屏或点下方切触控';
+  }
+  handReadyCard.classList.remove('hidden');
+}
+
+function releaseHandReadyWait(toastMsg = '') {
+  if (!awaitingHand) return;
+  awaitingHand = false;
+  waveTimer = 0.35;
+  syncHandReadyUI();
+  syncGuideUI(true);
+  if (mode === 'playing') {
+    audio.playArrayLevelUp();
+    flashColor = '#7BF7EC';
+    flashAlpha = 0.16;
+    showActBanner(ACTS[0], guideState.done ? 2.1 : 1.35);
+    if (toastMsg) showToast(toastMsg, 2200);
+  }
+}
+
 // 隔空四式道家手印控制器
 const gesture = createSwordGestureController({
   videoEl,
@@ -644,9 +684,13 @@ const gesture = createSwordGestureController({
     }
     aim.swordSealBonus = isSwordSeal;
     aim.tension = tension;
+    if (mode === 'playing' && awaitingHand) {
+      releaseHandReadyWait('剑指已锁 · 群妖现身！');
+    }
   },
   onLotusBurst(x, y, isSwordSeal) {
     if (mode !== 'playing') return;
+    if (awaitingHand) releaseHandReadyWait('剑指已锁 · 群妖现身！');
     aim.tx = x;
     aim.ty = y;
     aim.swordSealBonus = isSwordSeal;
@@ -654,10 +698,12 @@ const gesture = createSwordGestureController({
   },
   onPalmShield(px, py) {
     if (mode !== 'playing') return;
+    if (awaitingHand) releaseHandReadyWait('剑指已锁 · 群妖现身！');
     triggerLotusShield(px, py, true);
   },
   onFistGather(fx, fy) {
     if (mode !== 'playing') return;
+    if (awaitingHand) releaseHandReadyWait('剑指已锁 · 群妖现身！');
     triggerFistGather(fx, fy);
   },
   onUltimate() {
@@ -667,11 +713,13 @@ const gesture = createSwordGestureController({
     if (state === 'loading') {
       pipWrap.classList.remove('hidden');
       btnCamToggle.classList.add('active');
+      syncHandReadyUI();
       showToast(message, 2500);
     } else if (state === 'ready') {
       if (mode === 'playing') {
         pipWrap.classList.remove('hidden');
         gestureHint.classList.remove('hidden');
+        syncHandReadyUI();
       } else {
         pipWrap.classList.add('hidden');
         gestureHint.classList.add('hidden');
@@ -689,6 +737,9 @@ const gesture = createSwordGestureController({
       btnCamToggle.textContent = '隔空剑指';
       btnPauseCam.querySelector('span').textContent = '开启隔空剑指';
       pauseModeDesc.textContent = '当前模式：触控 / 鼠标御剑';
+      if (mode === 'playing' && awaitingHand) {
+        releaseHandReadyWait('');
+      }
       if (message) showToast(message, 2400);
     }
   },
@@ -761,7 +812,7 @@ function resetRun() {
   syncHUD(true);
 }
 
-function startPlay(enableCamera = false) {
+function startPlay(enableCamera = false, forceTouch = false) {
   lifecycle.wake();
   audio.unlock();
   audio.startMusic();
@@ -772,14 +823,32 @@ function startPlay(enableCamera = false) {
   resultOverlay.classList.add('hidden');
   hudTop.classList.remove('hidden');
   hudBottom.classList.remove('hidden');
-  showActBanner(ACTS[0], guideState.done ? 2.1 : 1.35); // 非阻塞，0秒即可自由御剑！
+
+  if (forceTouch && (gesture.isActive() || gesture.isStarting())) {
+    gesture.stop();
+  }
+  const useGestureHold = !forceTouch && (enableCamera || gesture.isActive() || gesture.isStarting());
+  awaitingHand = useGestureHold;
   if (gesture.isActive()) {
     pipWrap.classList.remove('hidden');
     gestureHint.classList.remove('hidden');
     gesture.setPaused(false);
   }
   if (enableCamera && !gesture.isActive() && !gesture.isStarting()) {
-    gesture.start().finally(() => lifecycle.wake());
+    gesture.start().finally(() => {
+      lifecycle.wake();
+      syncHandReadyUI();
+    });
+  }
+
+  if (awaitingHand) {
+    actBanner.classList.add('hidden');
+    bannerTimer = 0;
+    syncHandReadyUI();
+    syncGuideUI(true);
+  } else {
+    syncHandReadyUI();
+    showActBanner(ACTS[0], guideState.done ? 2.1 : 1.35); // 触控模式 0 秒即可自由御剑！
   }
 }
 
@@ -809,6 +878,7 @@ function openPause() {
   if (mode !== 'playing') return;
   mode = 'paused';
   gesture.setPaused(true);
+  handReadyCard.classList.add('hidden');
   pauseOverlay.classList.remove('hidden');
 }
 
@@ -817,10 +887,12 @@ function closePause() {
   mode = 'playing';
   pauseOverlay.classList.add('hidden');
   gesture.setPaused(false);
+  syncHandReadyUI();
 }
 
 function finishGame(isVictory = false) {
   mode = 'gameover';
+  awaitingHand = false;
   audio.stopMusic();
   gesture.setPaused(true);
   hudTop.classList.add('hidden');
@@ -829,6 +901,7 @@ function finishGame(isVictory = false) {
   pipWrap.classList.add('hidden');
   actBanner.classList.add('hidden');
   guidePanel.classList.add('hidden');
+  handReadyCard.classList.add('hidden');
 
   if (score > bestScore) {
     bestScore = score;
@@ -863,6 +936,7 @@ function finishGame(isVictory = false) {
 
 function backToTitle() {
   mode = 'title';
+  awaitingHand = false;
   audio.stopMusic();
   audio.setNightMode(false);
   gesture.setPaused(true);
@@ -872,6 +946,7 @@ function backToTitle() {
   pipWrap.classList.add('hidden');
   actBanner.classList.add('hidden');
   guidePanel.classList.add('hidden');
+  handReadyCard.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   titleOverlay.classList.remove('hidden');
@@ -1656,6 +1731,9 @@ function onPointerDown(ev) {
   if (ev.target !== canvas) return;
   lifecycle.wake();
   audio.unlock();
+  if (awaitingHand && !gesture.isStarting()) {
+    releaseHandReadyWait('触控出鞘 · 群妖现身！');
+  }
   if (activePointerId !== null) return;
 
   activePointerId = ev.pointerId;
@@ -1744,8 +1822,8 @@ window.addEventListener('keydown', (ev) => {
 });
 
 // 按钮绑定
-btnStartTouch.addEventListener('click', () => startPlay(false));
-btnStartGesture.addEventListener('click', () => startPlay(true));
+btnStartTouch.addEventListener('click', () => startPlay(false, true));
+btnStartGesture.addEventListener('click', () => startPlay(true, false));
 btnLotus.addEventListener('click', () => {
   audio.unlock();
   const armored = enemies.find((e) => e.armor > 0) || enemies.find((e) => e.type === 'boss');
@@ -1764,6 +1842,14 @@ btnBackTitle.addEventListener('click', () => backToTitle());
 btnSkipGuide.addEventListener('click', () => {
   guideState.done = true;
   syncHUD(true);
+});
+btnReadyTouch.addEventListener('click', () => {
+  lifecycle.wake();
+  audio.unlock();
+  if (gesture.isStarting()) {
+    gesture.stop();
+  }
+  releaseHandReadyWait('触控出鞘 · 群妖现身！');
 });
 
 btnMute.addEventListener('click', () => {
@@ -1962,6 +2048,21 @@ function update(dt, nowMs) {
 
   // 驱动实时御剑游龙群
   updateSpiritSwords(dt);
+
+  // 隔空御剑候手 / 前摄初始化期间：暂缓刷怪、暂缓境次计时、不推进敌妖与弹幕，彻底杜绝未见手指先阵亡！
+  if (awaitingHand) {
+    if (gesture.isActive() && gesture.isHandVisible()) {
+      releaseHandReadyWait('剑指已锁 · 群妖现身！');
+    } else {
+      syncHandReadyUI();
+      syncHUD();
+      return;
+    }
+  }
+  if (gesture.isStarting()) {
+    syncHUD();
+    return;
+  }
 
   // 境次推进
   actTimer += dt;
@@ -2199,14 +2300,34 @@ function render() {
     ctx.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2);
   }
 
-  // 上升星光仙气微尘
+  // 2.5 场景级多光源实时光照（月华天光、道观暖晕、飞剑随行光源与法诀反光！）
+  drawSceneLighting(
+    ctx,
+    elapsedTime,
+    stormBlend,
+    aim,
+    mode === 'title' ? 7 : getActiveSwordCount(),
+    lotusWaves,
+    lotusShield,
+    ultimateSeq,
+    glowCyan,
+    glowGold,
+    glowViolet
+  );
+
+  // 上升星光仙气微尘（双层柔光散景萤点，零高填充率过绘）
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < spiritMotes.length; i++) {
     const m = spiritMotes[i];
-    ctx.fillStyle = m.gold ? 'rgba(255, 240, 184, 0.52)' : 'rgba(94, 240, 218, 0.45)';
+    const pulse = 0.55 + Math.sin(elapsedTime * 2.4 + m.phase) * 0.25;
+    ctx.fillStyle = m.gold ? `rgba(255, 224, 130, ${(pulse * 0.28).toFixed(2)})` : `rgba(94, 240, 218, ${(pulse * 0.26).toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+    ctx.arc(m.x, m.y, m.r * 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = m.gold ? `rgba(255, 250, 224, ${(pulse * 0.85).toFixed(2)})` : `rgba(218, 255, 250, ${(pulse * 0.82).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, m.r * 0.95, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -2218,12 +2339,12 @@ function render() {
     return;
   }
 
-  // 3. 玄冰法阵 & 青莲破云光莲波
+  // 3. 玄冰法阵 & AAA 精绘青莲破云光莲波
   for (let i = 0; i < frostMandalas.length; i++) {
     drawFrostMandala(ctx, frostMandalas[i], glowCyan);
   }
   for (let i = 0; i < lotusWaves.length; i++) {
-    drawLotusBurstWave(ctx, lotusWaves[i], glowCyan, glowGold);
+    drawLotusBurstWave(ctx, lotusWaves[i], glowCyan, glowGold, assets);
   }
 
   // 4. 景深排序绘制 AAA 厚涂妖邪与仙缘奇物
@@ -2245,7 +2366,7 @@ function render() {
     } else if (e.type === 'frost') {
       drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'frost', glowCyan);
     } else if (e.type === 'lotus') {
-      drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'lotus', glowCyan);
+      drawCelestialRune(ctx, e.x, e.y, scale, e.phase, 'lotus', glowCyan, assets);
     }
   }
 
@@ -2307,36 +2428,58 @@ function render() {
     drawSpiritSword(ctx, sw.x, sw.y, sw.angle, isMain ? 0.96 : 0.76, gold, gold ? glowGold : glowCyan, assets);
   }
 
-  // 9. 青莲剑盾护体光莲
-  drawLotusShield(ctx, lotusShield, elapsedTime, glowCyan, glowGold);
+  // 9. AAA 雕玉青莲剑盾 + 逆旋太虚八卦法轮
+  drawLotusShield(ctx, lotusShield, elapsedTime, glowCyan, glowGold, assets, slowMoTimer > 0.2);
 
-  // 9.5 实时空间视觉指引（御剑光轨 / 鬼鼎碎甲靶环 / 魔弹弹反环 / 前摄手影引导）
-  drawSpatialGuides(ctx, guideState, enemies, fireballs, gesture.isActive(), gesture.isHandVisible(), elapsedTime, glowCyan, glowGold);
+  // 9.5 实时空间视觉指引（候手期仅保留居中手掌定位圈，不叠加斩鸦轨迹！）
+  drawSpatialGuides(
+    ctx,
+    awaitingHand ? { done: true } : guideState,
+    enemies,
+    fireballs,
+    gesture.isActive() || gesture.isStarting(),
+    gesture.isHandVisible(),
+    elapsedTime,
+    glowCyan,
+    glowGold
+  );
 
-  // 10. 星尘与花瓣粒子（additive 熠熠生辉）
+  // 10. 柔光星尘、散景光斑与渐变灵瓣粒子（多层次光影！）
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
     const p = particles[i];
     if (!p.active) continue;
     const a = Math.max(0, p.life / p.maxLife);
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.rot);
-    ctx.fillStyle = p.color;
     if (p.shape === 'star') {
+      const sp = p.color === '#FFF0B8' || p.color === '#FFE488' ? glowGold : (p.color === '#FF5C6C' ? glowCrimson : (p.color === '#C77DFF' ? glowViolet : glowCyan));
+      const gs = p.size * 6.5;
+      ctx.globalAlpha = a * 0.65;
+      ctx.drawImage(sp, p.x - gs * 0.5, p.y - gs * 0.5, gs, gs);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.moveTo(-p.size * 1.4, 0); ctx.lineTo(0, -p.size * 0.42);
-      ctx.lineTo(p.size * 1.4, 0); ctx.lineTo(0, p.size * 0.42);
+      ctx.moveTo(-p.size * 1.45, 0); ctx.lineTo(0, -p.size * 0.34);
+      ctx.lineTo(p.size * 1.45, 0); ctx.lineTo(0, p.size * 0.34);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     } else {
+      ctx.save();
+      ctx.globalAlpha = a * 0.92;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size * 0.9, p.size * 0.42, 0, 0, Math.PI * 2);
+      ctx.moveTo(-p.size * 1.15, 0);
+      ctx.quadraticCurveTo(0, -p.size * 0.65, p.size * 1.15, 0);
+      ctx.quadraticCurveTo(0, p.size * 0.45, -p.size * 1.15, 0);
       ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
   }
   ctx.restore();
 
