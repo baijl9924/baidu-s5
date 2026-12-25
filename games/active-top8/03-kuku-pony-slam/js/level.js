@@ -3,6 +3,7 @@
 
   var SHAFT_W = 420;
   var WALL_PAD = 14;
+  var CARDBOARD_REPAIR_S = 2.75;
   var STAMP_WORDS = ['笑!', '旺!', '绝版!', '大吉!'];
 
   var PATCHES = [
@@ -115,6 +116,9 @@
       collapseTimer: -1,
       collapsed: false,
       broken: false,
+      repairTimer: -1,
+      repairAnim: 0,
+      mendedCount: 0,
       silkLocked: false,
       silkLockX: 0,
       steamPhase: 0,
@@ -292,6 +296,9 @@
       collapseTimer: -1,
       collapsed: false,
       broken: false,
+      repairTimer: -1,
+      repairAnim: 0,
+      mendedCount: 0,
       silkLocked: false,
       silkLockX: 0,
       steamPhase: this._rand() * 2.4,
@@ -485,13 +492,61 @@
     plat.fluffAnim = 1.0;
   };
 
-  KukuLevel.prototype.update = function (simDt, realDt, pruneBelowY, onCardboardCollapse) {
+  KukuLevel.prototype.breakCardboard = function (plat, isCollapse) {
+    if (!plat || plat.type !== 'cardboard') return;
+    if (isCollapse) {
+      plat.collapsed = true;
+    } else {
+      plat.broken = true;
+    }
+    plat.collapseTimer = -1;
+    plat.repairTimer = CARDBOARD_REPAIR_S;
+    plat.repairAnim = 0;
+  };
+
+  KukuLevel.prototype.repairAllCardboards = function () {
+    for (var i = 0; i < this.platforms.length; i++) {
+      var p = this.platforms[i];
+      if (p.type === 'cardboard' && (p.broken || p.collapsed)) {
+        p.broken = false;
+        p.collapsed = false;
+        p.collapseTimer = -1;
+        p.repairTimer = -1;
+        p.repairAnim = 1.0;
+        p.bounceOffset = 0;
+        p.bounceVel = -145;
+        p.mendedCount += 1;
+      }
+    }
+  };
+
+  KukuLevel.prototype.update = function (simDt, realDt, pruneBelowY, onCardboardCollapse, onCardboardRepair) {
     var sdt = simDt || 0;
     var rdt = realDt || 0;
 
     for (var i = 0; i < this.platforms.length; i++) {
       var p = this.platforms[i];
-      if (p.broken || p.collapsed) continue;
+      if (p.broken || p.collapsed) {
+        // Broken/collapsed corrugated cardboard automatically re-stitches after 2.75s (prevents 2-floor soft-locks!)
+        if (p.type === 'cardboard') {
+          if (p.repairTimer < 0) {
+            p.repairTimer = CARDBOARD_REPAIR_S;
+          }
+          p.repairTimer -= sdt;
+          if (p.repairTimer <= 0) {
+            p.broken = false;
+            p.collapsed = false;
+            p.collapseTimer = -1;
+            p.repairTimer = -1;
+            p.repairAnim = 1.0;
+            p.bounceOffset = 0;
+            p.bounceVel = -145;
+            p.mendedCount += 1;
+            if (onCardboardRepair) onCardboardRepair(p);
+          }
+        }
+        continue;
+      }
 
       // Tactile vertical spring recoil when slammed or landed on
       if (Math.abs(p.bounceOffset) > 0.05 || Math.abs(p.bounceVel) > 0.05) {
@@ -505,6 +560,9 @@
 
       if (p.fluffAnim > 0) {
         p.fluffAnim = Math.max(0, p.fluffAnim - rdt * 2.1);
+      }
+      if (p.repairAnim > 0) {
+        p.repairAnim = Math.max(0, p.repairAnim - rdt * 2.8);
       }
 
       // Sliding sewing presser foot platform
@@ -524,11 +582,11 @@
         p.angle = clamp(p.angle + p.angVel * sdt, -0.58, 0.58);
       }
 
-      // Corrugated cardboard 0.65s soft-step collapse countdown
+      // Corrugated cardboard soft-step collapse countdown -> auto-stitches back after 2.75s
       if (p.type === 'cardboard' && p.collapseTimer >= 0) {
         p.collapseTimer -= sdt;
         if (p.collapseTimer <= 0) {
-          p.collapsed = true;
+          this.breakCardboard(p, true);
           if (onCardboardCollapse) onCardboardCollapse(p);
         }
       }
@@ -623,11 +681,17 @@
       this._drawRibbon(ctx, rb, camY, scale);
     }
 
-    // 2. Draw Platforms
+    // 2. Draw Platforms (including ghost sewing-stitch regeneration preview for broken cardboard!)
     for (var i = 0; i < this.platforms.length; i++) {
       var p = this.platforms[i];
-      if (p.broken || p.collapsed) continue;
       if (p.y < topLim || p.y > botLim) continue;
+      if (p.broken || p.collapsed) {
+        if (p.type === 'cardboard' && p.repairTimer > 0) {
+          var repairProg = clamp(1 - p.repairTimer / CARDBOARD_REPAIR_S, 0, 1);
+          this._drawCardboardRepairing(ctx, p, repairProg);
+        }
+        continue;
+      }
       var openBoost = p.floor >= 1 && p.floor <= boostLimit;
       this._drawPlatform(ctx, textures, p, hasWideBull, highestSlammedFloor, beatPulse, camY, scale, openBoost);
     }
@@ -715,6 +779,88 @@
     ctx.restore();
   };
 
+  KukuLevel.prototype._drawCardboardRepairing = function (ctx, p, prog) {
+    var hw = p.w * 0.5;
+    var readyPulse = prog > 0.84 ? (0.5 + 0.5 * Math.sin(prog * Math.PI * 18)) : 0;
+    var fillW = p.w * prog;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // 1. Faint dashed blueprint outline (clearly non-solid while sewing back together!)
+    ctx.fillStyle = 'rgba(217, 167, 106, ' + (0.14 + 0.14 * prog).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 3) : ctx.rect(-hw, 0, p.w, p.h);
+    ctx.fill();
+
+    // 2. Progressive left-to-right stitched kraft fill + corrugated inner flutes
+    if (fillW > 2) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-hw, -1, fillW, p.h + 2);
+      ctx.clip();
+
+      ctx.fillStyle = 'rgba(217, 167, 106, ' + (0.28 + 0.44 * prog).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 3) : ctx.rect(-hw, 0, p.w, p.h);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(122, 77, 34, ' + (0.25 + 0.42 * prog).toFixed(3) + ')';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (var wx = -hw + 5; wx < hw - 5; wx += 8) {
+        ctx.moveTo(wx, 14);
+        ctx.lineTo(wx + 4, 6.5);
+        ctx.lineTo(wx + 8, 14);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Dashed tailor-chalk perimeter outline (warms to bright gold just before snapping solid)
+    if (ctx.setLineDash) ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = readyPulse > 0.05
+      ? ('rgba(255, 224, 130, ' + (0.70 + 0.28 * readyPulse).toFixed(3) + ')')
+      : ('rgba(250, 240, 220, ' + (0.42 + 0.34 * prog).toFixed(3) + ')');
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(-hw, 0, p.w, p.h, 3) : ctx.rect(-hw, 0, p.w, p.h);
+    ctx.stroke();
+    if (ctx.setLineDash) ctx.setLineDash([]);
+
+    // 4. Advancing golden backstitch seam + bobbing tiny tailor needle
+    var seamStart = -hw + 5;
+    var seamEnd = seamStart + Math.max(0, (p.w - 10) * prog);
+    if (seamEnd > seamStart + 2) {
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      for (var sx = seamStart; sx < seamEnd - 2; sx += 10) {
+        ctx.moveTo(sx, 9);
+        ctx.lineTo(Math.min(seamEnd, sx + 6), 9);
+      }
+      ctx.stroke();
+    }
+
+    // Tiny golden-eyed silver sewing needle bobbing cleanly along the active stitch frontier
+    var needleBob = Math.sin(prog * Math.PI * 16) * 4.5;
+    var nx = seamEnd;
+    var ny = 7 - Math.abs(needleBob);
+    ctx.strokeStyle = '#FFFDF5';
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(nx, ny + 4);
+    ctx.lineTo(nx + 7, ny - 8);
+    ctx.stroke();
+    ctx.fillStyle = '#FFD166';
+    ctx.beginPath();
+    ctx.arc(nx + 7.5, ny - 8.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  };
+
   KukuLevel.prototype._drawPlatform = function (ctx, textures, p, hasWideBull, highestSlammedFloor, beatPulse, camY, viewScale, openBoost) {
     var py = p.y + p.bounceOffset;
     var hw = p.w * 0.5;
@@ -772,6 +918,12 @@
     }
     if (p.type === 'cardboard' && p.collapseTimer >= 0) {
       ctx.translate((Math.sin(p.collapseTimer * 65)) * 2.5, 0);
+    }
+    if (p.type === 'cardboard' && p.repairAnim > 0) {
+      var rPop = Math.sin(p.repairAnim * Math.PI);
+      ctx.translate(0, p.h * 0.5);
+      ctx.scale(1 + rPop * 0.11, 1 - rPop * 0.14);
+      ctx.translate(0, -p.h * 0.5);
     }
 
     // Rich two-layer soft offset drop shadow onto green cutting mat (Yoshi's Crafted World tactile elevation!)
@@ -947,6 +1099,32 @@
       ctx.lineTo(0, 11);
       ctx.closePath();
       ctx.fill();
+
+      // Neat workshop cross-stitches on mended cardboard (visual continuity after auto-stitch respawn!)
+      if (p.mendedCount > 0) {
+        ctx.strokeStyle = '#FFF3C4';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (var mx = -14; mx <= 14; mx += 14) {
+          ctx.moveTo(mx - 3, 11);
+          ctx.lineTo(mx + 3, 16);
+          ctx.moveTo(mx + 3, 11);
+          ctx.lineTo(mx - 3, 16);
+        }
+        ctx.stroke();
+      }
+
+      // Soft warm golden stitch flash right when cardboard finishes sewing back solid
+      if (p.repairAnim > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = p.repairAnim * 0.85;
+        ctx.strokeStyle = '#FFE899';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(-hw - 1.5, -1.5, p.w + 3, p.h + 3, 4) : ctx.rect(-hw - 1.5, -1.5, p.w + 3, p.h + 3);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Cracks if collapsing
       if (p.collapseTimer >= 0) {

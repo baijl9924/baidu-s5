@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-25T16:53:04+0800",
+ "checked_at": "2026-12-25T20:28:32+0800",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 8,
-  "bytes": 482398,
+  "bytes": 489309,
   "digest": "c4fabe0ac92083255378de36a24166df"
  },
  "orientation": {
@@ -34,7 +34,7 @@
    {
     "api": "caches",
     "file": "js/game.js",
-    "line": 3435,
+    "line": 3447,
     "kind": "storage",
     "rights": [
      4

@@ -1870,7 +1870,7 @@
       var grazeAimSpd = hasFluffBounce ? V_AIM : V_AIM_GRAZE;
 
       if (plat.type === 'cardboard') {
-        plat.broken = true;
+        level.breakCardboard(plat, false);
         tel.cardboardSmashes += 1;
         audio.playCardboardBurst();
         spawnBurst(1, plat.x, plat.y + 8, 16, 80, 250, 4.5, 10, 0.58, ['#D9A76A', '#B57F45', '#FAF0DC']);
@@ -2074,7 +2074,7 @@
 
     // Corrugated cardboard center burst: Overload Golden Needle IMMUNIZES fracture (reinforces intact + allows Aim-Squash!)
     if (plat.type === 'cardboard' && !isGoldenNeedleHit) {
-      plat.broken = true;
+      level.breakCardboard(plat, false);
       tel.cardboardSmashes += 1;
       audio.playCardboardBurst();
       spawnBurst(1, plat.x, plat.y + 8, 18, 90, 310, 5, 11, 0.65, ['#D9A76A', '#B57F45', '#FAF0DC']);
@@ -2318,9 +2318,9 @@
       Storage.saveProfile(profile);
     }
 
-    // Platform-specific soft-land effects
+    // Platform-specific soft-land effects (re-stitched cardboard gives a slightly kinder 0.95s launch window)
     if (plat.type === 'cardboard' && plat.collapseTimer < 0) {
-      plat.collapseTimer = 0.65;
+      plat.collapseTimer = plat.mendedCount > 0 ? 0.95 : 0.65;
     }
 
     if (plat.type === 'silk' && !plat.silkLocked && !hasPatch('anti_slip')) {
@@ -2475,7 +2475,7 @@
     // Keep grounded landing completely stable after picking upgrade
     silkSlideVx = 0;
     if (movePhase === 'GROUNDED' && groundedPlat) {
-      if (groundedPlat.type === 'cardboard') groundedPlat.collapseTimer = 0.65;
+      if (groundedPlat.type === 'cardboard') groundedPlat.collapseTimer = groundedPlat.mendedCount > 0 ? 0.95 : 0.65;
       if (groundedPlat.type === 'seesaw') {
         groundedPlat.angle *= 0.25;
         groundedPlat.angVel = 0;
@@ -2803,6 +2803,17 @@
       audio.playCardboardBurst();
       spawnBurst(1, collapsedPlat.x, collapsedPlat.y + 8, 14, 70, 220, 4.5, 9.5, 0.58, ['#D9A76A', '#B57F45', '#FAF0DC']);
       spawnBubble(lateralBubbleX(collapsedPlat.x), collapsedPlat.y - 14, '咔嚓!', '#F6DF96', '#7D4D32');
+    }, function (repairedPlat) {
+      var inView = repairedPlat.y >= camY - 120 && repairedPlat.y <= camY + view.viewLogH + 120;
+      if (inView) {
+        audio.playSilkStitchLock();
+        spawnRing(repairedPlat.x, repairedPlat.y + 8, 52, '#FFE38A', 2.2, 0.26);
+        spawnBurst(2, repairedPlat.x, repairedPlat.y + 6, 8, 45, 145, 3.0, 5.5, 0.42, ['#FFD166', '#FFF6D6', '#D9A76A']);
+        spawnBubble(lateralBubbleX(repairedPlat.x), repairedPlat.y - 14, '缝好!', '#FFF6D6', '#8F5608');
+      }
+      if (movePhase === 'GROUNDED' && groundedPlat) {
+        kbAimAngle = findSmartRecoilAngle(pony.x, pony.y, groundedPlat.floor, 28);
+      }
     });
 
     if (inHitstop) {
@@ -3147,6 +3158,7 @@
         cancelSlingshot();
         kbChargeActive = false;
         kbChargeDist = 0;
+        level.repairAllCardboards();
         groundedPlat = level.platforms[0];
         pony.x = groundedPlat ? groundedPlat.x : SHAFT_W * 0.5;
         pony.y = (groundedPlat ? groundedPlat.y : 0) - PONY_R;
