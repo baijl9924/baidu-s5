@@ -3,7 +3,7 @@
 > **截稿红线**：`2027-01-23 23:59:59` ｜ **投稿入口**：`https://app-6wuufba1hy4h.appmiaoda.com/submission`  
 > **封包硬标准**：`check.py` `result: "pass"`, `hard: 0`, `meta.confirmed_by_author: true`, 5 张 `bjh_meta/` 素材齐备（或明确记录状态）。  
 > **2026-12-25 更新（R3 四款冲奖终版合入）**：已完成本期拟投 4 款核心作品（`g01-blade-echo`《一刃回响》、`07-light-bends`《这束光不走直线》12 关、`03-kuku-pony-slam`《哭哭马弹飞了！》、`10-pudding-pet`《摸摸布丁》纯离线 MediaPipe + 60fps 毛绒公仔）的 **R0 摸底 + 3 轮严格递增真机双盲进化（12/12 轮全票 ACCEPT，0 硬红线）**，全部刷新 5/5 配套素材、通过官方 v15 `check.py` 与 `verify-release`，并在 `submissions/<slug>/` 落盘可直接上传的终版 `.zip`（详见 [reports/08_four_games_3round_blind_evolution_report.md](../reports/08_four_games_3round_blind_evolution_report.md)）。  
-> **2026-12-28 更新（同步 HK2/tx-sg 第 5、6 款 R3 终版）**：已将 `02-cyber-bait`《赛博打窝：全塘捞活人》（R0 `87.15` → R3 **`88.90`**）与 `09-sword-seal`《一指剑诀》（R0 `77.35` → R3 **`88.75`**，补齐 5/5 素材）的 R3 源码与终版 `.zip` 同步合入 `main`，目前累计 **6 款 R3 终版包就绪可直接上传**。
+> **2026-12-28 更新（同步 HK2/tx-sg 第 5、6 款 R3 终版 + 复审全项修复）**：已将 `02-cyber-bait`《赛博打窝：全塘捞活人》与 `09-sword-seal`《一指剑诀》同步入库并清理旧包 `submissions/01-blade-echo/`；同时完成全部 4 处投稿前硬伤修复（`10-pudding-pet` 权限弹窗失焦修复与 `<title>` 对齐、`07-light-bends` 第 5 关光路可逆科普修正、`09-sword-seal` 摄像头 `epoch` 中途取消与切后台停流及 `<title>` 对齐）和两款难度重构（`02-cyber-bait` 常规/险沸 4Hz 乱点均 0 胜、`09-sword-seal` 4Hz/1Hz 乱点均 0 胜），重封 4 款终版 `.zip` 并全数通过 `check.py` 与 `verify-release`，目前累计 **6 款 R3 终版包就绪可直接上传**。
 
 | 席位 | 编号 & 游戏名 | 赛道定位 | 当前标题 / 简介（须与表单一致） | v15 `check.py` / QA | 配套 5 图 | 源码位置 | 平台提报状态 |
 | :-: | :--- | :--- | :--- | :---: | :---: | :--- | :--- |

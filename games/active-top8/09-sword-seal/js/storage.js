@@ -42,25 +42,29 @@ export function getSafeStorage() {
 
 export function bindS5Lifecycle({ onPause, onResume }) {
   let isBackground = false;
+  let isHardBackground = false;
 
-  const handlePause = () => {
-    if (isBackground) return;
+  const handlePause = (reason = 'hidden') => {
+    const isHard = reason === 'hidden' || reason === 'pagehide';
+    if (isBackground && (!isHard || isHardBackground)) return;
     isBackground = true;
-    onPause();
+    if (isHard) isHardBackground = true;
+    onPause(reason);
   };
 
   const handleResume = () => {
     if (!isBackground || document.hidden) return;
     isBackground = false;
+    isHardBackground = false;
     onResume();
   };
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) handlePause();
+    if (document.hidden) handlePause('hidden');
     else handleResume();
   });
-  window.addEventListener('pagehide', handlePause);
-  window.addEventListener('blur', handlePause);
+  window.addEventListener('pagehide', () => handlePause('pagehide'));
+  window.addEventListener('blur', () => handlePause('blur'));
   window.addEventListener('pageshow', handleResume);
   window.addEventListener('focus', handleResume);
 

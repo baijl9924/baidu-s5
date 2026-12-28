@@ -161,6 +161,7 @@ export function createPuddingGestureEngine({
   const filterY = new OneEuroFilter(1.55, 0.045, 1.0);
 
   let state = 'off'; // 'off' | 'loading' | 'on'
+  let awaitingPermission = false;
   let epoch = 0;
   let stream = null;
   let landmarker = null;
@@ -307,6 +308,7 @@ export function createPuddingGestureEngine({
   function stop(msg = '') {
     epoch += 1;
     state = 'off';
+    awaitingPermission = false;
     motionOnly = false;
     switchingDelegate = false;
     stopTracksOnly();
@@ -343,10 +345,16 @@ export function createPuddingGestureEngine({
 
     try {
       // 显式平面字面量：仅申请权限 1（前摄视频）
-      const access = await mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: 320, height: 240, frameRate: 30 },
-        audio: false,
-      });
+      awaitingPermission = true;
+      let access;
+      try {
+        access = await mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: 320, height: 240, frameRate: 30 },
+          audio: false,
+        });
+      } finally {
+        awaitingPermission = false;
+      }
 
       if (token !== epoch) {
         access.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) {} });
@@ -814,6 +822,7 @@ export function createPuddingGestureEngine({
     update,
     getState: () => state,
     isActive: () => state === 'on',
+    isAwaitingPermission: () => awaitingPermission,
     isMotionOnly: () => motionOnly,
     isHandVisible: () => hasSmoothed,
   };

@@ -246,6 +246,10 @@
 
     this.scoops = MAX_SCOOPS;
     this.scoopTimer = 0;
+    this.scoopStallTimer = 0;
+    this.spamWindowUntil = 0;
+    this.spamTapCount = 0;
+    this.lastBlankSwipeTime = -99;
     this.ladleShake = 0;
 
     this.fever = 0;
@@ -1295,6 +1299,15 @@
         this._executeTapAt(x, y);
       }
     } else if (st.mode === 'swiping') {
+      var strokeHadEffect = !!(st.strokeVortexed || st.strokeRescued || Object.keys(st.strokeHitIds).length > 0);
+      if (!strokeHadEffect) {
+        if (this.time - this.lastBlankSwipeTime < 1.15 && !this._isTutorialWaterFrozen()) {
+          this.flood = Math.min(100, this.flood + 3.2);
+          this.scoopStallTimer = Math.max(this.scoopStallTimer, 0.45);
+          this.spawnFloatingText(clamp(x, 32, POND_W - 32), clamp(y, 40, POND_H - 40), '空划搅浑！先撒米再划窝', '#e04a24', 0.92);
+        }
+        this.lastBlankSwipeTime = this.time;
+      }
       if (this.swipeCooldown <= 0) {
         if (st.strokeClearCd) {
           this.swipeCooldown = 0;
@@ -1439,7 +1452,7 @@
   };
 
   CyberPondSim.prototype._isTutorialWaterFrozen = function () {
-    return this.mode === 'playing' && this.wave === 1 && this.mutatorId === 'standard' && !!(this.guide && this.guide.enabled);
+    return this.mode === 'playing' && this.wave === 1 && this.waveTime < 12 && this.mutatorId === 'standard' && !!(this.guide && this.guide.enabled);
   };
 
   CyberPondSim.prototype._checkGuideComplete = function () {
@@ -1471,8 +1484,8 @@
     for (var i = 0; i < this.entities.length; i++) {
       var e = this.entities[i];
       if (!e.alive || e.type !== 'koi' || e.diveTimer > 0) continue;
-      var magnetR = (e.isDragonKoi || fairyNet) ? 66 : 56;
-      var guardR = e.isDragonKoi ? 96 : 86;
+      var magnetR = (e.isDragonKoi || fairyNet) ? 46 : 38;
+      var guardR = e.isDragonKoi ? 64 : 54;
       var d2 = this._koiDistSq(e, x, y);
       if (d2 <= magnetR * magnetR && d2 < bestMagnetD2) {
         bestMagnetD2 = d2;
@@ -1531,20 +1544,64 @@
     if (koiHit && koiHit.hit === 'magnet') {
       return (koiHit.koi.cleanSolo || koiHit.koi.shieldTimer > 0) ? 'koi' : 'koi-crowded';
     }
-    if (this._findBoilingBaitNear(rawX, rawY, 56)) return 'vortex';
+    if (this._findBoilingBaitNear(rawX, rawY, 32)) return 'vortex';
     if (koiHit && koiHit.hit === 'nearMiss') return 'koi-guard';
-    if (this._findPufferNear(rawX, rawY, 28)) return 'puffer';
-    if (!(this.guide && this.guide.enabled && !this.guide.baited) && this._findDenseBotSwarm(rawX, rawY, 46, 5)) {
-      return 'vortex';
-    }
+    if (this._findPufferNear(rawX, rawY, 26)) return 'puffer';
     return 'water';
+  };
+
+  CyberPondSim.prototype._findDisguisedFakeNear = function (x, y, radius) {
+    var r2 = radius * radius;
+    for (var i = 0; i < this.entities.length; i++) {
+      var e = this.entities[i];
+      if (!e.alive || e.type !== 'fake') continue;
+      if (e.fakeState === 'disguised' || e.fakeState === 'staring') {
+        if (distSq(x, y, e.x, e.y) <= r2) return e;
+      }
+    }
+    return null;
+  };
+
+  CyberPondSim.prototype._applyRapidSpamPenalty = function (x, y, reason) {
+    if (this._isTutorialWaterFrozen()) return;
+    this.flood = Math.min(100, this.flood + 3.8);
+    this.scoopStallTimer = Math.max(this.scoopStallTimer, 0.55);
+    this.combo = 0;
+    this.ladleShake = 0.34;
+    this.spawnRipple(x, y, 30, 'rgba(224, 74, 36, 0.72)', 2.0);
+    this.spawnFloatingText(x, Math.max(36, y - 16), reason || '手抖惊塘！+3.8%水位', '#e04a24', 0.92);
   };
 
   CyberPondSim.prototype._executeTapAt = function (rawX, rawY) {
     var x = clamp(rawX, BAIT_MARGIN, POND_W - BAIT_MARGIN);
     var y = clamp(rawY, BAIT_MARGIN, POND_H - BAIT_MARGIN);
 
-    // Priority 1: Real Koi (generous ~1.5x magnet hitbox) — ALWAYS beats bait & bots!
+    // 高频盲点追踪（正常 1-2 秒策略落子完全不受影响；每秒 3-4 次乱点触发惊塘浊水与回填停滞）
+    if (this.time <= this.spamWindowUntil) {
+      this.spamTapCount++;
+    } else {
+      this.spamTapCount = 1;
+    }
+    this.spamWindowUntil = this.time + 0.72;
+
+    // Priority 1a: Tap on disguised Fake Koi => misscoop penalty! (Must toss bait nearby to expose!)
+    var fakeHit = this._findDisguisedFakeNear(rawX, rawY, 28);
+    if (fakeHit) {
+      this.combo = 0;
+      this.flood = Math.min(100, this.flood + 7);
+      this.scoopStallTimer = Math.max(this.scoopStallTimer, 0.5);
+      fakeHit.fakeState = 'mocking';
+      fakeHit.mockTimer = 1.4;
+      fakeHit.vx = (fakeHit.x < POND_W * 0.5 ? 1 : -1) * 135;
+      fakeHit.vy = -85;
+      this.shakeTimer = 0.2;
+      this.shakeMag = 4;
+      this.spawnFloatingText(fakeHit.x, fakeHit.y - 18, '误捞假货！+7%水位', '#e04a24', 1.05);
+      this.emit('fakeMisscoop', {});
+      return;
+    }
+
+    // Priority 1b: Real Koi
     var koiHit = this._findKoiTapTarget(rawX, rawY);
     if (koiHit && koiHit.hit === 'magnet') {
       var targetKoi = koiHit.koi;
@@ -1552,22 +1609,28 @@
         if (koiHit.d2 > 14 * 14) {
           this.spawnRipple(clamp(rawX, 16, POND_W - 16), clamp(rawY, 16, POND_H - 16), 34, 'rgba(255, 218, 92, 0.78)', 2.0);
         }
+        this.spamTapCount = 0;
         this._rescueKoi(targetKoi);
         return;
       }
-      // Crowded Koi in ANY wave: warn harmlessly, NEVER dump rice onto it!
-      this.spawnFloatingText(targetKoi.x, targetKoi.y - 22, '蓝鱼太挤！点远处空水丢米引开', '#ff8e52', 0.96);
-      this.spawnRipple(targetKoi.x, targetKoi.y, 36, 'rgba(255, 130, 72, 0.75)', 1.9);
+      // Crowded Koi: startles & dives away with water anxiety penalty — must lure bots away with bait first!
+      targetKoi.diveTimer = 2.0;
+      targetKoi.vx = (targetKoi.x < POND_W * 0.5 ? 1 : -1) * 90;
+      targetKoi.vy = -70;
+      this.stats.koiStartles++;
+      if (!this._isTutorialWaterFrozen()) {
+        this.flood = Math.min(100, this.flood + 3.5);
+      }
+      this.spawnFloatingText(targetKoi.x, targetKoi.y - 22, '蓝鱼太挤吓跑了！先远处打窝', '#ff8e52', 0.96);
+      this.spawnRipple(targetKoi.x, targetKoi.y, 38, 'rgba(255, 130, 72, 0.75)', 1.9);
+      this.emit('koiStartle', {});
       return;
     }
 
-    // Priority 2a: Tap on boiling / swarmed bait => directly detonate vortex (never waste 2nd scoop!)
-    var boiling = this._findBoilingBaitNear(rawX, rawY, 56);
-    if (!boiling) {
-      var gathered = this._findAnyBaitNear(rawX, rawY, 50);
-      if (gathered && gathered.orbitCount >= 4) boiling = gathered;
-    }
+    // Priority 2a: Tap strictly on already-boiling bait center => detonate vortex
+    var boiling = this._findBoilingBaitNear(rawX, rawY, 32);
     if (boiling) {
+      this.spamTapCount = 0;
       this._detonateBait(boiling, 1, 0, -1, false, {
         fromPlayer: true,
         dominoDepth: 0,
@@ -1576,10 +1639,28 @@
       return;
     }
 
-    // Priority 1b (Near-miss Koi safety zone): harmless water ripple splash — ZERO rice wasted, ZERO bots pulled!
+    // Priority 2b: Tap directly on a Puffer => angers puffer (must SWIPE to launch puffer pinball!)
+    var puffer = this._findPufferNear(rawX, rawY, 26);
+    if (puffer) {
+      this.combo = 0;
+      if (!this._isTutorialWaterFrozen()) {
+        this.flood = Math.min(100, this.flood + 5);
+      }
+      this.shakeTimer = 0.16;
+      this.shakeMag = 3.5;
+      this.spawnRipple(puffer.x, puffer.y, 44, 'rgba(224, 74, 36, 0.78)', 2.2);
+      this.spawnFloatingText(puffer.x, puffer.y - 20, '别戳河豚！划水弹飞它 +5%水位', '#e04a24', 0.96);
+      return;
+    }
+
+    // Priority 2c (Near-miss Koi safety zone): gentle splash unless spamming
     if (koiHit && koiHit.hit === 'nearMiss') {
       var sx = clamp(rawX, 18, POND_W - 18);
       var sy = clamp(rawY, 18, POND_H - 18);
+      if (this.spamTapCount >= 3) {
+        this._applyRapidSpamPenalty(sx, sy, '盲点惊鱼！+3.8%水位');
+        return;
+      }
       this.spawnRipple(sx, sy, 32, 'rgba(210, 248, 255, 0.78)', 2.0);
       for (var sp = 0; sp < 5; sp++) {
         var sa = (sp / 5) * Math.PI * 2 + Math.random() * 0.4;
@@ -1589,45 +1670,12 @@
       return;
     }
 
-    // Priority 2b: Tap directly on a Puffer => flick it into pinball instead of feeding it bait!
-    var puffer = this._findPufferNear(rawX, rawY, 28);
-    if (puffer) {
-      var awayX = puffer.x - POND_W * 0.5;
-      var awayY = puffer.y - POND_H * 0.5;
-      if (Math.hypot(awayX, awayY) < 8) { awayX = 1; awayY = -0.4; }
-      this._launchPufferPinball(puffer, awayX, awayY, this.hasSlip('S4'), {
-        fromPlayer: true,
-        fromAutoResidual: false,
-        actionId: this.activeActionId
-      });
-      return;
-    }
-
-    // Priority 2c: Tap directly on a dense bot swarm (>=5 bots clustered) => pop vortex directly (after Step 1 bait)
-    if (!(this.guide && this.guide.enabled && !this.guide.baited)) {
-      var swarm = this._findDenseBotSwarm(rawX, rawY, 46, 5);
-      if (swarm) {
-        this._spawnVortex(swarm.cx, swarm.cy, 80, 1, 0, -1, 0, this.feverTimer > 0, {
-          fromPlayer: true,
-          dominoDepth: 0,
-          isAutoResidual: false,
-          actionId: this.activeActionId
-        });
-        if (this.guide && this.guide.enabled) {
-          this.guide.baited = true;
-          this.guide.vortexed = true;
-          this._checkGuideComplete();
-        }
-        return;
-      }
-    }
-
     // Priority 3a: Tap on existing un-swarmed Lv.1 bait => upgrade to Lv.2 满汉大窝
     for (var i = 0; i < this.baits.length; i++) {
       var b = this.baits[i];
-      if (b.alive && b.level === 1 && !b.boiling && b.orbitCount < 4 && distSq(rawX, rawY, b.x, b.y) <= 42 * 42) {
+      if (b.alive && b.level === 1 && !b.boiling && b.orbitCount < 4 && distSq(rawX, rawY, b.x, b.y) <= 36 * 36) {
         if (this.scoops < 1) {
-          this.ladleShake = 0.32;
+          this._applyRapidSpamPenalty(x, y, '空勺瞎戳！+3.8%水位');
           this.emit('ladleEmpty', {});
           return;
         }
@@ -1647,8 +1695,12 @@
 
     // Priority 3b: Drop fresh bait intentionally in open distant water (far from Real Koi!)
     if (this.scoops < 1) {
-      this.ladleShake = 0.32;
+      this._applyRapidSpamPenalty(x, y, '空勺狂点惊塘！+3.8%水位');
       this.emit('ladleEmpty', {});
+      return;
+    }
+    if (this.spamTapCount >= 3) {
+      this._applyRapidSpamPenalty(x, y, '下勺太急搅浑水！先划窝清鱼');
       return;
     }
 
@@ -1804,34 +1856,7 @@
       }
     }
 
-    // 3. Boiling loose fish cluster fallback (>=5 bots within 44px of stroke midpoint)
-    if (!st.strokeVortexed && speed >= 340) {
-      var mx = (ax + bx) * 0.5;
-      var my = (ay + by) * 0.5;
-      var nearBots = 0;
-      for (var c = 0; c < this.entities.length; c++) {
-        var bot = this.entities[c];
-        if (!bot.alive || bot.swallowBy) continue;
-        if (bot.type === 'blue' || bot.type === 'fat' || bot.type === 'influencer' || (bot.type === 'fake' && bot.fakeState === 'unmasked')) {
-          if (distSq(mx, my, bot.x, bot.y) <= 44 * 44) nearBots++;
-        }
-      }
-      if (nearBots >= 5) {
-        this._spawnVortex(mx, my, 82, 1, dirX, dirY, 0, false, {
-          fromPlayer: true,
-          dominoDepth: 0,
-          isAutoResidual: false,
-          actionId: this.activeActionId
-        });
-        st.strokeVortexed = true;
-        if (this.guide && this.guide.enabled) {
-          this.guide.baited = true;
-          this.guide.vortexed = true;
-          this._checkGuideComplete();
-        }
-        this._checkDualClear(mx, my);
-      }
-    }
+    // 3. Removed free cluster-vortex bypass so players must actually bait -> swipe vortex to clear bots!
   };
 
   CyberPondSim.prototype._checkDualClear = function (x, y) {
@@ -2749,8 +2774,10 @@
 
     this._stepCursor(dt);
 
-    // Scoop auto-refill (1.75s base, 1.8x faster during Golden Boiling Fever, +25%/lv with E4!)
-    if (this.scoops < MAX_SCOOPS) {
+    // Scoop auto-refill (paused briefly when spamming empty ladle / blank swipes!)
+    if (this.scoopStallTimer > 0) {
+      this.scoopStallTimer = Math.max(0, this.scoopStallTimer - dt);
+    } else if (this.scoops < MAX_SCOOPS) {
       var refillMul = (this.feverTimer > 0 ? 1.8 : 1.0) * (1 + 0.25 * this.getEssenceLevel('E4'));
       this.scoopTimer += dt * refillMul;
       if (this.scoopTimer >= SCOOP_REFILL_SEC) {
@@ -2807,7 +2834,7 @@
         this.flood = Math.max(0, this.flood - 1.2 * dt);
       }
     } else if (load > this.safeLoad) {
-      var floodRate = this.mutatorId === 'turbo' ? 0.47 : 0.34;
+      var floodRate = this.mutatorId === 'turbo' ? 0.58 : 0.40;
       this.flood += (load - this.safeLoad) * floodRate * dt;
       if (this.wave === 1 && this.waveTime < 12 && this.mutatorId !== 'turbo') {
         this.flood = Math.min(this.flood, 55);

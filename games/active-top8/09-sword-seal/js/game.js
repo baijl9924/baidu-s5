@@ -56,14 +56,14 @@ const MAX_HEARTS = 3;
 const STORAGE_BEST_KEY = 's5_sword_seal_xianxia_best_v5';
 const STORAGE_CODEX_KEY = 's5_sword_seal_duos_v1';
 
-const LOTUS_COOLDOWN_DUR = 0.88;
-const SHIELD_ACTIVE_DUR = 0.38;
-const SHIELD_COOLDOWN_DUR = 1.85;
+const LOTUS_COOLDOWN_DUR = 1.65;
+const SHIELD_ACTIVE_DUR = 0.36;
+const SHIELD_COOLDOWN_DUR = 2.05;
 const SHIELD_PRIME_DUR = 0.22;
 const POST_HIT_INVULN_DUR = 0.85;
 const VORTEX_COOLDOWN_DUR = 3.8;
 const VORTEX_ACTIVE_DUR = 1.1;
-const RIFT_SLASH_COOLDOWN_DUR = 4.2;
+const RIFT_SLASH_COOLDOWN_DUR = 6.0;
 
 // 四阶剑阵（arrayExp 上限 30，1-3 境顺畅飞升七星凌霄！）
 const ARRAY_TIERS = [
@@ -153,9 +153,9 @@ const ACTS = [
     shortName: '青冥初试',
     name: '壹境 · 青冥初试',
     sub: '御龙穿斩妖鸦 · 破云碎甲 · 莲盾逆杀',
-    duration: 18,
-    waveGap: 2.35,
-    speedMul: 1.0,
+    duration: 26,
+    waveGap: 1.95,
+    speedMul: 1.12,
     dusk: false,
     storm: false,
     formations: ['crow_stream', 'fox_volley', 'cauldron_vanguard', 'crow_fox_pincer'],
@@ -165,9 +165,9 @@ const ACTS = [
     shortName: '鬼鼎镇魔',
     name: '贰境 · 鬼鼎镇魔',
     sub: '赤霞鬼鼎齐射 · 破云破幻 · 弹反返冷',
-    duration: 24,
-    waveGap: 2.15,
-    speedMul: 1.16,
+    duration: 32,
+    waveGap: 1.78,
+    speedMul: 1.28,
     dusk: true,
     storm: false,
     formations: ['twin_cauldrons', 'fox_cauldron_frost', 'crow_cauldron_thunder', 'armor_crossfire'],
@@ -178,8 +178,8 @@ const ACTS = [
     name: '叁境 · 紫霄天劫',
     sub: '太古魔尊降世 · 破甲斩劫 · 万剑镇霄',
     duration: 999,
-    waveGap: 3.25,
-    speedMul: 1.22,
+    waveGap: 2.70,
+    speedMul: 1.34,
     dusk: false,
     storm: true,
     hasBoss: true,
@@ -403,6 +403,10 @@ let shieldRefundTimerId = 0;
 let vortexCd = 0;
 let riftSlashCd = 0;
 let invulnTimer = 0;
+let swordDisruptTimer = 0;
+let lastTapDownMs = 0;
+let lastTapDownX = 0;
+let lastTapDownY = 0;
 const lotusShield = {
   timer: 0,
   maxTimer: SHIELD_ACTIVE_DUR,
@@ -578,7 +582,8 @@ function getCompletableDuo(boonId) {
 }
 
 function isTutorialProtected() {
-  return !guideState.done && guideState.step < 3;
+  // 严格限定仅壹境开局前 10 秒保护新手，杜绝卡教程步骤白嫖全程无敌！
+  return actIdx === 0 && actTimer < 10.0 && !guideState.done && guideState.step < 3;
 }
 
 function getTierForExp(exp) {
@@ -1343,7 +1348,7 @@ function triggerRiftSlash(cx, cy, angle) {
     const dy = py - cy;
     const perp = Math.abs(-sinA * dx + cosA * dy);
     const along = Math.abs(cosA * dx + sinA * dy);
-    return (perp <= 72 + pad && along <= 300 + pad) || Math.hypot(dx, dy) <= 96 + pad;
+    return (perp <= 44 + pad && along <= 260 + pad) || Math.hypot(dx, dy) <= 58 + pad;
   };
 
   let cleaved = 0;
@@ -1368,16 +1373,20 @@ function triggerRiftSlash(cx, cy, angle) {
           }
         }
       }
-      if (isNearRift(e.x, e.y, 54)) {
+      if (isNearRift(e.x, e.y, 28)) {
         if (e.armor > 0) {
-          e.armor = Math.max(0, e.armor - 3);
+          e.armor = Math.max(0, e.armor - 2);
           audio.playArmorCrack(e.armor === 0);
           if (e.armor === 0) {
             e.vulnTimer = 2.2;
             recordBountyEvent('crit', 1);
+            damageBoss(e, 2, '裂空破甲 +420', 420);
+          } else {
+            spawnFloater(e.x, e.y - 68, `裂空裂甲 (${e.armor}/${e.maxArmor})`, '#FFE488');
           }
+        } else {
+          damageBoss(e, 2, '裂空斩重创 +420', 420);
         }
-        damageBoss(e, 2, '裂空斩重创 +420', 420);
         cleaved += 1;
       }
       continue;
@@ -1409,19 +1418,8 @@ function triggerRiftSlash(cx, cy, angle) {
     }
   }
 
-  // 裂空剑光同步斩碎沿途敌方未弹反魔弹
-  for (let i = fireballs.length - 1; i >= 0; i--) {
-    const fb = fireballs[i];
-    if (!fb || fb.reflected) continue;
-    if (isNearRift(fb.x, fb.y, 12)) {
-      fireballs.splice(i, 1);
-      spawnImpact(fb.x, fb.y, { kind: 'cyan', angle, scale: 0.9, maxR: 48 });
-      score += 80;
-      addUltCharge(4);
-    }
-  }
-
-  addUltCharge(12);
+  // 裂空斩专注斩敌破阵；拦截魔弹保留给「青莲剑盾」精准弹反，避免无脑乱划架空弹反机制
+  addUltCharge(cleaved > 0 ? 10 : 0);
   spawnFloater(cx, cy - 36, cleaved > 0 ? `青冥裂空斩 · 破敌 x${cleaved}！` : '青冥裂空斩！', '#FFF2BC');
   syncHUD();
 }
@@ -2205,6 +2203,8 @@ function resetRun() {
   vortexCd = 0;
   riftSlashCd = 0;
   invulnTimer = 0;
+  swordDisruptTimer = 0;
+  lastTapDownMs = 0;
   lotusShield.timer = 0;
   lotusShield.elapsed = 0;
   lotusShield.perfectRefunded = false;
@@ -2564,14 +2564,14 @@ function spawnNineTailQueen() {
     vz: 0.28,
     entryT: 0,
     phase: 0,
-    hp: 10,
-    maxHp: 10,
-    armor: 4,
-    maxArmor: 4,
+    hp: 18,
+    maxHp: 18,
+    armor: 5,
+    maxArmor: 5,
     vulnTimer: 0,
     frostMarked: 0,
     radius: 56,
-    fireballTimer: 2.1,
+    fireballTimer: 1.65,
     hitFlash: 0,
     sliceCooldown: 0,
     stunTimer: 0,
@@ -2644,14 +2644,15 @@ function spawnBoss() {
     targetZ: 0.62,
     vz: 0.24,
     phase: 0,
-    hp: 20,
-    maxHp: 20,
-    armor: 5,
-    maxArmor: 5,
+    hp: 44,
+    maxHp: 44,
+    armor: 6,
+    maxArmor: 6,
     vulnTimer: 0,
     frostMarked: 0,
-    armorTimer: 9.2,
+    armorTimer: 7.2,
     phase2: false,
+    ritualStage: 0,
     ritual: {
       active: false,
       timer: 0,
@@ -2666,7 +2667,7 @@ function spawnBoss() {
     },
     radius: 76,
     nodes,
-    fireballTimer: 2.4,
+    fireballTimer: 1.75,
     hitFlash: 0,
     stunTimer: 0,
   });
@@ -2723,7 +2724,7 @@ function shatterBossRitual(boss, reasonLabel = '剑仙破劫！') {
   burstCelestialFX(boss.x, boss.y, '#FFE488', 38);
   spawnLightningBolt(boss.x, 48, boss.x, boss.y);
   showCutIn(reasonLabel, '破劫', true, '#FFE488', 1.38);
-  damageBoss(boss, 4, '剑仙破劫 +1200！', 1200);
+  damageBoss(boss, 4, '剑仙破劫 +1200！', 1200, true);
   syncBossHUD(true);
 }
 
@@ -2847,11 +2848,13 @@ function spawnFormation(name, speedMul) {
       break;
     }
     case 'boss_escort_b': {
-      enemies.push(createEnemyEntity('fox', -122, 60, speedMul, 0.17, { fireDelay: 1.5 }));
-      enemies.push(createEnemyEntity('fox', 122, 60, speedMul, 0.17, { fireDelay: 2.0 }));
+      enemies.push(createEnemyEntity('fox', -122, 60, speedMul, 0.17, { fireDelay: 1.4 }));
+      enemies.push(createEnemyEntity('fox', 122, 60, speedMul, 0.17, { fireDelay: 1.85 }));
       enemies.push(createEnemyEntity('lantern', -68, 92, speedMul, 0.19));
-      if (!enemies.some((e) => e.type === 'frost' || e.type === 'lotus')) {
+      if (hearts < MAX_HEARTS && Math.random() < 0.45 && !enemies.some((e) => e.type === 'frost' || e.type === 'lotus')) {
         enemies.push(createEnemyEntity('lotus', 0, 96, speedMul, 0.16));
+      } else {
+        enemies.push(createEnemyEntity('crow', 0, 88, speedMul, 0.18));
       }
       break;
     }
@@ -2862,7 +2865,7 @@ function spawnFormation(name, speedMul) {
 }
 
 function spawnFireball(fromX, fromY, fromBoss = false, speedMul = 1.0, kind = 'demon', targetOffsetX = 0) {
-  const baseVz = kind === 'fox' ? 0.40 : (fromBoss ? 0.39 : 0.36);
+  const baseVz = kind === 'fox' ? 0.50 : (fromBoss ? 0.49 : 0.45);
   fireballs.push({
     id: nextEntityId++,
     x: fromX,
@@ -2978,10 +2981,22 @@ function triggerLotusBlessing(x, y) {
   syncHUD();
 }
 
-function damageBoss(boss, amount, label, pts) {
+function damageBoss(boss, amount, label, pts, pierceArmor = false) {
+  if (boss.armor > 0 && !pierceArmor) {
+    boss.armor = Math.max(0, boss.armor - 1);
+    boss.hitFlash = 0.16;
+    audio.playArmorCrack(boss.armor === 0);
+    if (boss.armor === 0) {
+      boss.vulnTimer = 2.0;
+      spawnFloater(boss.x, boss.y - 68, '魔甲破碎！乘胜斩劫眼', '#FFE488');
+    } else {
+      spawnFloater(boss.x, boss.y - 68, `魔甲格挡 (${boss.armor}/${boss.maxArmor})`, '#C5B8E8');
+    }
+    return;
+  }
   const isIceCrit = boss.frostMarked > 0 && hasDuo('frost_pierce');
-  const vulnMul = isIceCrit ? 2.2 : (boss.vulnTimer > 0 ? (hasBoon('sword_pierce') ? 2.2 : 1.6) : 1.0);
-  const finalDmg = Math.max(1, Math.round(amount * vulnMul));
+  const vulnMul = isIceCrit ? 1.85 : (boss.vulnTimer > 0 ? (hasBoon('sword_pierce') ? 1.75 : 1.45) : 1.0);
+  const finalDmg = Math.min(5, Math.max(1, Math.round(amount * vulnMul)));
   const finalPts = Math.round(pts * vulnMul);
 
   boss.hp = Math.max(0, boss.hp - finalDmg);
@@ -3034,9 +3049,17 @@ function damageBoss(boss, amount, label, pts) {
     return;
   }
 
-  if (!boss.phase2 && boss.hp <= Math.ceil(boss.maxHp * 0.5)) {
+  const hpRatio = boss.hp / boss.maxHp;
+  if ((boss.ritualStage || 0) === 0 && hpRatio <= 0.65) {
+    boss.ritualStage = 1;
     boss.phase2 = true;
-    boss.armor = 5;
+    boss.armor = boss.maxArmor;
+    boss.vulnTimer = 0;
+    for (let i = 0; i < boss.nodes.length; i++) boss.nodes[i].alive = true;
+    startBossRitual(boss);
+  } else if ((boss.ritualStage || 0) === 1 && hpRatio <= 0.30) {
+    boss.ritualStage = 2;
+    boss.armor = boss.maxArmor;
     boss.vulnTimer = 0;
     for (let i = 0; i < boss.nodes.length; i++) boss.nodes[i].alive = true;
     startBossRitual(boss);
@@ -3352,8 +3375,8 @@ function triggerLotusBurst(tx, ty, isGold = false) {
   lotusCd = LOTUS_COOLDOWN_DUR;
   audio.playLotusBurst();
   const count = getActiveSwordCount();
-  const baseRadius = 132 + count * 8;
-  const radius = hasBoon('lotus_chain') ? Math.round(baseRadius * 1.35) : baseRadius;
+  const baseRadius = 76 + count * 5;
+  const radius = hasBoon('lotus_chain') ? Math.round(baseRadius * 1.28) : baseRadius;
   const golden = isGold || aim.swordSealBonus || count >= 5;
 
   lotusWaves.push({ x: tx, y: ty, maxR: radius, golden, life: 0.50, maxLife: 0.50 });
@@ -3374,10 +3397,11 @@ function triggerLotusBurst(tx, ty, isGold = false) {
   let shattered = 0;
   let decoysBroken = 0;
 
-  // 破云专克「九尾幻影妖后」分身：施放青莲破云即震碎全场幻影分身！
+  // 破云专克范围内「九尾幻影妖后」分身（须瞄准分身附近，拒绝盲点全图瞬清）
   const decoySnap = enemies.filter((e) => e.type === 'fox_decoy');
   for (let d = 0; d < decoySnap.length; d++) {
     const dec = decoySnap[d];
+    if (Math.hypot(dec.x - tx, dec.y - ty) > radius + 38) continue;
     const idx = enemies.indexOf(dec);
     if (idx !== -1) {
       enemies.splice(idx, 1);
@@ -3406,52 +3430,67 @@ function triggerLotusBurst(tx, ty, isGold = false) {
         for (let s = 0; s < e.ritual.seals.length; s++) {
           if (!e.ritual.seals[s].alive) continue;
           const sg = getBossSealGeometry(e, s);
-          if (Math.hypot(sg.x - tx, sg.y - ty) <= radius + sg.r + 18) {
+          if (Math.hypot(sg.x - tx, sg.y - ty) <= radius + sg.r + 6) {
             hitBossRitualSeal(e, s, '破云碎魔符！');
             hits += 1;
           }
         }
       }
-      if (e.armor > 0 && Math.hypot(e.x - tx, e.y - ty) <= radius + 86) {
-        e.armor = 0;
-        e.vulnTimer = 2.2;
-        e.stunTimer = 1.25;
-        shattered += 1;
-        recordBountyEvent('crit', 1);
-        audio.playArmorCrack(true);
-        addUltCharge(18);
-        damageBoss(e, 2, '青莲碎魔甲 +380', 380);
-        if (hasBoon('lotus_chain')) {
-          detonateArmorShatter(e.x, e.y, true);
-        }
+      if (e.armor > 0 && Math.hypot(e.x - tx, e.y - ty) <= radius + 48) {
+        e.armor = Math.max(0, e.armor - 3);
+        e.hitFlash = 0.20;
         hits += 1;
+        if (e.armor === 0) {
+          e.vulnTimer = 2.2;
+          e.stunTimer = 1.15;
+          shattered += 1;
+          recordBountyEvent('crit', 1);
+          audio.playArmorCrack(true);
+          addUltCharge(16);
+          damageBoss(e, 2, '青莲碎魔甲 +380', 380, true);
+          if (hasBoon('lotus_chain')) {
+            detonateArmorShatter(e.x, e.y, true);
+          }
+        } else {
+          audio.playArmorCrack(false);
+          spawnFloater(e.x, e.y - 68, `魔甲裂隙 (${e.armor}/${e.maxArmor})`, '#FFE488');
+        }
+        continue;
       }
-      for (let n = 0; n < e.nodes.length; n++) {
-        if (!e.nodes[n].alive) continue;
-        const pos = getBossNodePos(e, n);
-        if (Math.hypot(pos.x - tx, pos.y - ty) <= radius + pos.r + 12) {
-          e.nodes[n].alive = false;
-          damageBoss(e, 1, '青莲碎劫眼 +280', 280);
-          hits += 1;
+      if (e.armor <= 0) {
+        for (let n = 0; n < e.nodes.length; n++) {
+          if (!e.nodes[n].alive) continue;
+          const pos = getBossNodePos(e, n);
+          if (Math.hypot(pos.x - tx, pos.y - ty) <= radius + pos.r) {
+            e.nodes[n].alive = false;
+            damageBoss(e, 1, '青莲碎劫眼 +280', 280);
+            hits += 1;
+          }
         }
       }
       continue;
     }
     const scale = 0.48 + e.z * 0.78;
     const dist = Math.hypot(e.x - tx, e.y - ty);
-    const extraReach = e.type === 'miniboss' ? 42 : 0;
-    if (dist <= radius + e.radius * scale * 0.75 + extraReach) {
+    const extraReach = e.type === 'miniboss' ? 24 : 0;
+    if (dist <= radius + e.radius * scale * 0.65 + extraReach) {
       const hadArmor = e.armor > 0;
       if (hadArmor) shattered += 1;
       if (e.type !== 'miniboss') {
-        e.x += (tx - e.x) * 0.28;
-        e.y += (ty - e.y) * 0.28;
+        e.x += (tx - e.x) * 0.24;
+        e.y += (ty - e.y) * 0.24;
       }
-      e.stunTimer = 0.75;
-      const burstDmg = hadArmor ? 1 : 3;
+      e.stunTimer = 0.65;
+      const burstDmg = hadArmor ? 1 : 2;
       hitEnemy(e, Math.atan2(e.y - ty, e.x - tx), burstDmg, golden, true, true);
       hits += 1;
     }
+  }
+
+  // 空放惩罚：盲点落空时真气紊乱，冷却额外延长
+  if (hits === 0) {
+    lotusCd = LOTUS_COOLDOWN_DUR + 0.65;
+    spawnFloater(tx, Math.max(144, ty - 24), '破云落空 · 真气滞缓', '#9FC7CC');
   }
 
   // 双修化境「雷莲九爆」：青莲破甲召唤三道紫霄天雷连劈群魔！
@@ -3772,24 +3811,37 @@ function onPointerDown(ev) {
   activePointerId = ev.pointerId;
   const raw = scaler.clientToLogical(ev.clientX, ev.clientY);
   const p = clampAim(raw.x, raw.y);
+  const nowDown = performance.now();
+  if (lastTapDownMs > 0 && nowDown - lastTapDownMs < 440 && Math.hypot(p.x - lastTapDownX, p.y - lastTapDownY) > 95) {
+    swordDisruptTimer = 0.48;
+  }
+  lastTapDownMs = nowDown;
+  lastTapDownX = p.x;
+  lastTapDownY = p.y;
   aim.inputMode = 'touch';
   aim.tx = p.x;
   aim.ty = p.y;
   pointerDownPos = p;
-  pointerDownTime = performance.now();
+  pointerDownTime = nowDown;
   pointerMovedDist = 0;
   recordTrajectoryInput(p.x, p.y, pointerDownTime);
 
-  // 若直接点中飞来魔弹，立刻弹反/化解，并清空 pointerDownPos 杜绝 pointerUp 误发青莲破云！
+  // 若直接点中飞来魔弹：受莲盾冷却约束，精准金环区间（z>=0.62）才触发完美弹反并返冷，杜绝高频盲点白嫖全屏弹反！
   for (let i = 0; i < fireballs.length; i++) {
     const fb = fireballs[i];
-    if (!fb.reflected && Math.hypot(raw.x - fb.x, raw.y - fb.y) <= 58) {
+    if (!fb.reflected && Math.hypot(raw.x - fb.x, raw.y - fb.y) <= 36) {
       pointerDownPos = null;
+      if (shieldCd > 0) {
+        spawnFloater(fb.x, Math.max(140, fb.y - 26), '莲盾调息中', '#9FC7CC');
+        return;
+      }
+      shieldCd = SHIELD_COOLDOWN_DUR;
       lotusShield.timer = Math.max(lotusShield.timer, 0.22);
       lotusShield.elapsed = 0;
+      lotusShield.perfectRefunded = false;
       lotusShield.x = fb.x;
       lotusShield.y = fb.y;
-      if (fb.z >= 0.56) {
+      if (fb.z >= 0.62) {
         handlePerfectParry(fb, false);
       } else {
         handleEarlyBlock(fb, false);
@@ -3831,7 +3883,7 @@ function onPointerUp(ev) {
   const endPos = scaler.clientToLogical(ev.clientX, ev.clientY);
   const dtMs = performance.now() - pointerDownTime;
   if (pointerMovedDist < 28 && dtMs < 320) {
-    const target = resolveLotusAimTarget(endPos.x, endPos.y, 110);
+    const target = resolveLotusAimTarget(endPos.x, endPos.y, 42);
     triggerLotusBurst(target.x, target.y, false);
   }
   pointerDownPos = null;
@@ -3997,7 +4049,8 @@ function updateSpiritSwords(dt) {
       spawnParticle(sw.x, sw.y, -sw.vx * 0.1 + (Math.random() - 0.5) * 30, -sw.vy * 0.1 + (Math.random() - 0.5) * 30, 2.2, aim.swordSealBonus || activeCount >= 5 ? '#FFF0B8' : '#5EF0DA', 'star', 0.26);
     }
 
-    // 实时穿斩碰撞检测
+    // 实时穿斩碰撞检测（高频跨屏盲点扰乱剑气期间暂停副剑自动割草，平滑滑屏/手势零影响）
+    if (swordDisruptTimer > 0) continue;
     const enemySnap = enemies.slice();
     for (let k = enemySnap.length - 1; k >= 0; k--) {
       const e = enemySnap[k];
@@ -4027,7 +4080,7 @@ function updateSpiritSwords(dt) {
           const node = e.nodes[n];
           if (!node.alive || node.cd > 0) continue;
           const pos = getBossNodePos(e, n);
-          if (Math.hypot(sw.x - pos.x, sw.y - pos.y) <= pos.r + (isSevenStar ? 28 : 22)) {
+          if (Math.hypot(sw.x - pos.x, sw.y - pos.y) <= pos.r + (isSevenStar ? 18 : 14)) {
             node.alive = false;
             node.cd = 0.35;
             audio.playSwordSlice(combo + 2, e.vulnTimer > 0);
@@ -4038,7 +4091,7 @@ function updateSpiritSwords(dt) {
       }
       if (e.sliceCooldown > 0) continue;
       const scale = e.type === 'miniboss' ? (0.68 + e.z * 0.72) * 1.15 : (0.48 + e.z * 0.78);
-      const hitR = e.radius * scale * 1.02 + (i === 0 ? 20 : 14) + (isSevenStar ? 8 : 0);
+      const hitR = e.radius * scale * 0.90 + (i === 0 ? 12 : 7) + (isSevenStar ? 4 : 0);
       if (Math.hypot(sw.x - e.x, sw.y - e.y) <= hitR) {
         if (e.armor > 0) {
           sw.vx = -sw.vx * 0.55;
@@ -4111,6 +4164,7 @@ function update(dt, nowMs) {
   if (vortexCd > 0) vortexCd = Math.max(0, vortexCd - dt);
   if (riftSlashCd > 0) riftSlashCd = Math.max(0, riftSlashCd - dt);
   if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+  if (swordDisruptTimer > 0) swordDisruptTimer = Math.max(0, swordDisruptTimer - dt);
   if (tierAscendTimer > 0) tierAscendTimer = Math.max(0, tierAscendTimer - dt);
   updateBounty(dt);
 
@@ -4177,8 +4231,12 @@ function update(dt, nowMs) {
     }
   }
 
-  // 境次推进与贰境「九尾幻影妖后」小首领高潮
+  // 境次推进与贰境「九尾幻影妖后」小首领高潮（若 12 秒内未完引导则自动切入实战，严防卡教程锁血）
   actTimer += dt;
+  if (!guideState.done && (actIdx > 0 || actTimer >= 12.0)) {
+    guideState.done = true;
+    syncGuideUI(true);
+  }
   if (actIdx === 0 && actTimer >= act.duration) {
     const nextAct = ACTS[1];
     openBoonSelection(
@@ -4200,7 +4258,7 @@ function update(dt, nowMs) {
       act2BountyTriggered = true;
       startMidActBounty();
     }
-    if (!miniBossSpawnedInAct && actTimer >= 12.5) {
+    if (!miniBossSpawnedInAct && actTimer >= 16.5) {
       miniBossSpawnedInAct = true;
       spawnNineTailQueen();
     } else if (miniBossSpawnedInAct && pendingMiniBossDraftTimer <= 0 && !enemies.some((e) => e.type === 'miniboss')) {
@@ -4343,17 +4401,24 @@ function update(dt, nowMs) {
         }
         if (e.ritual.timer <= 0) {
           e.ritual.active = false;
-          e.ritual.cooldown = 12.0;
+          e.ritual.cooldown = 9.5;
           e.ritual.seals[0].alive = false;
           e.ritual.seals[1].alive = false;
+          e.armor = e.maxArmor;
           audio.playThunderChain();
           flashColor = '#C77DFF';
-          flashAlpha = 0.28;
-          shakeTime = 0.24;
-          shakeAmp = 7.5;
-          spawnVolley(e.x, e.y + 26, 5, true, 0.96, 'demon');
-          spawnFloater(e.x, e.y - 64, '紫霄天雷爆发 · 莲盾可反！', '#E8B8FF');
-          e.fireballTimer = 2.6;
+          flashAlpha = 0.34;
+          shakeTime = 0.28;
+          shakeAmp = 8.5;
+          spawnLightningBolt(e.x, e.y, DESIGN_W * 0.5, DESIGN_H * 0.62);
+          spawnVolley(e.x, e.y + 26, 5, true, 1.08, 'demon');
+          if (lotusShield.timer <= 0) {
+            loseHeart('未破紫霄劫阵，遭天雷重创！');
+            if (mode !== 'playing') break;
+          } else {
+            spawnFloater(e.x, e.y - 64, '莲盾硬抗紫霄劫雷！', '#A4FFF5');
+          }
+          e.fireballTimer = 1.6;
         }
         continue;
       }
@@ -4369,15 +4434,15 @@ function update(dt, nowMs) {
       if (e.armor <= 0 && e.stunTimer <= 0 && e.vulnTimer <= 0) {
         e.armorTimer -= worldDt;
         if (e.armorTimer <= 0) {
-          e.armor = 5;
-          e.armorTimer = e.phase2 ? 7.8 : 10.5;
+          e.armor = e.maxArmor;
+          e.armorTimer = e.phase2 ? 5.6 : 7.0;
           spawnFloater(e.x, e.y - 78, '魔尊重铸紫霄魔甲！', '#FFE488');
         }
       }
       e.fireballTimer -= worldDt;
       if (e.fireballTimer <= 0 && e.stunTimer <= 0 && e.entryT >= 0.95) {
-        e.fireballTimer = e.phase2 ? 2.05 : 2.45;
-        spawnVolley(e.x, e.y + 24, e.phase2 ? 5 : 3, true, e.phase2 ? 1.06 : 0.96, 'demon');
+        e.fireballTimer = e.phase2 ? 1.15 : 1.48;
+        spawnVolley(e.x, e.y + 24, e.phase2 ? 5 : 3, true, e.phase2 ? 1.10 : 1.02, 'demon');
       }
       continue;
     }
@@ -4493,7 +4558,7 @@ function update(dt, nowMs) {
             }
             target.stunTimer = Math.max(target.stunTimer, 1.2);
             const dmg = fb.super ? 3 : 2;
-            damageBoss(target, dmg, fb.super ? '完美逆杀重创 +520！' : '莲盾反魔重创 +380！', fb.super ? 520 : 380);
+            damageBoss(target, dmg, fb.super ? '完美逆杀重创 +520！' : '莲盾反魔重创 +380！', fb.super ? 520 : 380, true);
           } else {
             target.stunTimer = Math.max(target.stunTimer, 1.2);
             hitEnemy(target, Math.atan2(target.y - fb.y, target.x - fb.x), fb.super ? 5 : 3, true, true, true);
@@ -4833,7 +4898,7 @@ function startLoop() {
 }
 
 const lifecycle = bindS5Lifecycle({
-  onPause() {
+  onPause(reason = 'hidden') {
     lifecyclePaused = true;
     clearBossVictoryTimer();
     clearToastTimer();
@@ -4855,7 +4920,7 @@ const lifecycle = bindS5Lifecycle({
       rafId = 0;
     }
     audio.suspendAll();
-    gesture.setPaused(true, true);
+    gesture.setPaused(true, true, reason);
   },
   onResume() {
     lifecyclePaused = false;

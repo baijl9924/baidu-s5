@@ -148,6 +148,8 @@ export function createSwordGestureController({
   let active = false;
   let starting = false;
   let paused = false;
+  let epoch = 0;
+  let awaitingPermission = false;
   let stream = null;
   let landmarker = null;
   let visionMod = null;
@@ -259,12 +261,27 @@ export function createSwordGestureController({
 
   async function start() {
     if (active || starting) return true;
+    const token = ++epoch;
     starting = true;
     onStatus?.('loading', '灵瞳凝聚中，请允许前摄权限…');
     setTag('灵瞳凝聚中…');
 
     try {
-      stream = await requestCameraStream();
+      let access;
+      awaitingPermission = true;
+      try {
+        access = await requestCameraStream();
+      } finally {
+        awaitingPermission = false;
+      }
+
+      if (token !== epoch) {
+        if (access) {
+          access.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) {} });
+        }
+        return false;
+      }
+      stream = access;
 
       if (!videoEl) throw new Error('缺少视频采集节点');
       videoEl.muted = true;
@@ -295,15 +312,36 @@ export function createSwordGestureController({
         }
       });
 
+      if (token !== epoch) {
+        stopTracksOnly();
+        return false;
+      }
+
       await videoEl.play();
+      if (token !== epoch) {
+        stopTracksOnly();
+        return false;
+      }
       setTag('载入青冥灵阵…');
 
       if (!landmarker) {
+        let loaded = null;
         try {
-          landmarker = await initLandmarker('GPU');
+          loaded = await initLandmarker('GPU');
         } catch (_) {
-          landmarker = await initLandmarker('CPU');
+          loaded = await initLandmarker('CPU');
         }
+        if (token !== epoch) {
+          if (loaded) { try { loaded.close(); } catch (_) {} }
+          stopTracksOnly();
+          return false;
+        }
+        landmarker = loaded;
+      }
+
+      if (token !== epoch) {
+        stopTracksOnly();
+        return false;
       }
 
       filterX.reset();
@@ -324,6 +362,10 @@ export function createSwordGestureController({
       onStatus?.('ready', `青冥灵手已就绪（${delegate === 'GPU' ? '3D端侧加速' : '稳态模式'}）`);
       return true;
     } catch (err) {
+      if (token !== epoch) {
+        stopTracksOnly();
+        return false;
+      }
       starting = false;
       stopTracksOnly();
       const name = err && err.name ? err.name : '';
@@ -353,8 +395,10 @@ export function createSwordGestureController({
   }
 
   function stop() {
+    epoch += 1;
     active = false;
     starting = false;
+    awaitingPermission = false;
     paused = false;
     handVisible = false;
     latestLandmarks = null;
@@ -374,16 +418,26 @@ export function createSwordGestureController({
 
   async function restartStream() {
     if (restartingStream || !active) return;
+    const token = epoch;
     restartingStream = true;
     setTag('灵瞳重连中…');
     try {
       stopTracksOnly();
-      stream = await requestCameraStream();
-      if (!active) {
-        stopTracksOnly();
+      let access;
+      awaitingPermission = true;
+      try {
+        access = await requestCameraStream();
+      } finally {
+        awaitingPermission = false;
+      }
+      if (!active || token !== epoch || paused) {
+        if (access) {
+          access.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) {} });
+        }
         restartingStream = false;
         return;
       }
+      stream = access;
       videoEl.muted = true;
       videoEl.playsInline = true;
       videoEl.setAttribute('playsinline', '');
@@ -391,11 +445,16 @@ export function createSwordGestureController({
       videoEl.setAttribute('t7-video-player-type', 'h5');
       videoEl.srcObject = stream;
       await videoEl.play();
+      if (!active || token !== epoch || paused) {
+        stopTracksOnly();
+        restartingStream = false;
+        return;
+      }
       lastVideoTime = -1;
       lastDetectMs = 0;
       setTag('举手御剑游龙');
     } catch (_) {
-      stop();
+      if (token === epoch) stop();
     } finally {
       restartingStream = false;
     }
@@ -415,16 +474,24 @@ export function createSwordGestureController({
     lastTension = 0;
   }
 
-  function setPaused(nextPaused, hardPause = false) {
+  function setPaused(nextPaused, hardPause = false, reason = 'hidden') {
     const next = !!nextPaused;
     paused = next;
     if (paused) {
       triggerLatched = false;
       fistStartMs = 0;
       fistTriggered = false;
-      // 仅真正切后台(hardPause)时暂停 video；局内死亡/暂停面板保持摄像头流活性，彻底防重开冻结！
-      if (hardPause && videoEl && active) {
-        try { videoEl.pause(); } catch (_) {}
+      if (hardPause) {
+        const keepPendingPermission =
+          reason === 'blur' && !document.hidden && awaitingPermission;
+        if (!keepPendingPermission) {
+          if (starting) {
+            stop();
+          } else if (active) {
+            // 切后台/失焦彻底停止摄像头硬件流，杜绝后台采集；回前台自动重连
+            stopTracksOnly();
+          }
+        }
       }
     } else if (active && videoEl) {
       resetTrackingRuntime();

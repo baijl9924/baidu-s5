@@ -1389,7 +1389,7 @@
         telAngleEl.textContent = '水面入射 ' + tel.waterIncDeg.toFixed(1) + '° · 折射 ' + tel.waterRefDeg.toFixed(1) + '°';
         telMediumEl.textContent = '清水 · 折射率 1.33';
       }
-      telGoalEl.textContent = traceResult.mainTargetHit ? '真钥匙正在蓄能' : '避开河豚瞄真钥匙';
+      telGoalEl.textContent = traceResult.mainTargetHit ? '真钥匙正在蓄能' : '顺虚像照真钥匙，避开河豚';
     } else if (mode === 'l6_prism' || mode === 'l9_rainbow') {
       if (!tel.prismHit) {
         telAngleEl.textContent = '棱镜尚无光入射';

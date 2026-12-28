@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-25T16:47:30+0800",
+ "checked_at": "2026-12-28T08:33:27-0600",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 12,
-  "bytes": 27718212,
+  "bytes": 27719202,
   "digest": "8c691e35c3fce59823b5983afa724043"
  },
  "orientation": {
@@ -32,22 +32,6 @@
    4
   ],
   "findings": [
-   {
-    "api": "getUserMedia",
-    "file": "js/gesture.js",
-    "line": 328,
-    "kind": "probe",
-    "rights": []
-   },
-   {
-    "api": "getUserMedia",
-    "file": "js/gesture.js",
-    "line": 346,
-    "kind": "media",
-    "rights": [
-     1
-    ]
-   },
    {
     "api": "localStorage",
     "file": "js/game.js",
@@ -73,6 +57,22 @@
     "kind": "storage",
     "rights": [
      4
+    ]
+   },
+   {
+    "api": "getUserMedia",
+    "file": "js/gesture.js",
+    "line": 330,
+    "kind": "probe",
+    "rights": []
+   },
+   {
+    "api": "getUserMedia",
+    "file": "js/gesture.js",
+    "line": 351,
+    "kind": "media",
+    "rights": [
+     1
     ]
    }
   ]

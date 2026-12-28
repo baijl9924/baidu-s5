@@ -2515,7 +2515,7 @@ function startMainLoop() {
   rafId = window.requestAnimationFrame(frame);
 }
 
-function pauseForBackground() {
+function pauseForBackground(reason = 'hidden') {
   pausedBg = true;
   if (rafId) {
     window.cancelAnimationFrame(rafId);
@@ -2524,7 +2524,10 @@ function pauseForBackground() {
   leavePointer();
   clearAllTimeouts();
   audio.suspend();
-  if (gestureEngine.getState() !== 'off') {
+  // 系统摄像头权限弹窗会短暂触发 window.blur，此时不能取消正在等待授权的请求；真退后台（hidden/pagehide）仍立即停流
+  const keepPendingPermission =
+    reason === 'blur' && !document.hidden && gestureEngine.isAwaitingPermission();
+  if (!keepPendingPermission && gestureEngine.getState() !== 'off') {
     gestureEngine.stop();
   }
 }
@@ -2537,15 +2540,22 @@ function resumeFromBackground() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pauseForBackground();
+  if (document.hidden) pauseForBackground('hidden');
   else resumeFromBackground();
 });
-window.addEventListener('pagehide', () => pauseForBackground());
+window.addEventListener('pagehide', () => pauseForBackground('pagehide'));
 window.addEventListener('pageshow', () => resumeFromBackground());
-window.addEventListener('blur', () => pauseForBackground());
+window.addEventListener('blur', () => pauseForBackground('blur'));
 window.addEventListener('focus', () => {
   if (!document.hidden) resumeFromBackground();
 });
+// 防止部分安卓 WebView 权限弹窗关闭后未补发 focus 导致主循环停滞
+const wakeIfVisible = () => {
+  if (pausedBg && !document.hidden) resumeFromBackground();
+};
+window.addEventListener('pointerdown', wakeIfVisible, { passive: true });
+window.addEventListener('touchstart', wakeIfVisible, { passive: true });
+window.addEventListener('keydown', wakeIfVisible);
 
 /* ==================== 触控 / 鼠标 / 键盘事件绑定 ==================== */
 function leavePointer() {
@@ -2966,7 +2976,7 @@ document.querySelectorAll('nav button').forEach((btn) => {
 $('#chooseCam').addEventListener('click', () => {
   audio.unlock();
   dismissEntryGate();
-  gestureEngine.start();
+  gestureEngine.start().finally(wakeIfVisible);
 });
 
 $('#chooseTouch').addEventListener('click', () => {
@@ -2983,7 +2993,7 @@ camButtonEl.addEventListener('click', () => {
   audio.unlock();
   dismissEntryGate();
   if (gestureEngine.getState() === 'off') {
-    gestureEngine.start();
+    gestureEngine.start().finally(wakeIfVisible);
   } else {
     gestureEngine.stop(`已关闭隔空手势，可继续触屏陪${dogNick()}玩`);
   }
