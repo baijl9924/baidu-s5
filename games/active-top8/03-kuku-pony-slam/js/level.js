@@ -35,7 +35,7 @@
       id: 'magic_needle',
       icon: '针',
       name: '回弹神针',
-      desc: '3连笑慢镜延至 420ms，救场保60%倍率'
+      desc: '3连砸慢镜延至 420ms，救场保60%倍率'
     },
     {
       id: 'golden_needle',
@@ -53,7 +53,7 @@
       id: 'double_stitch',
       icon: '绣',
       name: '双线绣花',
-      desc: '3连狂潮每次砸笑，额外抛3枚金线轴'
+      desc: '3连暴走每次砸红心，额外抛3枚金线轴'
     }
   ];
 
@@ -348,11 +348,14 @@
       });
     }
 
-    // Every 12 floors: red silk ribbon milestone banner
+    // Every 12 floors: red silk ribbon milestone banner with customer expression order!
+    // 12F ALWAYS requests iconic upside-down cry face (︵); 24F requests smile (◡); 36F+ strongly favors cry (68%)!
     if (floor % 12 === 0) {
+      var wantSmile = floor === 12 ? false : (floor === 24 ? true : (this._rand() < 0.32));
       this.ribbons.push({
         floor: floor,
         y: y - 24,
+        wantSmile: wantSmile,
         torn: false,
         tearAnim: 0
       });
@@ -740,20 +743,23 @@
       ctx.lineTo(SHAFT_W - WALL_PAD, rb.y + 4);
       ctx.stroke();
 
-      // Center satin bow badge
-      ctx.fillStyle = '#FFF6E0';
-      ctx.strokeStyle = '#241612';
-      ctx.lineWidth = 1.8;
+      // Center satin customer-order badge (clearly calls out CRY ︵ vs SMILE ◡ order!)
+      var wantCry = !rb.wantSmile;
+      var badgeW = 148;
+      ctx.fillStyle = wantCry ? '#EAF7FF' : '#FFF6E0';
+      ctx.strokeStyle = wantCry ? '#1F6D99' : '#241612';
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(SHAFT_W * 0.5 - 48, rb.y - 11, 96, 22, 4) : ctx.rect(SHAFT_W * 0.5 - 48, rb.y - 11, 96, 22);
+      ctx.roundRect ? ctx.roundRect(SHAFT_W * 0.5 - badgeW * 0.5, rb.y - 12, badgeW, 24, 6) : ctx.rect(SHAFT_W * 0.5 - badgeW * 0.5, rb.y - 12, badgeW, 24);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#B82118';
+      ctx.fillStyle = wantCry ? '#12537A' : '#B82118';
       ctx.font = '900 11px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(rb.floor + '层 红绸剪彩', SHAFT_W * 0.5, rb.y + 0.5);
+      var ribTxt = rb.floor + '层客单 · ' + (wantCry ? '点名要哭脸 ︵' : '点名要笑脸 ◡');
+      ctx.fillText(ribTxt, SHAFT_W * 0.5, rb.y + 0.5);
     } else if (rb.tearAnim < 1) {
       // Two halves fluttering aside after tearing
       var t = rb.tearAnim;

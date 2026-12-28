@@ -1836,20 +1836,25 @@
     ui.drillPanel.classList.remove('hidden');
     if (ui.comboBadge) ui.comboBadge.classList.add('drill-active');
     var isChain = d.step === 'chain';
+    var isTriSeal = d.step === 'triseal';
     var isParry = d.step === 'parry';
-    var prog = isChain ? d.chainProgress : d.parryProgress;
-    var target = isChain ? d.chainTarget : d.parryTarget;
-    if (ui.drillSeal) ui.drillSeal.textContent = isChain ? '斩' : (isParry ? '弹' : '成');
+    var prog = isChain ? d.chainProgress : (isTriSeal ? (d.triSealProgress || 0) : d.parryProgress);
+    var target = isChain ? d.chainTarget : (isTriSeal ? (d.triSealTarget || 1) : d.parryTarget);
+    if (ui.drillSeal) ui.drillSeal.textContent = isChain ? '斩' : (isTriSeal ? '阵' : (isParry ? '弹' : '成'));
     if (ui.drillStepTitle) {
       ui.drillStepTitle.textContent = isChain
-        ? '新手演练 1/2 · 连续划斩'
-        : (isParry ? '新手演练 2/2 · 飞矢弹反' : '新手演练完成 · 准备破阵');
+        ? '新手演练 1/2 · 穿敌滞空'
+        : (isTriSeal ? '新手演练 2/2 · 三痕成阵' : (isParry ? '弹反演练 · 飞矢弹反' : '演练成势 · 准备破阵'));
     }
     if (ui.drillStepHint) {
       if (isChain) {
         ui.drillStepHint.textContent = isTouchPrimary
           ? '划屏穿敌，趁滞空续划第二刀'
           : '拖动划斩（或方向+J），命中立即续划第二刀';
+      } else if (isTriSeal) {
+        ui.drillStepHint.textContent = isTouchPrimary
+          ? '顺虚线划三刀围住三具木傀，闭合三角一斩封杀！'
+          : '顺虚线划三刀围住三具木傀，闭合三角触发「三痕成阵」！';
       } else if (isParry) {
         ui.drillStepHint.textContent = isTouchPrimary
           ? '箭入金圈闪亮瞬间，轻点屏幕或迎箭划斩弹反'
@@ -1861,7 +1866,7 @@
     if (ui.drillProgLabel) {
       ui.drillProgLabel.textContent = isChain
         ? ('连斩进度 ' + prog + '/' + target)
-        : (isParry ? ('弹反进度 ' + prog + '/' + target) : '演练通关');
+        : (isTriSeal ? ('结阵进度 ' + prog + '/' + target) : (isParry ? ('弹反进度 ' + prog + '/' + target) : '演练通关'));
     }
     if (ui.drillPips) {
       var pips = '';
@@ -1871,7 +1876,7 @@
       ui.drillPips.innerHTML = pips;
     }
     if (ui.drillFeedbackTag) {
-      ui.drillFeedbackTag.textContent = d.feedbackText || (isChain ? '命中后紧接下一划' : '待箭入金圈');
+      ui.drillFeedbackTag.textContent = d.feedbackText || (isChain ? '命中后紧接下一划' : (isTriSeal ? '三刀首尾相交围住三具木傀' : '待箭入金圈'));
       ui.drillFeedbackTag.className = 'drill-feedback-tag' +
         (d.feedbackTone === 'good' ? ' is-good' : (d.feedbackTone === 'warn' ? ' is-warn' : ''));
     }
@@ -1881,11 +1886,11 @@
     state.enemies = [];
     state.projectiles = [];
     state.pendingSpawns = [];
-    // 严格落在第一折高台（x: 85..365, y: 470 -> 敌人 y: 452），杜绝悬空且一刀可达
+    // 严格落在第一折三阶竹台表面（y = pl.y - 18），清晰导引由左下至上中台连续划斩
     var defs = [
-      { type: 'footman', x: 168, y: 452 },
-      { type: 'footman', x: 292, y: 452 },
-      { type: 'footman', x: 108, y: 452 }
+      { type: 'footman', x: 117, y: 477 },
+      { type: 'footman', x: 225, y: 327 },
+      { type: 'footman', x: 333, y: 477 }
     ];
     for (var i = 0; i < defs.length; i++) {
       var en = createEnemy(defs[i]);
@@ -1894,6 +1899,44 @@
       en.aiTimer = 99;
       state.enemies.push(en);
       spawnParticles(en.x, en.y, 10, '#2a3038', 35, 120, 2, 4.5, 70);
+    }
+  }
+
+  function spawnDrillTriSealDummies() {
+    state.enemies = [];
+    state.projectiles = [];
+    state.pendingSpawns = [];
+    state.echoTrails = [];
+    state.lotusNodes = [];
+    var ch0 = global.BladeLevels.CHAPTERS[0];
+    var p = state.player;
+    if (p) {
+      p.x = ch0.playerStart.x;
+      p.y = ch0.playerStart.y;
+      p.vx = 0;
+      p.vy = 0;
+      p.grounded = true;
+      p.dashAnim = null;
+      p.focus = 1.0;
+      p.charges = p.maxCharges;
+      p.dashCooldown = 0;
+    }
+    // 三具木傀呈正三角分立三座竹台，三刀围合必出「三痕成阵」一斩全灭！
+    var defs = [
+      { type: 'footman', x: 117, y: 477 },
+      { type: 'footman', x: 333, y: 477 },
+      { type: 'footman', x: 225, y: 327 }
+    ];
+    for (var i = 0; i < defs.length; i++) {
+      var en = createEnemy(defs[i]);
+      en.isDrillDummy = true;
+      en.isDrillTriDummy = true;
+      en.hp = 4;
+      en.maxHp = 4;
+      en.aiState = 'idle';
+      en.aiTimer = 99;
+      state.enemies.push(en);
+      spawnParticles(en.x, en.y, 12, '#d43828', 40, 140, 2, 5, 75);
     }
   }
 
@@ -1945,11 +1988,13 @@
       chainProgress: 0,
       chainTarget: 2,
       chainWindowTimer: 0,
+      triSealProgress: 0,
+      triSealTarget: 1,
       parryProgress: 0,
       parryTarget: 2,
       transitionTimer: 0,
       respawnTimer: 0,
-      feedbackText: '先划向左上木傀，再趁滞空连划第二刀',
+      feedbackText: '先划向左中台木傀，再趁滞空连划第二刀',
       feedbackTone: 'neutral'
     };
     state.enemies = [];
@@ -2031,10 +2076,10 @@
       d.transitionTimer = Math.max(0, d.transitionTimer - dt);
       if (d.transitionTimer <= 0) {
         if (d.step === 'chain' && d.chainProgress >= d.chainTarget) {
-          d.step = 'parry';
-          d.feedbackText = '箭尖进入金圈闪亮瞬间弹反';
+          d.step = 'triseal';
+          d.feedbackText = '顺虚线划三刀围住三具木傀，一斩封杀！';
           d.feedbackTone = 'neutral';
-          spawnDrillParryArcher();
+          spawnDrillTriSealDummies();
           syncDrillUI();
         } else if (d.step === 'done') {
           completeCh1Drill(false);
@@ -2060,6 +2105,24 @@
         if (d.respawnTimer >= 0.35) {
           d.respawnTimer = 0;
           spawnDrillChainDummies();
+        }
+      } else {
+        d.respawnTimer = 0;
+      }
+    } else if (d.step === 'triseal') {
+      // 演练第 2 步随时补满气槽与滞空，防止玩家画三刀时没气卡壳；若木傀被单刀砍光则重置三具
+      if (state.player) {
+        state.player.charges = state.player.maxCharges;
+        state.player.focus = Math.max(state.player.focus, 0.85);
+      }
+      if (state.enemies.length < 3 && (d.triSealProgress || 0) < (d.triSealTarget || 1)) {
+        d.respawnTimer = (d.respawnTimer || 0) + dt;
+        if (d.respawnTimer >= 0.45) {
+          d.respawnTimer = 0;
+          d.feedbackText = '别单杀！沿虚线划三刀围成三角一齐封杀！';
+          d.feedbackTone = 'warn';
+          spawnDrillTriSealDummies();
+          syncDrillUI();
         }
       } else {
         d.respawnTimer = 0;
@@ -2675,13 +2738,34 @@
           global.BladeAudio.playUmbrellaBreak();
         }
         if (en.type === 'boss' && en.shieldIntact) {
-          crackBossArmor(en, curIdx, ang);
+          // 招牌「三痕成阵」罩住残墨大将：一击全碎墨铠 + 长硬直 + 挂破绽！
+          crackBossArmor(en, curIdx, ang, true);
+        } else if (en.isDrillTriDummy) {
+          damageEnemy(en, curIdx, 99, ang, true);
         } else {
           damageEnemy(en, curIdx, 3, ang, true);
           if (en.hp > 0) applyFlawMarks(en.x, en.y, 70, 1, en);
         }
         caught++;
       }
+    }
+
+    // 演练第 2 步「三痕成阵」达成判定：只要结阵命中至少 1 具木傀即一斩全灭通关演练！
+    if (state.drill && state.drill.active && state.drill.step === 'triseal' && caught > 0) {
+      var remaining = state.enemies.slice();
+      for (var ri = 0; ri < remaining.length; ri++) {
+        var ren = remaining[ri];
+        var rIdx = state.enemies.indexOf(ren);
+        if (rIdx >= 0 && ren.isDrillTriDummy) {
+          damageEnemy(ren, rIdx, 99, Math.atan2(ren.y - cy, ren.x - cx), true);
+        }
+      }
+      state.drill.triSealProgress = state.drill.triSealTarget || 1;
+      state.drill.step = 'done';
+      state.drill.transitionTimer = 1.05;
+      state.drill.feedbackText = '三痕成阵！一斩全灭，正式破阵！';
+      state.drill.feedbackTone = 'good';
+      syncDrillUI();
     }
 
     for (var pri = 0; pri < state.props.length; pri++) {
@@ -3190,11 +3274,12 @@
     var triSealFired = false;
     if (!res.blockStop && !res.clashHit) {
       var trailLifeBonus = (state.runType === 'endless' && state.activeBloodOath && state.activeBloodOath.trailLifeBonus) ? state.activeBloodOath.trailLifeBonus : 0;
-      var trailMaxL = 3.2 + trailLifeBonus;
+      var inTriDrill = !!(state.drill && state.drill.active && state.drill.step === 'triseal');
+      var trailMaxL = (inTriDrill ? 5.6 : 3.2) + trailLifeBonus;
       newTrail = {
         x1: startX, y1: startY, x2: endX, y2: endY,
         life: trailMaxL, maxLife: trailMaxL,
-        didHit: !!(res.hitSomething || res.deflectedCount),
+        didHit: !!(res.hitSomething || res.deflectedCount || inTriDrill),
         triggered: false, delay: 0, fired: false, triUsed: false
       };
       // 先压入新剑痕，优先检测「三痕成阵 · 墨狱封杀」（3 条活跃剑痕围成闭合三角形！）
@@ -3268,8 +3353,9 @@
         } else if (dr.chainWindowTimer > 0) {
           dr.chainProgress = dr.chainTarget;
           dr.chainWindowTimer = 0;
+          dr.progressText = '';
           dr.transitionTimer = 0.85;
-          dr.feedbackText = '连斩成势！即将进入弹反演练';
+          dr.feedbackText = '连斩成势！接下来学招牌技「三痕成阵」';
           dr.feedbackTone = 'good';
           state.enemies = [];
           global.BladeAudio.playLotusBurst();
@@ -3765,30 +3851,33 @@
     }
   }
 
-  function crackBossArmor(en, idx, hitAngle) {
-    en.armorHits -= 1;
-    triggerHitstop(0.11);
-    addTrauma(0.75);
+  function crackBossArmor(en, idx, hitAngle, breakAll) {
+    en.armorHits = breakAll ? 0 : (en.armorHits - 1);
+    triggerHitstop(breakAll ? 0.13 : 0.11);
+    addTrauma(breakAll ? 0.88 : 0.75);
     if (en.armorHits <= 0) {
       en.shieldIntact = false;
-      en.stunTimer = 2.25;
+      en.stunTimer = breakAll ? 2.85 : 2.25;
       state.projectiles.forEach(function (arrow) { if (!arrow.deflected) arrow.life = 0; });
       state.skyBlades.length = 0;
       state.player.charges = state.player.maxCharges;
       state.player.focus = 1;
-      state.player.invulnTimer = Math.max(state.player.invulnTimer, 0.52);
+      state.player.invulnTimer = Math.max(state.player.invulnTimer, 0.58);
       en.stunDmgTaken = 0;
-      triggerFlash('#161a21', 0.5, true);
+      triggerFlash('#161a21', 0.52, true);
       global.BladeAudio.playParry(true);
-      spawnParticles(en.x, en.y, 34, '#e8b954', 95, 330, 3, 7, 160);
-      spawnFloatingText(en.x, en.y - 46, '破甲 · 追斩！', '#d43828', 1.25);
-      damageEnemy(en, idx, 1, hitAngle, false);
+      spawnParticles(en.x, en.y, breakAll ? 44 : 34, '#e8b954', 95, 340, 3, 7.5, 160);
+      spawnFloatingText(en.x, en.y - 48, breakAll ? '三痕封铠 · 破甲追斩！' : '破甲 · 追斩！', '#d43828', breakAll ? 1.32 : 1.25);
+      if (breakAll) {
+        applyFlawMarks(en.x, en.y, 92, 1, en);
+      }
+      damageEnemy(en, idx, breakAll ? 2 : 1, hitAngle, false);
     } else {
       en.hurtFlash = 0.2;
       triggerFlash('#fff6d6', 0.42, false);
       global.BladeAudio.playParry(true);
       spawnParticles(en.x, en.y, 22, '#e8b954', 80, 260, 2, 6, 160);
-      spawnFloatingText(en.x, en.y - 44, '再弹一箭破甲', '#d69824', 1.15);
+      spawnFloatingText(en.x, en.y - 44, '再弹一箭 或 三痕全破', '#d69824', 1.15);
       syncHud();
     }
   }
@@ -5070,8 +5159,8 @@
         }
       }
     }
-    // 若玩家跳过了第一折新手演练，第二折首箭仍保留一次性 0.35× 慢镜 + 金圈保护
-    if (!(state.drill && state.drill.active) && (!saveData.ch1DrillDone || state.drillSkippedThisRun) && state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowCue && p) {
+    // 弹反慢镜导引自然落地第二折（飞矢惊鸿）：每位玩家首次直面弓手时必得 0.34× 慢镜金圈教学！
+    if (!(state.drill && state.drill.active) && state.runType === 'story' && state.chapterIndex === 1 && !state.firstArrowCue && p) {
       for (var ca = 0; ca < state.projectiles.length; ca++) {
         var cpr = state.projectiles[ca];
         if (!cpr.deflected && cpr.isCoachArrow) {
@@ -6273,6 +6362,7 @@
       drawComboAuraLayer(isInvert);
       drawEchoTrails();
       drawLotusEffects();
+      drawDrillTriSealGuide();
       drawTriSealEffects();
       drawPropBlasts();
       drawPendingSpawns();
@@ -7748,6 +7838,66 @@
     }
   }
 
+  // 演练第 2 步「三痕成阵」朱砂虚线引导三角（包住三具三角木傀，一划即懂！）
+  function drawDrillTriSealGuide() {
+    if (!state.drill || !state.drill.active || state.drill.step !== 'triseal') return;
+    var pulse = 0.5 + 0.5 * Math.sin(state.realTime * 6.5);
+    var v1 = { x: 64, y: 504 };
+    var v2 = { x: 386, y: 504 };
+    var v3 = { x: 225, y: 264 };
+    var activeCount = 0;
+    for (var i = 0; i < state.echoTrails.length; i++) {
+      if (state.echoTrails[i] && !state.echoTrails[i].triUsed && state.echoTrails[i].life > 0.08) activeCount++;
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(196, 40, 28, ' + (0.045 + pulse * 0.04).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.moveTo(v1.x, v1.y);
+    ctx.lineTo(v2.x, v2.y);
+    ctx.lineTo(v3.x, v3.y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(212, 56, 40, ' + (0.58 + pulse * 0.28).toFixed(2) + ')';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = -state.realTime * 36;
+    ctx.beginPath();
+    ctx.moveTo(v1.x, v1.y);
+    ctx.lineTo(v2.x, v2.y);
+    ctx.lineTo(v3.x, v3.y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+
+    // 三个顶点标出「一 / 二 / 三」引导落笔顺序
+    var labels = ['一', '二', '三'];
+    var pts = [v1, v3, v2];
+    for (var k = 0; k < 3; k++) {
+      var done = k < activeCount;
+      ctx.fillStyle = done ? '#d69824' : 'rgba(176, 30, 20, 0.88)';
+      ctx.strokeStyle = '#fff5dc';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(pts[k].x, pts[k].y, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff8e8';
+      ctx.font = '800 11px "PingFang SC", "Songti SC", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labels[k], pts[k].x, pts[k].y + 0.5);
+    }
+
+    ctx.fillStyle = 'rgba(168, 28, 18, 0.90)';
+    ctx.font = '800 12.5px "PingFang SC", "Songti SC", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('划三刀围成三角 · 一斩封杀 (' + Math.min(activeCount, 3) + '/3)', 225, 424);
+    ctx.restore();
+  }
+
   // 「三痕成阵 · 墨狱封杀」朱砂篆纹闭合三角阵 + 十字绝杀斩演出
   function drawTriSealEffects() {
     if (!state.triSealEffects || !state.triSealEffects.length) return;
@@ -8669,7 +8819,7 @@
       ctx.strokeStyle = 'rgba(246, 239, 224, 0.92)';
       var blockText = blockPrev.isRedClash
         ? (isTouchPrimary ? '红光勿撞 · 轻点弹反' : '红光勿撞 · 空格弹反')
-        : (blockPrev.enemy.type === 'boss' ? '弹箭破甲' : '绕背或纵斩');
+        : (blockPrev.enemy.type === 'boss' ? '弹箭 或 三痕封铠' : '绕背或纵斩');
       ctx.strokeText(blockText, clamp(drawEndX, 60, LOGICAL_W - 60), drawEndY - 14);
       ctx.fillStyle = '#a62519';
       ctx.fillText(blockText, clamp(drawEndX, 60, LOGICAL_W - 60), drawEndY - 14);
@@ -9315,6 +9465,28 @@
             ctx.arc(Math.cos(aAng) * 44, Math.sin(aAng) * 44, 5.2, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
+          }
+          // 二阶/三阶双层墨铠：若隐若现暗金三角封阵纹，暗示「三痕成阵」可一击全碎墨铠！
+          if (en.bossPhase >= 2) {
+            var triPulse = 0.5 + 0.5 * Math.sin(state.realTime * 4.8);
+            var trR = 64 + triPulse * 4;
+            ctx.save();
+            ctx.rotate(state.realTime * 0.35);
+            ctx.strokeStyle = 'rgba(232, 185, 84, ' + (0.28 + triPulse * 0.24).toFixed(2) + ')';
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([7, 6]);
+            ctx.beginPath();
+            for (var tv = 0; tv < 3; tv++) {
+              var ta = -Math.PI * 0.5 + tv * (Math.PI * 2 / 3);
+              var tx = Math.cos(ta) * trR;
+              var ty = Math.sin(ta) * trR;
+              if (tv === 0) ctx.moveTo(tx, ty);
+              else ctx.lineTo(tx, ty);
+            }
+            ctx.closePath();
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
           }
         }
         // 猩红双目裂隙

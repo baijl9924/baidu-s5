@@ -1403,3 +1403,49 @@ html, body {
     margin-bottom: 5px;
   }
 }
+
+/* 极矮横屏（如 iPhone XR 横屏 896x414）：压缩首屏卡纵高确保「开工弹马」按钮完整露出、零截断 */
+@media (max-height: 460px) {
+  .overlay-title {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    align-items: center;
+  }
+  .title-card {
+    padding: 7px 14px 8px;
+    max-width: 440px;
+  }
+  .stamp-badge {
+    margin-bottom: 2px;
+    padding: 1px 8px;
+    font-size: 9px;
+  }
+  .game-title {
+    font-size: 19px;
+    margin-bottom: 2px;
+  }
+  .game-intro {
+    font-size: 10.5px;
+    margin-bottom: 4px;
+  }
+  .mode-switch {
+    margin-bottom: 4px;
+  }
+  .howto-strip {
+    margin-bottom: 4px;
+    padding: 3px 4px;
+  }
+  .swatch-bar-title {
+    margin-bottom: 4px;
+    padding: 2px 6px;
+  }
+  .title-goal-hook,
+  .title-hint {
+    display: none;
+  }
+  .title-card .stamp-btn {
+    min-height: 34px;
+    padding: 5px 12px;
+    font-size: 13.5px;
+  }
+}

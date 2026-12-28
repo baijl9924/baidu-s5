@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>哭哭马弹飞了！</title>
+  <title>反嘴小马弹飞了！</title>
   <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
   <div id="stage">
-    <canvas id="game-canvas" aria-label="哭哭马弹飞了主画布"></canvas>
+    <canvas id="game-canvas" aria-label="反嘴小马弹飞了主画布"></canvas>
 
     <!-- 顶栏 HUD：左上对齐，严格避开右上 116x56 百度胶囊区；桌面端切为清爽单行 -->
     <header class="hud-top" aria-label="状态信息栏">
@@ -20,7 +20,7 @@
         <button type="button" class="craft-btn" id="btn-pause" aria-label="暂停游戏">暂停</button>
       </div>
       <div class="hud-row hud-row-sub">
-        <div class="stitch-tag tag-combo" id="hud-combo">×1 哭哭马</div>
+        <div class="stitch-tag tag-combo" id="hud-combo">×1 委屈脸︵</div>
         <div class="stitch-tag tag-cushion" id="hud-cushions" aria-label="软棉托底枕数量">枕×1</div>
         <div class="stitch-tag tag-tide is-hidden" id="hud-tide" aria-label="剪刀红潮距离">剪刀 14寸</div>
         <button type="button" class="stitch-tag tag-patch-ready is-hidden" id="btn-patch-ready" aria-label="打开待选工坊改件">✦ 改件×1</button>
@@ -33,12 +33,12 @@
       </div>
     </header>
 
-    <!-- 首屏浮层：紧凑上置，绝不遮挡底部 0 层活体哭哭马，支持直接拖拽画布开弹 -->
+    <!-- 首屏浮层：紧凑上置，绝不遮挡底部 0 层活体反嘴小马，支持直接拖拽画布开弹 -->
     <section class="overlay overlay-title" id="overlay-title" aria-label="开局界面">
       <div class="receipt-card title-card">
-        <div class="stamp-badge">裁缝工坊 · 质检返工</div>
-        <h1 class="game-title">哭哭马弹飞了！</h1>
-        <p class="game-intro">拉弹软糯哭哭马，滞空连砸把缝反嘴弹笑！</p>
+        <div class="stamp-badge">裁缝工坊 · 错版出货</div>
+        <h1 class="game-title">反嘴小马弹飞了！</h1>
+        <p class="game-intro">拉弹反嘴小马！红心翻哭笑，按客单精准出货</p>
         <div class="mode-switch" role="group" aria-label="玩法模式切换">
           <button type="button" class="mode-tab is-active" id="btn-mode-normal" data-mode="normal" aria-pressed="true">常规返工</button>
           <button type="button" class="mode-tab" id="btn-mode-daily" data-mode="daily" aria-pressed="false">今日加急</button>
@@ -51,7 +51,7 @@
           </div>
           <div class="howto-item">
             <span class="howto-mark mark-slam">砸</span>
-            <span class="howto-txt">滞空点砸<br>嘴角翻笑</span>
+            <span class="howto-txt">砸心翻哭笑<br>按客单冲绸</span>
           </div>
           <div class="howto-item">
             <span class="howto-mark mark-aim">按</span>
@@ -63,7 +63,7 @@
           <div class="swatch-dots" id="title-skin-swatches"></div>
         </div>
         <div class="title-goal-hook" id="title-goal-hook" aria-label="下一阶段解锁目标">
-          <span class="title-prog-text" id="title-prog-text">距【柿子福马】还差 6 次砸笑</span>
+          <span class="title-prog-text" id="title-prog-text">距【柿子福马】还差 6 次翻脸</span>
           <span class="title-prog-track" aria-hidden="true">
             <span class="title-prog-fill" id="title-prog-fill"></span>
           </span>
@@ -143,7 +143,7 @@
 
         <div class="result-body-row">
           <div class="hoop-stage">
-            <canvas id="hoop-canvas" width="124" height="124" aria-label="可戳捏哭哭马绣绷"></canvas>
+            <canvas id="hoop-canvas" width="124" height="124" aria-label="可戳捏反嘴小马绣绷"></canvas>
             <span class="hoop-tip">戳一戳小马解气</span>
           </div>
 
@@ -161,7 +161,7 @@
               <strong class="tele-val" id="res-best">0</strong>
             </div>
             <div class="tele-cell">
-              <span class="tele-label">最长连笑</span>
+              <span class="tele-label">最长连砸</span>
               <strong class="tele-val" id="res-chain">0连</strong>
             </div>
           </div>
@@ -169,7 +169,7 @@
 
         <div class="medal-row" id="result-medals" aria-label="本局高光火漆微勋章"></div>
 
-        <p class="recap-note" id="result-recap">小马嘴角还反着呢！起跳后点屏直砸红心，把哭哭马弹笑！</p>
+        <p class="recap-note" id="result-recap">客人偏偏爱买委屈错版脸！起跳砸红心翻转哭笑，按红绸急单精准出货！</p>
         <p class="gap-hook" id="result-hook">再冲 6 层就能盖上【初版萌马】红章！</p>
 
         <div class="swatch-bar swatch-bar-result" aria-label="结算毛毡图鉴切换">

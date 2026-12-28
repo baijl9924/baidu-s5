@@ -10,32 +10,36 @@
       seal: '壹',
       name: '第一折 · 寒竹初试',
       shortName: '第一折',
-      hint: '向上划斩穿敌劈灯，命中续滞空，红光勿硬撞。',
+      hint: '划三刀围敌触发「三痕成阵」，命中续滞空，红光勿硬撞。',
       story: '夜雨初歇，山门古印失窃。信使提刃踏入幽篁竹径。',
       palette: { top: '#efe7d6', mid: '#e7dcc5', bottom: '#d6c8ad', mist: 'rgba(60,72,82,0.10)', rain: 0.18 },
       platforms: [
         { x: 38, y: 650, w: 374 },
-        { x: 85, y: 470, w: 280 }
+        { x: 52, y: 495, w: 130 },
+        { x: 268, y: 495, w: 130 },
+        { x: 155, y: 345, w: 140 }
       ],
       playerStart: { x: 225, y: 634 },
       waveProps: [
         [
-          { type: 'lantern', x: 226, y: 406 },
-          { type: 'jar', x: 326, y: 470 }
+          { type: 'lantern', x: 225, y: 424 },
+          { type: 'jar', x: 338, y: 650 }
         ],
         [
-          { type: 'jar', x: 164, y: 650 },
-          { type: 'lantern', x: 294, y: 544 }
+          { type: 'jar', x: 225, y: 345 },
+          { type: 'lantern', x: 225, y: 544 }
         ]
       ],
       waves: [
         [
-          { type: 'footman', x: 205, y: 452 },
-          { type: 'footman', x: 247, y: 452 },
-          { type: 'footman', x: 115, y: 452 }
+          { type: 'footman', x: 117, y: 477 },
+          { type: 'footman', x: 333, y: 477 },
+          { type: 'footman', x: 225, y: 327 }
         ],
         [
-          { type: 'footman', x: 310, y: 452 },
+          { type: 'footman', x: 117, y: 477 },
+          { type: 'footman', x: 333, y: 477 },
+          { type: 'footman', x: 225, y: 327 },
           { type: 'footman', x: 118, y: 632 },
           { type: 'footman', x: 342, y: 632 }
         ]
@@ -46,7 +50,7 @@
       seal: '贰',
       name: '第二折 · 飞矢惊鸿',
       shortName: '第二折',
-      hint: '金圈闪亮时轻点或划斩弹箭，下滑高台可落刃。',
+      hint: '箭入金圈闪亮时轻点或迎箭划斩弹反，下滑高台可落刃。',
       story: '林间机弩响动，竹梢悬着淬墨劲箭。',
       palette: { top: '#f1e5cd', mid: '#e6d4b5', bottom: '#d4bd98', mist: 'rgba(130,90,45,0.10)', rain: 0.25 },
       platforms: [
@@ -261,7 +265,7 @@
       seal: '柒',
       name: '第七折 · 残墨大将',
       shortName: '终折',
-      hint: '弹回金箭碎甲，趁墨铠破裂连续划斩。',
+      hint: '弹回金箭逐层碎甲，划「三痕成阵」罩住大将一击全破墨铠！',
       story: '山巅残亭，残墨大将手按朱砂古印，剑气搅动漫天雨云。',
       palette: { top: '#ead7c5', mid: '#dab99f', bottom: '#bc8e73', mist: 'rgba(180,58,38,0.16)', rain: 0.72 },
       isBoss: true,

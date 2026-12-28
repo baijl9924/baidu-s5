@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-25T20:56:34+0800",
+ "checked_at": "2026-12-28T10:34:51-0600",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 8,
-  "bytes": 491891,
+  "bytes": 500466,
   "digest": "c4fabe0ac92083255378de36a24166df"
  },
  "orientation": {
@@ -34,7 +34,7 @@
    {
     "api": "caches",
     "file": "js/game.js",
-    "line": 3471,
+    "line": 3515,
     "kind": "storage",
     "rights": [
      4
@@ -114,8 +114,8 @@
   "files": []
  },
  "meta": {
-  "title": "哭哭马弹飞了！",
-  "intro": "拉弹软糯哭哭马，滞空连砸把缝反嘴弹笑！",
+  "title": "反嘴小马弹飞了！",
+  "intro": "拉弹反嘴小马！红心翻哭笑，按客单精准出货",
   "source_mode": "existing",
   "confirmed_by_author": true
  },
@@ -126,8 +126,8 @@
    "mime": "image/jpeg",
    "width": 1024,
    "height": 1024,
-   "bytes": 762929,
-   "md5": "f1c190822b8b7e2302044eb61cc9d267",
+   "bytes": 276603,
+   "md5": "fe66ea04b193c2c0c4839e92a8eb29e7",
    "source": "generated",
    "status": "ok"
   },
@@ -138,8 +138,8 @@
    "mime": "image/jpeg",
    "width": 756,
    "height": 1344,
-   "bytes": 755277,
-   "md5": "227452dff6a55a6ec2e8461ad6b89a99",
+   "bytes": 259942,
+   "md5": "65b746eb81708a28e44d830baa4e07c2",
    "source": "generated",
    "status": "ok"
   },
@@ -150,8 +150,8 @@
    "mime": "image/jpeg",
    "width": 1344,
    "height": 756,
-   "bytes": 778566,
-   "md5": "7be4ada0aa6b38f047866102f80cde6d",
+   "bytes": 254127,
+   "md5": "4105d18cb83c8199b6b48afb84e1cb4c",
    "source": "generated",
    "status": "ok"
   },
@@ -161,8 +161,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 399764,
-   "md5": "9a48c88dd547047cb2a3cec0848cd5ff",
+   "bytes": 406605,
+   "md5": "21403d7243358ea7058e9bc81866c958",
    "source": "screenshot",
    "status": "ok"
   },
@@ -172,8 +172,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 295136,
-   "md5": "7e7a3ed99a884bec5ff67ea0f30b0510",
+   "bytes": 296853,
+   "md5": "4005e7bf9fbc58422739cda8c63621fa",
    "source": "screenshot",
    "status": "ok"
   }

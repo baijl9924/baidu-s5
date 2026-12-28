@@ -590,6 +590,8 @@
       bumperHits: 0,
       goldRingsPassed: 0,
       ordersCompleted: 0,
+      ribbonOrdersMatched: 0,
+      ribbonOrdersMissed: 0,
       bestComboMult: 1,
       bankedCount: 0,
       bankedTotal: 0,
@@ -645,6 +647,8 @@
   var carnivalBannerFloor = 12;
   var carnivalBannerTimer = 0;
   var carnivalBannerMax = CARNIVAL_BANNER_S;
+  var carnivalBannerText = '';
+  var carnivalBannerMatched = true;
 
   // In-Run Workshop Urgent QC Order Micro-Missions (Zero-GC, frame-driven completion stamp + short-screen auto-collapse!)
   var URGENT_ORDERS = [
@@ -1153,7 +1157,8 @@
 
     var mult = currentMult();
     var multLabel = formatMult(mult);
-    var mood = pony.frenzy ? '金线福马' : (pony.mouthTarget > 0 ? '笑笑马' : '哭哭马');
+    var faceGlyph = pony.mouthTarget > 0 ? '开心脸◡' : '委屈脸︵';
+    var mood = pony.frenzy ? ('暴走' + (pony.mouthTarget > 0 ? '◡' : '︵')) : faceGlyph;
     var pendingLive = currentPendingTotal();
     var cTxt = multLabel + ' ' + mood + (pendingLive > 0 ? (' +' + pendingLive) : '');
     if (cTxt !== _lastHudCombo) {
@@ -1350,6 +1355,8 @@
     carnivalBannerFloor = 12;
     carnivalBannerTimer = 0;
     carnivalBannerMax = CARNIVAL_BANNER_S;
+    carnivalBannerText = '';
+    carnivalBannerMatched = true;
     resetUrgentOrders();
 
     // Auto-clear desktop locked swatch hint toast when entering fresh run
@@ -1749,7 +1756,7 @@
 
     shakeMag = 6.5;
     spawnBurst(0, pony.x, pony.y, 16, 70, 220, 4.5, 8.5, 0.65, ['#FFFFFF', '#FAF0DC', '#F4E9D2']);
-    spawnPopup(pony.x, pony.y - 64, reasonText || (wasSmiling ? '劈叉打回哭哭马!' : '呜啵~ 打滑啦!'), '#FF9F8F', 1.05);
+    spawnPopup(pony.x, pony.y - 64, reasonText || (wasSmiling ? '劈叉摔回委屈脸︵!' : '呜啵~ 打滑啦!'), '#FF9F8F', 1.05);
     spawnBubble(lateralBubbleX(pony.x), pony.y - 56, '呜啵~', '#FFF5EE', '#B82118');
     syncHud();
   }
@@ -1980,15 +1987,22 @@
       onboardSlowTimer = 0;
     }
 
-    // 3. Edge-triggered frown-to-smile flip (︵ -> ◡): increment tel.smileFlips strictly on true !wasSmiling transitions!
+    // 3. Parity toggle (︵ <-> ◡) on every genuine Red-Heart Bullseye!
+    // Keeps combo & 3-hit frenzy sizzling in BOTH expressions so players control face parity for 12F customer orders without sacrificing slam flow!
     var wasSmiling = pony.mouthTarget > 0;
-    pony.setSmile(true, 1.25);
-    if (!wasSmiling) {
-      tel.smileFlips += 1;
+    var nextSmile = !wasSmiling;
+    pony.setSmile(nextSmile, 1.25);
+    tel.smileFlips += 1;
+    if (nextSmile) {
       audio.playSmileChirp();
       spawnParticle(3, pony.x - 12, pony.y - 4, -95, -210, 5.5, 0.55, '#5BC0EB');
       spawnNoteSparks(pony.x, pony.y - 16, 3, ['#FFD166', '#FFF6E0', '#FF8D76']);
-      spawnBubble(lateralBubbleX(pony.x), pony.y - 56, '啾!', '#FFF6D6', '#D83A2E');
+      spawnBubble(lateralBubbleX(pony.x), pony.y - 56, '翻笑◡!', '#FFF6D6', '#D83A2E');
+    } else {
+      audio.playWhimper();
+      spawnParticle(3, pony.x - 12, pony.y - 4, -85, -195, 6.2, 0.62, '#5BC0EB');
+      spawnParticle(3, pony.x + 12, pony.y - 4, 85, -180, 5.4, 0.58, '#8CE0FF');
+      spawnBubble(lateralBubbleX(pony.x), pony.y - 56, '翻哭︵!', '#E8F7FF', '#12537A');
     }
 
     // 4. Combo, Hot Needle 3s Combo Window (+20%), Telemetry & Score Escalation (strictly earned via genuine red-heart hits!)
@@ -2104,7 +2118,7 @@
       audio.playCardboardBurst();
       spawnBurst(1, plat.x, plat.y + 8, 18, 90, 310, 5, 11, 0.65, ['#D9A76A', '#B57F45', '#FAF0DC']);
       spawnRing(pony.x, surfaceY, 82, '#FFD166', 3.2, 0.30);
-      spawnPopup(pony.x, pony.y - 62, '纸板砸爆! 连笑×' + smileChain, '#FFD166', 1.15);
+      spawnPopup(pony.x, pony.y - 62, '纸板砸爆! ' + (nextSmile ? '笑◡' : '哭︵') + '×' + smileChain, '#FFD166', 1.15);
       spawnBubble(lateralBubbleX(pony.x), pony.y - 56, '咔嚓!', '#F6DF96', '#7D4D32');
 
       var boxAng = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 10);
@@ -2131,7 +2145,7 @@
       audio.playSteamBlast();
       spawnBurst(0, plat.x, surfaceY, 20, 80, 290, 6, 14, 0.62, ['#FFFFFF', '#E6F4F9', '#FFD166']);
       spawnRing(pony.x, surfaceY, 96, '#FFFFFF', 4, 0.34);
-      spawnPopup(pony.x, pony.y - 62, isGoldenNeedleHit ? ('金针蒸汽冲天! ×' + smileChain) : ('蒸汽冲天! 连笑×' + smileChain), '#FFF6E0', 1.2);
+      spawnPopup(pony.x, pony.y - 62, isGoldenNeedleHit ? ('金针蒸汽冲天! ×' + smileChain) : ('蒸汽冲天! ' + (nextSmile ? '笑◡' : '哭︵') + '×' + smileChain), '#FFF6E0', 1.2);
 
       var stAng = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 8);
       pendingLaunch.active = true;
@@ -2155,16 +2169,17 @@
     spawnBurst(0, pony.x, surfaceY, 14, 60, 210, 3, 6.5, 0.45, ['#FFD166', '#D83A2E', '#FAF0DC']);
     spawnNoteSparks(pony.x, surfaceY - 12, 3, ['#FFD166', '#FFE38A', '#FF785A']);
 
+    var faceTag = nextSmile ? '翻笑◡' : '翻哭︵';
     var callout = isGoldenNeedleHit
       ? (isHotNeedleHit
-        ? ('金针×热针+20%! 连笑×' + smileChain)
-        : (plat.type === 'cardboard' ? ('金针穿心 · 纸板不折! ×' + smileChain) : ('金针穿心! 暴击连笑×' + smileChain)))
+        ? ('金针×热针+20%! ' + faceTag + '×' + smileChain)
+        : (plat.type === 'cardboard' ? ('金针穿心 · 纸板不折! ×' + smileChain) : ('金针穿心! ' + faceTag + '×' + smileChain)))
       : (enteredFrenzy
-        ? (isHotNeedleHit ? ('热针狂潮+20%! 连笑×' + smileChain) : ('金线回针狂潮! 连笑×' + smileChain))
+        ? (isHotNeedleHit ? ('热针暴走+20%! ' + faceTag + '×' + smileChain) : ('缝线暴走狂潮! ' + faceTag + '×' + smileChain))
         : (isHotNeedleHit
-          ? ('热针+20%! 连笑×' + smileChain)
-          : (silkLockedNow ? ('正中红心 · 金针咬停! ×' + smileChain) : ('正中红心! 连笑×' + smileChain))));
-    spawnPopup(pony.x, pony.y - 62, callout, isHotNeedleHit ? '#FFE566' : '#FFD166', (isGoldenNeedleHit || isHotNeedleHit) ? 1.16 : 1.12);
+          ? ('热针+20%! ' + faceTag + '×' + smileChain)
+          : (silkLockedNow ? ('正中红心 · 金针咬停! ' + faceTag) : ('红心' + faceTag + '! 连砸×' + smileChain))));
+    spawnPopup(pony.x, pony.y - 62, callout, nextSmile ? (isHotNeedleHit ? '#FFE566' : '#FFD166') : '#9BE7FF', (isGoldenNeedleHit || isHotNeedleHit) ? 1.16 : 1.12);
 
     var recoilAng = findSmartRecoilAngle(pony.x, pony.y, plat.floor, 12);
     var vLaunch = Math.min(isGoldenNeedleHit ? Math.max(V_SLAM, 1080) : V_SLAM, V_CAP);
@@ -2309,7 +2324,6 @@
       comboIdx = 0;
       smileChain = 0;
       pony.frenzy = false;
-      pony.setSmile(false, 0.6);
       clearFrenzyAnchors(wasFrenzy);
       audio.setBgmIntensity(1, false);
 
@@ -2320,12 +2334,11 @@
         Storage.saveProfile(profile);
       }
     } else {
-      // Guarantee zero residual combo/frenzy desync on plain soft landing
+      // Guarantee zero residual combo/frenzy desync on plain soft landing (preserve current cry/smile face for ribbon orders!)
       if (comboIdx > 0 || smileChain > 0 || pony.frenzy) {
         comboIdx = 0;
         smileChain = 0;
         pony.frenzy = false;
-        pony.setSmile(false, 0.6);
         clearFrenzyAnchors(wasFrenzy);
         audio.setBgmIntensity(1, false);
       }
@@ -2375,7 +2388,7 @@
     }
   }
 
-  // --- 12F Red Ribbon Milestone & Plan K2 (HUD badge lights up; auto-opens on warm pincushion or anytime player taps badge!) ---
+  // --- 12F Red Ribbon Customer Order Check & Plan K2 (exact cry/smile match triggers huge order jackpot; mismatch stays forgiving!) ---
   function checkMilestoneRibbon() {
     for (var i = 0; i < level.ribbons.length; i++) {
       var rb = level.ribbons[i];
@@ -2390,9 +2403,39 @@
         audio.setCarnivalMode(true);
         pendingMilestoneQueue.push(rb.floor);
         audio.playRibbonTear();
-        spawnBurst(2, SHAFT_W * 0.5, rb.y, 28, 95, 300, 5, 9.5, 0.90, ['#D83A2E', '#FFD166', '#FAF0DC', '#FFE38A']);
-        spawnBubble(lateralBubbleX(pony.x), rb.y - 16, '咔嚓!', '#FFF6D6', '#D83A2E');
-        spawnPopup(SHAFT_W * 0.5, rb.y - 32, rb.floor + '层狂欢梯! 暖枕落袋或点改件徽章', '#FFD166', 1.08);
+
+        var isSmilingNow = pony.mouthTarget > 0;
+        var wantSmile = !!rb.wantSmile;
+        var matched = (isSmilingNow === wantSmile);
+        carnivalBannerMatched = matched;
+
+        if (matched) {
+          var orderBonus = 400 + Math.floor(rb.floor / 12) * 100;
+          score += orderBonus;
+          tel.ribbonOrdersMatched = (tel.ribbonOrdersMatched || 0) + 1;
+          tel.ordersCompleted += 1;
+          if (cushions < maxCushions) cushions += 1;
+          audio.playOrderComplete();
+          triggerScoreBankFlash();
+          spawnBankCoins(pony.x, rb.y, 10);
+          spawnBurst(2, SHAFT_W * 0.5, rb.y, 34, 100, 320, 5, 10, 0.95, wantSmile ? ['#D83A2E', '#FFD166', '#FAF0DC', '#FFE38A'] : ['#5BC0EB', '#FFD166', '#FAF0DC', '#D83A2E']);
+          stampSpotlight.timer = stampSpotlight.maxTimer;
+          stampSpotlight.title = wantSmile ? '爆单! 笑脸出货!' : '爆单! 就要哭脸!';
+          stampSpotlight.sub = wantSmile
+            ? ('客商大赞：嘴角缝得真甜! +' + orderBonus)
+            : ('老板娘：照这委屈脸加印! +' + orderBonus);
+          carnivalBannerText = '🎉 ' + rb.floor + 'F 爆单出货! ' + (wantSmile ? '笑脸◡' : '哭脸︵') + '正中客单 +' + orderBonus + '!';
+          spawnBubble(lateralBubbleX(pony.x), rb.y - 16, '爆单!', '#FFF6D6', wantSmile ? '#D83A2E' : '#12537A');
+          spawnPopup(SHAFT_W * 0.5, rb.y - 34, (wantSmile ? '笑脸客单命中 +' : '就要委屈哭脸! 爆单 +') + orderBonus, '#FFE566', 1.15);
+        } else {
+          tel.ribbonOrdersMissed = (tel.ribbonOrdersMissed || 0) + 1;
+          spawnBurst(2, SHAFT_W * 0.5, rb.y, 22, 85, 260, 4.5, 8.5, 0.80, ['#D83A2E', '#FFD166', '#FAF0DC']);
+          carnivalBannerText = wantSmile
+            ? ('😅 ' + rb.floor + 'F 客商催返工：这张还委屈着呢!')
+            : ('😅 ' + rb.floor + 'F 客商退单：太开心啦不够委屈!');
+          spawnBubble(lateralBubbleX(pony.x), rb.y - 16, '退单?!', '#FFE8DC', '#9E1B14');
+          spawnPopup(SHAFT_W * 0.5, rb.y - 34, rb.floor + 'F 剪彩狂欢! 下次按客单控哭笑赢爆单!', '#FFE699', 1.04);
+        }
         syncHud();
         return;
       }
@@ -2646,11 +2689,12 @@
     resultStampLabelEl.textContent = stampObj.label;
     resultStampSubEl.textContent = stampObj.sub;
 
-    var heading = '哭哭马掉进剪刀堆啦';
+    var heading = '反嘴小马掉进剪刀堆啦';
     if (peakFloor >= 56) heading = '绝版国宝福马诞生！';
-    else if (peakFloor >= 30) heading = '全网求返单的笑笑马！';
+    else if ((tel.ribbonOrdersMatched || 0) >= 1) heading = '错版爆单，全网求返单！';
+    else if (peakFloor >= 30) heading = '全网疯抢的错版萌马！';
     else if (peakFloor >= 12) heading = '红绸已破，手感渐入佳境！';
-    else if (tel.smileFlips >= 1) heading = '刚刚把嘴角弹笑啦！';
+    else if (tel.smileFlips >= 1) heading = '哭笑翻得越来越顺手啦！';
 
     resultHeadingEl.textContent = heading;
     resFloorEl.textContent = peakFloor + '层';
@@ -3602,6 +3646,8 @@
     // 12F / 24F / 36F Golden-Crimson Silk Carnival Banner (2.2s unfurl cleanly below top safe HUD band!)
     if (carnivalBannerTimer > 0 && appState === 'PLAYING') {
       drawCarnivalBanner();
+    } else if (appState === 'PLAYING' && stampSpotlight.timer <= 0) {
+      drawRibbonOrderCue();
     }
 
     if (stampSpotlight.timer > 0) {
@@ -3700,14 +3746,62 @@
     // Crisp gold-ivory ceremonial callout
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 ' + (isCompact ? '12.5px' : '13.5px') + ' "PingFang SC", "Microsoft YaHei", sans-serif';
-    var msg = '🎉 ' + carnivalBannerFloor + 'F 剪彩狂欢梯 · 满屏金线轴!';
+    ctx.font = '900 ' + (isCompact ? '12px' : '13px') + ' "PingFang SC", "Microsoft YaHei", sans-serif';
+    var msg = carnivalBannerText || ('🎉 ' + carnivalBannerFloor + 'F 剪彩狂欢梯 · 满屏金线轴!');
     ctx.lineWidth = 3.0;
     ctx.strokeStyle = '#59100B';
     ctx.strokeText(msg, 0, 0.5);
     ctx.fillStyle = '#FFF6D6';
     ctx.fillText(msg, 0, 0.5);
 
+    ctx.restore();
+  }
+
+  // Upcoming 12F Customer Expression Order Slip (appears 4 floors before each red ribbon so players plan parity cleanly!)
+  function drawRibbonOrderCue() {
+    var nextRb = null;
+    for (var i = 0; i < level.ribbons.length; i++) {
+      var rb = level.ribbons[i];
+      if (!rb.torn && rb.floor >= nextMilestoneFloor) {
+        nextRb = rb;
+        break;
+      }
+    }
+    if (!nextRb) return;
+    var distFloors = nextRb.floor - Math.max(currentFloor, peakFloor - 1);
+    if (distFloors > 4 || distFloors < 0) return;
+
+    var isSmilingNow = pony.mouthTarget > 0;
+    var wantSmile = !!nextRb.wantSmile;
+    var matched = (isSmilingNow === wantSmile);
+    var isCompact = view.cssW < 640;
+    var isShort = isCompact && view.cssH <= 700;
+    var cueY = isCompact ? (isShort ? 96 : 122) : 88;
+    var cx = view.cssW * 0.5;
+    var msg = nextRb.floor + 'F急单·要' + (wantSmile ? '笑脸◡' : '哭脸︵')
+      + (matched ? ' · 已对上! 保脸直冲!' : ' · 砸1次红心翻脸!');
+    var pw = Math.min(view.cssW - 24, isCompact ? 292 : 318);
+    var ph = 28;
+    var pulse = matched ? 0 : (0.5 + 0.5 * Math.sin(clockTime * 8.5));
+
+    ctx.save();
+    ctx.translate(cx, cueY);
+    ctx.fillStyle = matched
+      ? 'rgba(26, 98, 62, 0.92)'
+      : (wantSmile ? 'rgba(182, 42, 30, 0.92)' : 'rgba(20, 86, 128, 0.94)');
+    ctx.strokeStyle = matched ? '#FFE38A' : (pulse > 0.5 ? '#FFD166' : '#FFF6E0');
+    ctx.lineWidth = matched ? 2.0 : 2.3;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, 14);
+    else ctx.rect(-pw * 0.5, -ph * 0.5, pw, ph);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFF9EE';
+    ctx.font = '900 ' + (isCompact ? '11.5px' : '12.5px') + ' "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(msg, 0, 0.5);
     ctx.restore();
   }
 
@@ -4352,8 +4446,8 @@
       var alignedHeart = !!(dropCheck && dropCheck.isFreshFloor && dropCheck.onBullseye);
       var touchOnly = isTouchPrimary();
       var cueText = touchOnly
-        ? (alignedHeart ? '正对红心! 轻点屏幕砸笑!' : '空中轻点屏幕 砸中红心连笑!')
-        : (alignedHeart ? '正对红心! 点屏/按空格 砸笑!' : '空中点屏/按空格 砸中红心连笑!');
+        ? (alignedHeart ? '正对红心! 轻点砸红心翻脸!' : '空中轻点屏幕 砸红心翻哭笑!')
+        : (alignedHeart ? '正对红心! 点屏/按空格翻脸!' : '空中点屏/按空格 砸红心翻哭笑!');
       var topSafeScreenPx = view.cssW < 640 ? 124 : 88;
       var topSafeLog = topSafeScreenPx / Math.max(0.45, view.scale);
       var ty = camY + topSafeLog;

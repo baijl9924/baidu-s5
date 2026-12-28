@@ -1340,6 +1340,7 @@ function triggerRiftSlash(cx, cy, angle) {
   burstCelestialFX(cx, cy, '#5EF0DA', 18);
   burstCelestialFX(cx, cy, '#FFE488', 14);
   showCutIn('青冥裂空斩！', '裂空', true, '#5EF0DA', 0.98);
+  matchBossRitualSeal('burst', '折返裂空 · 破魔印！');
 
   const cosA = Math.cos(angle);
   const sinA = Math.sin(angle);
@@ -1536,6 +1537,7 @@ function triggerSwordVortex(cx, cy) {
   burstCelestialFX(cx, cy, '#5EF0DA', 20);
   showCutIn('周天剑涡！', '剑涡', false, '#5EF0DA', 0.92);
   spawnFloater(cx, cy - 42, '周天剑涡 · 聚斩群魔！', '#9BF9F0');
+  matchBossRitualSeal('vortex', '画圈剑涡 · 破魔印！');
 }
 
 function updateSwordVortexes(dt) {
@@ -1927,7 +1929,10 @@ function syncBossHUD(force = false) {
       tagMode = 'open';
     }
   } else if (boss.ritual && boss.ritual.active) {
-    tagText = `紫霄破劫阵 ${boss.ritual.timer.toFixed(1)}s`;
+    const req = getBossCurrentCallout(boss);
+    tagText = req
+      ? `亮印【${req.short}】 ${boss.ritual.timer.toFixed(1)}s`
+      : `紫霄破劫阵 ${boss.ritual.timer.toFixed(1)}s`;
     tagMode = 'ritual';
   } else if (boss.armor > 0) {
     tagText = '紫霄魔甲 · 须破云';
@@ -2656,10 +2661,12 @@ function spawnBoss() {
     ritual: {
       active: false,
       timer: 0,
-      maxTimer: 3.6,
+      maxTimer: 5.8,
       parryBreaks: 0,
       orbStep: 0,
       cooldown: 11.5,
+      seq: [],
+      stepIdx: 0,
       seals: [
         { alive: false, r: 25, hitFlash: 0 },
         { alive: false, r: 25, hitFlash: 0 },
@@ -2676,27 +2683,123 @@ function spawnBoss() {
   syncBossHUD(true);
 }
 
-// 太古魔尊二阶签名高潮：「紫霄破劫阵」（3.6s 紫霄天雷柱 + 左右护阵魔符 / 双弹反破阵！）
+// 魔尊亮印对诀字典：隔空手印与触屏/键鼠轨迹（画圈、折返、破云、莲盾）双向精准对应
+const BOSS_RITUAL_SIGILS = {
+  burst: {
+    kind: 'burst',
+    glyph: '破',
+    short: '破云·折返',
+    name: '青莲破云',
+    camTip: '捏指 或 折返划斩 破印！',
+    touchTip: '折返划斩 或 点「破云」破印！',
+    color: '#FFE082',
+    ring: '#FF9E44',
+  },
+  vortex: {
+    kind: 'vortex',
+    glyph: '涡',
+    short: '剑涡·画圈',
+    name: '周天剑涡',
+    camTip: '握拳聚剑 或 画圈剑涡 破印！',
+    touchTip: '画一整圈「周天剑涡」破印！',
+    color: '#7BF7EC',
+    ring: '#2EE6C8',
+  },
+  shield: {
+    kind: 'shield',
+    glyph: '盾',
+    short: '御守·莲盾',
+    name: '青莲御守',
+    camTip: '开掌御守 破印！',
+    touchTip: '点「御守」或轻点弹反破印！',
+    color: '#D8B4FF',
+    ring: '#C77DFF',
+  },
+};
+
+function getBossCurrentCallout(boss) {
+  if (!boss || !boss.ritual || !boss.ritual.active) return null;
+  const seq = boss.ritual.seq || [];
+  const idx = boss.ritual.stepIdx || 0;
+  if (idx >= seq.length) return null;
+  return BOSS_RITUAL_SIGILS[seq[idx]] || null;
+}
+
+function resetCooldownForSigil(kind) {
+  if (kind === 'burst') {
+    lotusCd = 0;
+    riftSlashCd = 0;
+  } else if (kind === 'vortex') {
+    vortexCd = 0;
+  } else if (kind === 'shield') {
+    shieldCd = 0;
+  }
+}
+
+function matchBossRitualSeal(kind, hitLabel) {
+  const boss = enemies.find((e) => e.type === 'boss' && e.ritual && e.ritual.active);
+  if (!boss) return false;
+  const req = getBossCurrentCallout(boss);
+  if (!req || req.kind !== kind) return false;
+
+  const total = boss.ritual.seq.length;
+  boss.ritual.stepIdx += 1;
+  boss.hitFlash = 0.24;
+  audio.playArmorCrack(true);
+  spawnLightningBolt(aim.x, aim.y, boss.x, boss.y);
+  spawnImpact(boss.x, boss.y + 18, { kind: 'gold', scale: 1.65, maxR: 112 });
+  burstCelestialFX(boss.x, boss.y, req.color, 26);
+  score += 460;
+  addUltCharge(16);
+  registerComboHit();
+
+  if (boss.ritual.stepIdx >= total) {
+    shatterBossRitual(boss, '以印破劫！');
+  } else {
+    // 为下一道法印顺畅清零冷却并续时 +1.3s，拒绝 CD 死锁！
+    boss.ritual.timer = Math.min(boss.ritual.maxTimer, boss.ritual.timer + 1.35);
+    const nextReq = getBossCurrentCallout(boss);
+    if (nextReq) resetCooldownForSigil(nextReq.kind);
+    if (boss.ritual.seals[0] && boss.ritual.seals[0].alive) boss.ritual.seals[0].alive = false;
+    spawnFloater(boss.x, boss.y - 68, `${hitLabel || '随印破劫！'} (${boss.ritual.stepIdx}/${total})`, req.color);
+    if (nextReq) {
+      showToast(`再结【${nextReq.name}】：${gesture.isActive() ? nextReq.camTip : nextReq.touchTip}`, 2200);
+    }
+  }
+  syncBossHUD(true);
+  syncHUD();
+  return true;
+}
+
+// 太古魔尊二阶/三阶签名高潮：「紫霄亮印 · 破劫对诀」（Boss 依次亮出手印，玩家跟随结印或画圈/折返破劫！）
 function startBossRitual(boss) {
   if (!boss || !boss.ritual || boss.ritual.active) return;
+  const isFinalStage = (boss.ritualStage || 0) >= 2;
+  const seq = isFinalStage ? ['vortex', 'burst', 'shield'] : ['burst', 'vortex'];
   boss.ritual.active = true;
-  boss.ritual.timer = 3.6;
-  boss.ritual.maxTimer = 3.6;
+  boss.ritual.timer = isFinalStage ? 7.4 : 5.8;
+  boss.ritual.maxTimer = boss.ritual.timer;
   boss.ritual.parryBreaks = 0;
   boss.ritual.orbStep = 0;
+  boss.ritual.seq = seq;
+  boss.ritual.stepIdx = 0;
   boss.ritual.seals[0].alive = true;
   boss.ritual.seals[0].hitFlash = 0;
   boss.ritual.seals[1].alive = true;
   boss.ritual.seals[1].hitFlash = 0;
-  boss.fireballTimer = 4.2;
+  boss.fireballTimer = 4.8;
+
+  // 亮印开始立刻清零首印对应技能冷却，保证公平畅爽
+  resetCooldownForSigil(seq[0]);
 
   audio.playThunderChain();
   flashColor = '#C77DFF';
   flashAlpha = 0.28;
   shakeTime = Math.max(shakeTime, 0.25);
   shakeAmp = Math.max(shakeAmp, 6.5);
-  showCutIn('紫霄破劫阵！', '二阶', true, '#D072FF', 1.15);
-  showToast('斩碎左右护阵魔符，或双弹反破紫霄阵！', 2900);
+  showCutIn('魔尊亮印！', '破劫', true, '#D072FF', 1.15);
+  const firstReq = BOSS_RITUAL_SIGILS[seq[0]];
+  showToast(`随印破劫【${firstReq.name}】：${gesture.isActive() ? firstReq.camTip : firstReq.touchTip}`, 3000);
   syncBossHUD(true);
 }
 
@@ -3244,17 +3347,12 @@ function hitEnemy(e, hitAngle, damage = 1, bonusGold = false, fromBurst = false,
         detonateArmorShatter(e.x, e.y, true);
       }
     } else {
-      e.armor = Math.max(0, e.armor - 1);
-      audio.playArmorCrack(e.armor === 0);
+      // 护甲硬免疫普通划斩：绝不靠平砍硬磨掉甲，必须使出「青莲破云 / 折返裂空 / 弹反 / 剑涡」破甲！
+      audio.playArmorCrack(false);
       shakeTime = 0.07;
       shakeAmp = 2.6;
       spawnImpact(e.x, e.y, { kind: 'gold', scale: 0.72, maxR: 38, angle: hitAngle });
-      if (e.armor === 0) {
-        e.vulnTimer = e.type === 'miniboss' ? 2.6 : 2.2;
-        spawnFloater(e.x, e.y - 26, '护甲已破 · 易伤！', '#FFE488');
-      } else {
-        spawnFloater(e.x, e.y - 26, '铛！护甲须「青莲破云」', '#FFE488');
-      }
+      spawnFloater(e.x, e.y - 26, '铛！须「破云 / 折返斩」碎甲', '#FFE488');
       burstCelestialFX(e.x, e.y, '#FFE488', 8);
       return;
     }
@@ -3421,6 +3519,9 @@ function triggerLotusBurst(tx, ty, isGold = false) {
   }
 
   const enemySnap = enemies.slice();
+  if (matchBossRitualSeal('burst', '青莲破云 · 破魔印！')) {
+    hits += 1;
+  }
   for (let i = enemySnap.length - 1; i >= 0; i--) {
     const e = enemySnap[i];
     if (!e || enemies.indexOf(e) === -1) continue;
@@ -3586,6 +3687,7 @@ function triggerLotusShield(sx, sy, fullScreenDeflect = true) {
   } else if (perfectCount === 0 && earlyCount === 0) {
     spawnFloater(sx, Math.max(150, sy - 42), '青莲剑盾护体', '#FFF2BE');
   }
+  matchBossRitualSeal('shield', '青莲御守 · 破魔印！');
   advanceGuide(2);
   syncHUD();
 }
@@ -3605,6 +3707,7 @@ function triggerFistGather(fx, fy) {
     sw.vy = Math.sin(a + Math.PI * 0.5) * 320;
   }
   spawnFloater(fx, Math.max(150, fy - 34), '剑阵归心', '#A4FFF5');
+  matchBossRitualSeal('vortex', '剑阵归心 · 破魔印！');
 }
 
 // 法诀四：「万剑归宗」
@@ -4056,15 +4159,16 @@ function updateSpiritSwords(dt) {
       const e = enemySnap[k];
       if (!e || enemies.indexOf(e) === -1) continue;
       if (e.type === 'boss') {
-        // 优先检测二阶「紫霄破劫阵」左右护阵魔符（不受魔甲格挡，御剑穿过即碎！）
+        // 亮印对诀期间普通平划飞剑不可绕过手印直接击碎魔符（防随机乱划蒙混过关！）
         if (e.ritual && e.ritual.active) {
-          for (let s = 0; s < e.ritual.seals.length; s++) {
-            if (!e.ritual.seals[s].alive) continue;
-            const sg = getBossSealGeometry(e, s);
-            if (Math.hypot(sw.x - sg.x, sw.y - sg.y) <= sg.r + (isSevenStar ? 30 : 24)) {
-              hitBossRitualSeal(e, s, '御剑碎魔符！');
-            }
+          if (Math.hypot(sw.x - e.x, sw.y - e.y) <= 92 && e.hitFlash <= 0) {
+            e.hitFlash = 0.14;
+            const req = getBossCurrentCallout(e);
+            spawnFloater(e.x, e.y - 74, req ? `随印破劫！须【${req.short}】` : '须依印破劫！', '#E8B8FF');
+            sw.vx = -sw.vx * 0.65;
+            sw.vy = -sw.vy * 0.65;
           }
+          continue;
         }
         if (e.armor > 0) {
           if (Math.hypot(sw.x - e.x, sw.y - e.y) <= 92 && e.hitFlash <= 0) {
@@ -4793,8 +4897,61 @@ function render() {
   drawLotusShield(ctx, lotusShield, elapsedTime, glowCyan, glowGold);
   drawInvulnWardRing(ctx, aim.x, aim.y, invulnTimer, elapsedTime, glowCyan, glowGold);
 
-  // 9.5 实时空间视觉指引
+  // 9.5 实时空间视觉指引 + 魔尊亮印对诀巨幅篆印提示
   drawSpatialGuides(ctx, guideState, enemies, fireballs, gesture.isActive(), gesture.isHandVisible(), elapsedTime, glowCyan, glowGold);
+  const ritualBoss = enemies.find((e) => e.type === 'boss' && e.ritual && e.ritual.active);
+  if (ritualBoss) {
+    const req = getBossCurrentCallout(ritualBoss);
+    if (req) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 9.5);
+      const total = ritualBoss.ritual.seq.length;
+      const done = ritualBoss.ritual.stepIdx;
+      const cx = DESIGN_W * 0.5;
+      const cy = Math.min(DESIGN_H * 0.44, ritualBoss.y + 114);
+      const frac = Math.max(0, Math.min(1, ritualBoss.ritual.timer / Math.max(0.1, ritualBoss.ritual.maxTimer)));
+
+      ctx.save();
+      // 外圈道门呼吸法环 + 倒计时金弧
+      ctx.fillStyle = 'rgba(10, 14, 28, 0.86)';
+      ctx.strokeStyle = req.ring;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(cx - 146, cy - 30, 292, 60, 16) : ctx.rect(cx - 146, cy - 30, 292, 60);
+      ctx.fill();
+      ctx.stroke();
+
+      // 左侧巨型发光篆印圆章
+      const sx = cx - 108;
+      ctx.beginPath();
+      ctx.arc(sx, cy, 21 + pulse * 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(24, 18, 42, 0.96)';
+      ctx.fill();
+      ctx.strokeStyle = req.color;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, cy, 25, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
+      ctx.strokeStyle = '#FFE488';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      ctx.fillStyle = req.color;
+      ctx.font = '900 22px "Songti SC", "Noto Serif SC", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(req.glyph, sx, cy + 1);
+
+      // 右侧对诀说明与步进圆点
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#FFF7DE';
+      ctx.font = '800 13.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(`魔尊亮印【${req.name}】 (${done + 1}/${total})`, cx - 76, cy - 9);
+      ctx.fillStyle = req.color;
+      ctx.font = '700 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(gesture.isActive() ? req.camTip : req.touchTip, cx - 76, cy + 11);
+      ctx.restore();
+    }
+  }
 
   // 10. 预烘焙星尘与花瓣粒子池（零 save/restore 堆叠）
   drawParticlePool(ctx, particles, PARTICLE_POOL_SIZE);

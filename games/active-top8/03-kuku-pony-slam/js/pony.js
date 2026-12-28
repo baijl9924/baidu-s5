@@ -911,6 +911,60 @@
     ctx.rotate(this.tiltAngle);
     ctx.scale(this.scaleX, this.scaleY);
 
+    // 8a. Original Workshop Identity: Cozy Cream-Gold Hand-Stitched Neckerchief + Tiny Brass Button + Cheek Star Patch
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-12.5, 13.0);
+    ctx.quadraticCurveTo(0, 17.5, 12.5, 13.0);
+    ctx.lineTo(5.6, 21.6);
+    ctx.quadraticCurveTo(0, 23.8, -5.6, 21.6);
+    ctx.closePath();
+    ctx.fillStyle = '#FAF0DC';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#241612';
+    ctx.stroke();
+
+    // Gold trim stitch along neckerchief edge
+    ctx.strokeStyle = '#E59A2B';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(-9.2, 15.2);
+    ctx.quadraticCurveTo(0, 19.6, 9.2, 15.2);
+    ctx.stroke();
+
+    // Tiny embossed brass workshop button at neckerchief knot
+    ctx.beginPath();
+    ctx.arc(0, 17.6, 2.7, 0, TWO_PI);
+    ctx.fillStyle = '#FFD166';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#5C3A16';
+    ctx.stroke();
+    ctx.fillStyle = '#5C3A16';
+    ctx.beginPath();
+    ctx.arc(-0.85, 17.6, 0.55, 0, TWO_PI);
+    ctx.arc(0.85, 17.6, 0.55, 0, TWO_PI);
+    ctx.fill();
+
+    // Tiny hand-stitched mustard felt star patch on right cheek/temple (distinct original mascot mark!)
+    ctx.translate(15.2, -5.8);
+    ctx.rotate(0.24);
+    ctx.beginPath();
+    for (var sp = 0; sp < 10; sp++) {
+      var sr = (sp % 2 === 0) ? 4.2 : 1.9;
+      var sa = -Math.PI * 0.5 + sp * (Math.PI / 5);
+      if (sp === 0) ctx.moveTo(Math.cos(sa) * sr, Math.sin(sa) * sr);
+      else ctx.lineTo(Math.cos(sa) * sr, Math.sin(sa) * sr);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#FFD166';
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = '#7A4212';
+    ctx.stroke();
+    ctx.restore();
+
     // Subtle rosy blush cheeks when smiling, shy-hugging, OR puffed-up breath-holding in Overload Red Zone!
     if (this.isOverload && this.dizzyTimer <= 0) {
       // Puffed-out cheeks ("鼓腮憋气") holding breath at full slingshot tension!

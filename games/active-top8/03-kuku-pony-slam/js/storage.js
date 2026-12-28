@@ -90,11 +90,11 @@
       cheek: 'rgba(255, 184, 130, 0.58)',
       swatch: '#E3662A',
       swatchRim: '#FFE0A3',
-      unlockDesc: '累计砸笑 6 次解锁',
+      unlockDesc: '累计砸红心翻脸 6 次解锁',
       checkUnlock: function (profile) { return profile.totalSmiles >= 6; },
       gapText: function (profile) {
         var left = Math.max(0, 6 - profile.totalSmiles);
-        return left > 0 ? '再砸笑 ' + left + ' 次解锁【柿子福马】' : '';
+        return left > 0 ? '再砸红心翻脸 ' + left + ' 次解锁【柿子福马】' : '';
       }
     },
     {
@@ -395,11 +395,11 @@
     var unlocked = p.unlockedSkins || ['vermilion'];
     var nextStamp = getNextStampForFloor(p.bestFloor || 0);
 
-    // 1. Check early 6-smile Persimmon skin vs 6F first red stamp
+    // 1. Check early 6-flip Persimmon skin vs 6F first red stamp
     if (unlocked.indexOf('persimmon') === -1) {
       var leftS = Math.max(1, 6 - (p.totalSmiles || 0));
       return {
-        text: '距【柿子福马】还差 ' + leftS + ' 次砸笑',
+        text: '距【柿子福马】还差 ' + leftS + ' 次翻脸',
         ratio: Math.min(0.98, Math.max(0, (p.totalSmiles || 0) / 6))
       };
     }
@@ -461,6 +461,9 @@
   function buildHighlightMedals(tel, peakFloor, runScore, maxSmileChain, isDaily) {
     tel = tel || {};
     var medals = [];
+    if ((tel.ribbonOrdersMatched || 0) >= 1) {
+      medals.push({ id: 'order_sniper', icon: '爆', label: '爆单神裁', tier: 'gold' });
+    }
     if ((tel.goldRingsPassed || 0) >= 1) {
       medals.push({ id: 'ring_master', icon: '环', label: '穿环大师', tier: 'gold' });
     }
@@ -474,7 +477,7 @@
       medals.push({ id: 'bumper_ace', icon: '扣', label: '铜扣弹射王', tier: 'brass' });
     }
     if ((maxSmileChain || 0) >= 3 || (tel.frenzyCount || 0) >= 1) {
-      medals.push({ id: 'smile_streak', icon: '笑', label: '连笑不停', tier: 'crimson' });
+      medals.push({ id: 'smile_streak', icon: '针', label: '缝线暴走', tier: 'crimson' });
     }
     if ((tel.ordersCompleted || 0) >= 2) {
       medals.push({ id: 'order_swift', icon: '急', label: '急件神速', tier: 'crimson' });
@@ -503,7 +506,7 @@
 
     if (medals.length === 0) {
       if ((tel.totalSlams || 0) >= 1) {
-        medals.push({ id: 'first_smile', icon: '萌', label: '初试砸笑', tier: 'crimson' });
+        medals.push({ id: 'first_smile', icon: '萌', label: '初试翻脸', tier: 'crimson' });
       } else {
         medals.push({ id: 'fresh_start', icon: '工', label: '开工见喜', tier: 'brass' });
       }
@@ -511,9 +514,15 @@
     return medals.slice(0, 3);
   }
 
-  // 18-Branch Run-Telemetry-Driven Factory QC Comedy Recaps (pure artisan humor, zero crude slang)
+  // Run-Telemetry-Driven Factory QC Comedy Recaps (pure artisan humor, zero crude slang)
   function buildTelemetryRecap(tel, runFloor, runScore) {
     tel = tel || {};
+    if ((tel.ribbonOrdersMatched || 0) >= 2) {
+      return '连中 ' + tel.ribbonOrdersMatched + ' 道红绸客单！老板娘拍案叫绝：哭笑收放自如，加急爆单全给你包了！';
+    }
+    if ((tel.ribbonOrdersMatched || 0) === 1) {
+      return '精准控脸对上红绸急单！客人举着错版反嘴小马狂夸：越委屈越可爱，赶紧再缝一车！';
+    }
     if ((tel.goldRingsPassed || 0) >= 1) {
       return '老板抽检现场凌空飞穿 ' + tel.goldRingsPassed + ' 枚金绣环！在途倍率直冲云霄，全车间起立鼓掌！';
     }
@@ -537,13 +546,13 @@
       return '单局徒手砸爆 ' + tel.cardboardSmashes + ' 张瓦楞纸板！老板以为缝纫车间混进了拆迁队！';
     }
     if (tel.steamBlasts >= 2) {
-      return '连吃 ' + tel.steamBlasts + ' 发黄铜蒸汽熨斗助推，哭哭马正式封号「车间蒸汽特快」！';
+      return '连吃 ' + tel.steamBlasts + ' 发黄铜蒸汽熨斗助推，反嘴小马正式封号「车间蒸汽特快」！';
     }
     if (tel.overloads >= 1) {
       return '拉弹太猛把缝线崩到原地大喘气！这手劲比义乌老师傅的脚踏缝纫机还足！';
     }
     if (tel.frenzyCount >= 2) {
-      return '连开 ' + tel.frenzyCount + ' 次金线福马狂潮，全车间缝反的嘴都被你砸成了绝版月牙笑！';
+      return '连开 ' + tel.frenzyCount + ' 次缝线暴走狂潮，委屈脸和开心脸切得比川剧变脸还丝滑！';
     }
     if (tel.cushionSaves >= 2) {
       return '托底软棉枕硬生生兜住你 ' + tel.cushionSaves + ' 条马命，棉絮满天飞还在往上窜！';
@@ -564,7 +573,7 @@
       return '熟练使出 ' + tel.aimSquashLaunches + ' 次触底慢镜选向，每一发抛物线都像拿裁缝尺量过！';
     }
     if (tel.wallBoosts >= 2) {
-      return '借胡桃木金丝弹边连蹬 ' + tel.wallBoosts + ' 脚冲天，哭哭马直接变身车间飞檐走壁侠！';
+      return '借胡桃木金丝弹边连蹬 ' + tel.wallBoosts + ' 脚冲天，反嘴小马直接变身车间飞檐走壁侠！';
     }
     if (tel.lostUnbanked >= 500) {
       return '痛失 ' + tel.lostUnbanked + ' 分在途倍率，心在滴血！下把攒到 ×3 就找黄软枕先落袋！';
@@ -572,14 +581,14 @@
     if (tel.smileFlips >= 3 || runFloor >= 12) {
       var multTxt = (tel.bestComboMult || 1) % 1 === 0 ? String(tel.bestComboMult || 1) : (tel.bestComboMult || 1).toFixed(1);
       if ((tel.smileFlips || 0) >= 1) {
-        return '把哭哭马从哭翻笑 ' + tel.smileFlips + ' 回，最高挂出 ×' + multTxt + ' 牛皮吊牌，老板连夜加急返单！';
+        return '把反嘴小马哭笑翻转了 ' + tel.smileFlips + ' 回，最高挂出 ×' + multTxt + ' 牛皮吊牌，冲红绸前记得看客单要哭还是笑！';
       }
       return '一路轻落稳扎稳打冲上 ' + runFloor + ' 层，稳如老裁缝走暗线，下把试着空中点砸冲高倍！';
     }
     if (tel.totalSlams >= 1) {
-      return '刚把缝反嘴角弹出了笑弧！下把试试空中按住触底慢镜选向，连笑冲破 12 层红绸！';
+      return '红心每砸一次都会翻转哭笑脸！12 层红绸客人点名要委屈哭脸，算好次数冲过去直接爆单！';
     }
-    return '小马嘴角还反着呢！起跳后在空中轻点屏幕直砸红心，一击把哭哭马弹成笑笑马！';
+    return '客人偏偏爱买委屈错版脸！起跳后点屏砸红心翻转哭笑，按红绸客单精准出货！';
   }
 
   // Prioritized Next-Milestone Gap Hook motivating immediate "One More Run" (concise, zero 1-char widows!)
