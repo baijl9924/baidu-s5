@@ -766,7 +766,7 @@
     }
 
     // Layer 3: 玻璃器皿、水体、抛物水流、固定件与光学器件
-    function drawOpticalDevices(ctx, level, state, trace, selectedIdx, time) {
+    function drawOpticalDevices(ctx, level, state, trace, selectedIdx, time, ui) {
       var i, item, pos;
 
       var statics = level.statics || [];
@@ -801,7 +801,10 @@
           drawWaterBall(ctx, level, pos.x, pos.y, item.radius || 38, filled, isSel, trace, time);
         } else if (item.kind === 'glassTank') {
           var tFill = !!state[item.fillKey];
-          drawGlassPrismTank(ctx, pos.x, pos.y, item, tFill, isSel, time);
+          var wFrac = item.levelKey
+            ? (state[item.levelKey] || 0)
+            : (ui && ui.tankLevels && ui.tankLevels[item.fillKey] !== undefined ? ui.tankLevels[item.fillKey] : (tFill ? 1 : 0));
+          drawGlassPrismTank(ctx, pos.x, pos.y, item, tFill, isSel, time, wFrac);
         } else if (item.kind === 'bottle') {
           drawBottleAndStream(ctx, item, state, trace, isSel, time);
         } else if (item.kind === 'valve') {
@@ -819,6 +822,96 @@
           drawWindChime(ctx, pos.x, pos.y, chimeLit, time);
         }
       }
+    }
+
+    // 开场玻璃水壶：搁板静置 -> 移到槽口倾倒 -> 放回
+    function drawIntroPitcher(ctx, level, state, ui, time) {
+      var p = level.pitcher;
+      var k = ui.introPour || 0;
+      var e = k * k * (3 - 2 * k);
+      var tank = level.items[0];
+      var x = p.x + (tank.x + 66 - p.x) * e;
+      var y = p.y - 26 + (tank.y - 122 - (p.y - 26)) * e;
+      var ang = -1.12 * Math.max(0, (e - 0.35) / 0.65);
+      var left = ui.introWater;
+
+      if (ui.introStream > 0.02) {
+        var lipX = x - 19 * Math.cos(ang) - (-21) * Math.sin(ang);
+        var lipY = y - 19 * Math.sin(ang) + (-21) * Math.cos(ang);
+        var half = tank.leg * 0.5 + 8;
+        var topY = tank.y + half - 2 - (half * 2 - 8) * (state.in_level || 0);
+        var sw = 5.2 * ui.introStream;
+        var endX = lipX - 9;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(122, 210, 228, 0.78)';
+        ctx.lineWidth = sw + Math.sin(time * 26) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(lipX, lipY);
+        ctx.quadraticCurveTo(endX, lipY + 3, endX, lipY + 20);
+        ctx.lineTo(endX + Math.sin(time * 19) * 0.6, topY);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(236, 253, 255, 0.72)';
+        ctx.lineWidth = sw * 0.3;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(226, 252, 255, 0.7)';
+        ctx.lineWidth = 1.2;
+        for (var r = 0; r < 2; r++) {
+          var rp = (time * 2.4 + r * 0.5) % 1;
+          ctx.beginPath();
+          ctx.ellipse(endX, topY, 4 + rp * 15, 1.4 + rp * 2.6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      // 把手
+      ctx.strokeStyle = 'rgba(196, 232, 226, 0.82)';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(17, 1, 11, -1.25, 1.35);
+      ctx.stroke();
+      // 壶身
+      function body() {
+        ctx.beginPath();
+        ctx.moveTo(-20, -23);
+        ctx.quadraticCurveTo(-12, -14, -17, 3);
+        ctx.quadraticCurveTo(-20, 20, -13, 26);
+        ctx.lineTo(13, 26);
+        ctx.quadraticCurveTo(20, 20, 17, 3);
+        ctx.quadraticCurveTo(13, -12, 15, -23);
+        ctx.closePath();
+      }
+      body();
+      ctx.fillStyle = 'rgba(206, 236, 230, 0.20)';
+      ctx.fill();
+      // 壶内水面始终保持物理水平
+      if (left > 0.02) {
+        ctx.save();
+        body();
+        ctx.clip();
+        ctx.rotate(-ang);
+        ctx.fillStyle = 'rgba(82, 190, 214, 0.62)';
+        var wy = 26 - 38 * left - 8 * e;
+        ctx.fillRect(-44, wy, 88, 90);
+        ctx.fillStyle = 'rgba(228, 252, 255, 0.85)';
+        ctx.fillRect(-44, wy, 88, 1.6);
+        ctx.restore();
+      }
+      body();
+      ctx.strokeStyle = 'rgba(214, 242, 236, 0.92)';
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-11, -4);
+      ctx.quadraticCurveTo(-14, 10, -10, 18);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function drawMirrorShape(ctx, cx, cy, halfLen, angDeg, isSel, isFixed) {
@@ -975,7 +1068,7 @@
       ctx.restore();
     }
 
-    function drawGlassPrismTank(ctx, cx, cy, item, filled, isSel, time) {
+    function drawGlassPrismTank(ctx, cx, cy, item, filled, isSel, time, waterFrac) {
       var leg = item.leg || 56;
       var half = leg * 0.5;
       var pad = 8;
@@ -989,8 +1082,8 @@
       ctx.fillStyle = 'rgba(186, 222, 214, 0.09)';
       ctx.fillRect(boxL, boxT, boxR - boxL, boxB - boxT);
 
-      if (filled) {
-        var waterTop = boxT + 6;
+      if (waterFrac > 0.01) {
+        var waterTop = boxB - 2 - (boxB - boxT - 8) * waterFrac;
         ctx.fillStyle = 'rgba(72, 184, 208, 0.44)';
         ctx.beginPath();
         ctx.moveTo(boxL + 1, boxB - 1);
@@ -1004,7 +1097,8 @@
 
         // 下半水体深色层次（零每帧渐变分配）
         ctx.fillStyle = 'rgba(34, 120, 148, 0.22)';
-        ctx.fillRect(boxL + 1, cy, boxR - boxL - 2, boxB - cy - 1);
+        var deepTop = Math.max(cy, waterTop + 3);
+        if (deepTop < boxB - 1) ctx.fillRect(boxL + 1, deepTop, boxR - boxL - 2, boxB - deepTop - 1);
 
         // 明亮水体弯月面波纹线
         ctx.strokeStyle = 'rgba(220, 252, 255, 0.88)';
@@ -1021,7 +1115,7 @@
         for (var bi = 0; bi < 3; bi++) {
           var bFrac = (time * 0.35 + bi * 0.33) % 1;
           var bbx = boxL + 12 + ((bi * 21 + 7) % Math.max(18, Math.round(boxR - boxL - 22)));
-          var bby = boxB - 6 - bFrac * (boxB - waterTop - 12);
+          var bby = boxB - 6 - bFrac * Math.max(0, boxB - waterTop - 12);
           ctx.beginPath();
           ctx.arc(bbx, bby, 1.6 + (bi % 2) * 0.6, 0, Math.PI * 2);
           ctx.fill();
@@ -1061,7 +1155,7 @@
         ctx.lineWidth = 1.3;
       } else {
         ctx.strokeStyle = 'rgba(255, 250, 226, 0.96)';
-        ctx.lineWidth = 2.8;
+        ctx.lineWidth = item.bare ? 5.4 : 2.8;
       }
       ctx.stroke();
       ctx.setLineDash([]);
@@ -1069,6 +1163,11 @@
       ctx.strokeStyle = isSel ? PAL.brassHi : (filled ? '#86dce8' : PAL.glassEdge);
       ctx.lineWidth = isSel ? 2.6 : 1.6;
       ctx.strokeRect(boxL, boxT, boxR - boxL, boxB - boxT);
+
+      if (item.bare) { // 开场只留玻璃与水，不画铜栓和状态牌
+        ctx.restore();
+        return;
+      }
 
       // 侧边注放水铜栓
       var vx = boxR + 5;
@@ -2731,8 +2830,8 @@
         if (!exists) validHits.push(ph);
       }
 
-      // 0. L1-L12 非剧透柔和虚线光锥指引（3.2 秒淡入淡出，绝不直报精确度数）
-      if (anim.hintTimer > 0 && level.hint && level.hint.cones && !ui.peekingClear) {
+      // 0. L1-L12 第三层线索：柔和虚线光锥指引（淡入淡出，绝不直报精确度数）
+      if (anim.hintTimer > 0 && ui.hintShowCones && level.hint && level.hint.cones && !ui.peekingClear) {
         var hAlpha = Math.min(1, anim.hintTimer / 0.55) * (0.76 + 0.24 * Math.sin(time * 4.5));
         ctx.save();
         for (i = 0; i < level.hint.cones.length; i++) {
@@ -2811,7 +2910,7 @@
       }
 
       // 0C. 自由光影窗台专属：左侧窗棂可调入射阳光滑轨与角度刻度弧
-      if (level.isSandbox && level.sources && level.sources[0] && !ui.peekingClear) {
+      if (level.isSandbox && !level.isIntro && level.sources && level.sources[0] && !ui.peekingClear) {
         var sbSrc = level.sources[0];
         var sbAngRad = sbSrc.dirDeg * DEG;
         var srcSel = !!ui.sourceSelected;
@@ -3443,9 +3542,10 @@
       ctx.setTransform(s, 0, 0, s, view.offsetX * view.dpr, view.offsetY * view.dpr);
 
       // Layer 3: 玻璃器皿、水体、水流与光学器件
-      drawOpticalDevices(ctx, level, state, trace, ui.selectedIdx, time);
+      drawOpticalDevices(ctx, level, state, trace, ui.selectedIdx, time, ui);
       // Layer 4: 复古博物版画摆件与动态受光金边
       drawTargetsAndHazards(ctx, level, state, trace, anim, ui, time);
+      if (level.pitcher) drawIntroPitcher(ctx, level, state, ui, time);
       // Layer 5: 统一柔光晕/水波焦散 + 48 颗零 GC 丁达尔浮尘 + 通关星尘（第 2 次 lighter 合批，全帧 <= 2 次）
       updateAndDrawDust(ctx, trace, dt, time);
       // Layer 6: 法线虚线 -> 自适应黄铜刻度环与旋钮 -> 精简去重角度胶囊 -> 防遮挡读数气泡

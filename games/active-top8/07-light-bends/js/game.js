@@ -138,6 +138,9 @@
   var telGoalEl = document.getElementById('tel-goal');
 
   var titleOverlay = document.getElementById('title-overlay');
+  var btnPour = document.getElementById('btn-pour');
+  var titleRevealEl = document.getElementById('title-reveal');
+  var titleActionsEl = document.getElementById('title-actions');
   var modalLevels = document.getElementById('modal-levels');
   var modalJournal = document.getElementById('modal-journal');
   var modalClear = document.getElementById('modal-clear');
@@ -245,6 +248,26 @@
       if (btnResumeClear) btnResumeClear.style.top = (safeTop + 8) + 'px';
     }
 
+    // 开场舞台留白：桌面与手机横屏走左右双栏，竖屏按 667p/844p 自适应上下安全区
+    if (appMode === 'title') {
+      if (isDesktop) {
+        safeLeft = 16;
+        safeRight = Math.round(cssW * 0.40);
+        safeTop = 24;
+        safeBottom = 28;
+      } else if (isMobileLandscape) {
+        safeLeft = 8;
+        safeRight = Math.round(cssW * 0.43);
+        safeTop = 8;
+        safeBottom = 8;
+      } else {
+        safeLeft = 8;
+        safeRight = 8;
+        safeTop = cssH <= 700 ? 128 : 154;
+        safeBottom = cssH <= 700 ? 152 : 168;
+      }
+    }
+
     var safeW = Math.max(160, cssW - safeLeft - safeRight);
     var safeH = Math.max(200, cssH - safeTop - safeBottom);
     var scale = Math.min(safeW / STAGE_W, safeH / STAGE_H);
@@ -258,6 +281,7 @@
     view.scale = scale;
     view.offsetX = safeLeft + (safeW - STAGE_W * scale) * 0.5;
     view.offsetY = safeTop + (safeH - STAGE_H * scale) * 0.5;
+    positionPourCue();
     if (toastEl && toastEl.classList.contains('is-hint') && toastEl.classList.contains('show')) {
       positionHintBanner();
     }
@@ -365,6 +389,11 @@
     l1SlotPulse: 0,
     l1KnobPulse: 0,
     hintFocusIdx: -1,
+    hintShowCones: false,
+    introPour: 0,    // 水壶位姿 0 静置 .. 1 倾倒
+    introStream: 0,  // 水柱粗细 0..1
+    introWater: 1,   // 壶内余水 0..1
+    tankLevels: {},  // 正篇玻璃槽平滑水位动画
     peekingClear: false,
     postcardCaption: '',
     postcardStats: '',
@@ -620,6 +649,108 @@
     }
   }
 
+  // ==================== 5A. 开场「倒水破镜」 ====================
+  var intro = { target: 0, phase: 'idle', t: 0, revealed: false };
+
+  function positionPourCue() {
+    if (!btnPour || appMode !== 'title') return;
+    btnPour.style.left = (view.offsetX + 134 * view.scale) + 'px';
+    btnPour.style.top = (view.offsetY + 86 * view.scale) + 'px';
+  }
+
+  function enterIntro() {
+    appMode = 'title';
+    intro.target = 0;
+    intro.phase = 'idle';
+    intro.t = 0;
+    intro.revealed = false;
+    uiOverlay.introPour = 0;
+    uiOverlay.introStream = 0;
+    uiOverlay.introWater = 1;
+    uiOverlay.tankLevels = {};
+    activeLevel = LevelsMod.createIntroLevel();
+    state = cloneState(activeLevel.initialState);
+    selectedIdx = -1;
+    lastSandboxChimeMask = 0;
+    if (btnPour) btnPour.classList.remove('is-gone');
+    if (titleRevealEl) {
+      titleRevealEl.textContent = '点一下水壶倒水，看镜子怎么变透明';
+      titleRevealEl.classList.remove('is-on');
+    }
+    if (titleActionsEl) {
+      titleActionsEl.classList.toggle('is-on', Object.keys(progress.stars).length > 0);
+    }
+    renderer.invalidateBg();
+    resizeViewport();
+    retraceAndSyncUI();
+  }
+
+  function pourIntro() {
+    if (appMode !== 'title') return;
+    audio.unlock();
+    if (intro.phase !== 'idle') return;
+    blurActiveControl();
+    if (btnPour) btnPour.classList.add('is-gone');
+    intro.target = state.in_water ? 0 : 1;
+    intro.phase = intro.target ? 'lift' : 'drain';
+    intro.t = 0;
+    if (!intro.target) audio.playWaterPour(false);
+  }
+
+  function setIntroWater(on) {
+    state.in_water = on;
+    retraceAndSyncUI();
+    if (!on) {
+      if (titleRevealEl) {
+        titleRevealEl.textContent = '放水后，玻璃斜边又变回镜子了';
+        titleRevealEl.classList.remove('is-on');
+      }
+      return;
+    }
+    triggerMiracleFlash(156, 204);
+    intro.revealed = true;
+    if (titleRevealEl) {
+      titleRevealEl.textContent = '镜子没动，一倒水就变透明了！';
+      titleRevealEl.classList.add('is-on');
+    }
+    if (titleActionsEl) titleActionsEl.classList.add('is-on');
+  }
+
+  function updateIntro(dt) {
+    intro.t += dt;
+    if (intro.phase === 'lift') {
+      uiOverlay.introPour = Math.min(1, intro.t / 0.42);
+      if (intro.t >= 0.42) {
+        intro.phase = 'pour';
+        intro.t = 0;
+        audio.playWaterPour(true);
+      }
+    } else if (intro.phase === 'pour') {
+      var u = Math.min(1, intro.t / 1.15);
+      state.in_level = u;
+      uiOverlay.introWater = 1 - u;
+      uiOverlay.introStream = Math.min(1, u * 9, (1 - u) * 7);
+      // 水面漫过光与斜边的交点，镜面才失效
+      if (u >= 0.5 && !state.in_water) setIntroWater(true);
+      if (u >= 1) { intro.phase = 'back'; intro.t = 0; }
+    } else if (intro.phase === 'back') {
+      uiOverlay.introStream = 0;
+      uiOverlay.introPour = Math.max(0, 1 - intro.t / 0.45);
+      if (intro.t >= 0.45) intro.phase = 'idle';
+    } else if (intro.phase === 'drain') {
+      var d = Math.min(1, intro.t / 0.8);
+      state.in_level = 1 - d;
+      uiOverlay.introWater = d;
+      if (d >= 0.5 && state.in_water) setIntroWater(false);
+      if (d >= 1) {
+        intro.phase = 'idle';
+        if (btnPour) btnPour.classList.remove('is-gone');
+      }
+    }
+    traceResult.mainTargetHit = !!state.in_water; // 光穿过玻璃后照亮绿萝
+    anim.charge += ((state.in_water ? 1 : 0) - anim.charge) * Math.min(1, dt * 5);
+  }
+
   function loadLevel(idx) {
     currentLevelIdx = Optics.clamp(idx, 0, LevelsMod.LEVELS.length - 1);
     activeLevel = LevelsMod.LEVELS[currentLevelIdx];
@@ -664,6 +795,16 @@
     anim.miracleFlash = 0;
     uiOverlay.detentFlash = 0;
     uiOverlay.hintFocusIdx = -1;
+    uiOverlay.hintShowCones = false;
+    uiOverlay.tankLevels = {};
+    if (activeLevel && activeLevel.items) {
+      for (var ti = 0; ti < activeLevel.items.length; ti++) {
+        var tk = activeLevel.items[ti];
+        if (tk.kind === 'glassTank' && tk.fillKey) {
+          uiOverlay.tankLevels[tk.fillKey] = state[tk.fillKey] ? 1 : 0;
+        }
+      }
+    }
     uiOverlay.sourceSelected = false;
     uiOverlay.l1SlotPulse = (appMode === 'playing' && activeLevel.id === 1) ? 1.0 : 0;
     uiOverlay.l1KnobPulse = (appMode === 'playing' && activeLevel.id === 1) ? 1.0 : 0;
@@ -678,8 +819,7 @@
     sandboxBar.classList.add('hidden');
     if (btnHint) {
       btnHint.classList.toggle('hidden', !activeLevel.hint);
-      btnHint.classList.remove('is-active', 'is-nudge');
-      btnHint.classList.toggle('is-subtle', activeLevel.id <= 5);
+      btnHint.classList.remove('is-active', 'is-nudge', 'is-subtle');
     }
     if (btnMaster) {
       btnMaster.classList.remove('hidden');
@@ -2291,6 +2431,14 @@
       return;
     }
 
+    if (appMode === 'title') {
+      if ((e.key === ' ' || e.key === 'Enter') && !(e.target && e.target.closest && e.target.closest('button'))) {
+        e.preventDefault();
+        pourIntro();
+      }
+      return;
+    }
+
     if ((e.key === 'z' || e.key === 'Z') && activeLevel && activeLevel.isSandbox && !hasOpenModal() && !uiOverlay.peekingClear) {
       if (!e.altKey) {
         e.preventDefault();
@@ -2701,6 +2849,11 @@
   }
 
   // 按钮事件绑定
+  titleOverlay.addEventListener('click', function (e) {
+    if (titleActionsEl && titleActionsEl.contains(e.target)) return;
+    pourIntro();
+  });
+
   btnStart.addEventListener('click', function () {
     audio.unlock();
     audio.playWoodTap();
@@ -2796,22 +2949,20 @@
       audio.unlock();
       audio.playPageFlip();
       hintUsedThisLevel = true;
-      hintStage = Math.min(2, hintStage + 1);
-      anim.hintTimer = 3.2;
+      // 三层渐进线索：1 看现象 -> 2 指出该动哪件 -> 3 完整做法 + 光锥
+      hintStage = Math.min(3, hintStage + 1);
       btnHint.classList.remove('is-subtle', 'is-nudge');
       btnHint.classList.add('is-active');
-      if (hintStage === 1) {
-        anim.hintFocusTimer = 0;
-        uiOverlay.hintFocusIdx = -1;
-        showToast(activeLevel.hint.text, 'hint', 3400);
-      } else {
-        var fIdx = resolveHintFocusIdx();
-        uiOverlay.hintFocusIdx = fIdx;
-        anim.hintFocusTimer = 3.6;
-        var fName = (fIdx >= 0 && activeLevel.items[fIdx]) ? activeLevel.items[fIdx].name : '';
-        var msg2 = fName ? ('优先调「' + fName + '」：' + activeLevel.hint.text) : activeLevel.hint.text;
-        showToast(msg2, 'hint', 3800);
-      }
+      var fIdx = hintStage >= 2 ? resolveHintFocusIdx() : -1;
+      var fName = (fIdx >= 0 && activeLevel.items[fIdx]) ? activeLevel.items[fIdx].name : '';
+      var msg = hintStage === 1 ? (activeLevel.hint.observe || activeLevel.hint.text)
+        : (hintStage === 2 ? ('先动动「' + fName + '」') : activeLevel.hint.text);
+      var holdSec = hintStage === 1 ? 5.6 : (hintStage === 2 ? 4.4 : 8.5);
+      anim.hintTimer = holdSec;
+      anim.hintFocusTimer = fIdx >= 0 ? holdSec : 0;
+      uiOverlay.hintFocusIdx = fIdx;
+      uiOverlay.hintShowCones = hintStage === 3;
+      showToast('【线索 ' + hintStage + '/3】' + msg, 'hint', holdSec * 1000);
     });
   }
 
@@ -3191,7 +3342,21 @@
     }
 
     var renderDt = dt;
-    if (appMode === 'clearing') {
+    if (appMode !== 'title' && activeLevel && activeLevel.items && uiOverlay.tankLevels) {
+      // 正篇/自由窗台玻璃槽平滑水位过渡动画
+      for (var tl = 0; tl < activeLevel.items.length; tl++) {
+        var tItem = activeLevel.items[tl];
+        if (tItem.kind === 'glassTank' && tItem.fillKey && !tItem.levelKey) {
+          var targetLvl = state[tItem.fillKey] ? 1 : 0;
+          var curLvl = uiOverlay.tankLevels[tItem.fillKey];
+          if (curLvl === undefined) curLvl = targetLvl;
+          uiOverlay.tankLevels[tItem.fillKey] = curLvl + (targetLvl - curLvl) * Math.min(1, dt * 8.5);
+        }
+      }
+    }
+    if (appMode === 'title') {
+      updateIntro(dt);
+    } else if (appMode === 'clearing') {
       // 通关 0.55s 星尘绽放按真实墙钟时间（带上限 0.18s 保护）稳定推进，确保软渲染与低端机丝滑一致
       var bloomDt = Math.min(0.18, Math.max(0.001, rawFrameMs / 1000));
       renderDt = Math.min(0.10, bloomDt);
@@ -3448,7 +3613,6 @@
 
   if (progress.muted) audio.setMuted(true);
   updateMuteBtn();
-  resizeViewport();
-  loadLevel(0);
+  enterIntro();
   startLoop();
 })();

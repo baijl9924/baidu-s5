@@ -16,8 +16,9 @@
       timeLabel: '晨光微熹',
       title: '阁楼第一缕光',
       shortTitle: '一 · 镜面反射',
-      mission: '沿木槽挪镜并轻旋角度，避开橘猫把斜阳送给桌底绿萝',
+      mission: '把斜阳送给桌底的绿萝，别晃醒橘猫',
       hint: {
+        observe: '镜子转一点点，反射光会转两倍。先看光落在哪。',
         text: '先沿斜木槽将圆镜移出搁板阴影，再轻旋镜面借两倍角绕过橘猫照亮绿萝',
         focusItem: 'm1',
         cones: [
@@ -77,8 +78,9 @@
       timeLabel: '晨光微熹',
       title: '窗台焦斑悬案',
       shortTitle: '二 · 水球聚光',
-      mission: '调高窗圆镜并滑移水球，护住旧报纸，聚光转起铜风车',
+      mission: '让铜风车转起来，别把旧报纸烤焦',
       hint: {
+        observe: '装满水的圆球像放大镜，光会在球背后聚成一个小亮点。',
         text: '先调高窗镜把平行斜阳引入满水圆球，再沿槽滑球让球背焦斑避开报纸转起风车',
         focusItem: 'm1',
         cones: [
@@ -149,8 +151,9 @@
       timeLabel: '晨光微熹',
       title: '倒水变透明的镜子',
       shortTitle: '三 · 全反射开关',
-      mission: '引光入玻璃砖槽，巧借清水改变全反射，点亮水晶八音盒',
+      mission: '点亮最底下的水晶八音盒，别晃到窗沿的白鸽',
       hint: {
+        observe: '玻璃的斜边，空着时像镜子，泡进水里就变透明。两个槽不必一样。',
         text: '先旋圆镜平送光进干放上槽借全反射下折，再给下槽注水破全反射照亮八音盒',
         focusItem: 'm1',
         cones: [
@@ -241,8 +244,9 @@
       timeLabel: '正午明窗',
       title: '拐弯的水柱光纤',
       shortTitle: '四 · 水流光纤',
-      mission: '引光进水瓶进光窗，调节水压把弯折阳光锁进苔藓瓶',
+      mission: '照亮桌角的苔藓瓶，别让水溅到插座',
       hint: {
+        observe: '光钻进水柱后会贴着水一路弯下去；水柱弯得太急，光就漏出来。',
         text: '先调窗边圆镜平射进水瓶进光窗，再拉高水压让水柱平缓，靠全反射锁光入苔藓',
         focusItem: 'm1',
         cones: [
@@ -317,8 +321,9 @@
       timeLabel: '正午明窗',
       title: '缸底捞不着的铜钥匙',
       shortTitle: '五 · 浅水虚像',
-      mission: '旋转圆镜顺浅水虚像方向照去，借光路可逆命中真钥匙，切忌直瞄真钥匙惊醒河豚',
+      mission: '照亮缸底的铜钥匙，别吵醒旁边的河豚',
       hint: {
+        observe: '光碰到水面会拐弯；试着点一下换水栓，对比有水和放水时钥匙在哪。',
         text: '斜光入水会向法线弯折，直瞄真钥匙反会偏左惊醒河豚；按光路可逆抬平圆镜，顺着浅水虚像方向照去即可折射命中真钥匙',
         focusItem: 'm1',
         cones: [
@@ -389,8 +394,9 @@
       timeLabel: '正午明窗',
       title: '暗房红光守护',
       shortTitle: '六 · 棱镜色散',
-      mission: '旋三棱镜拆开七彩光，移黑卡只放红光入暗箱、蓝光喂藻',
+      mission: '暗箱只收红光，水藻只要蓝光，别让相纸曝光',
       hint: {
+        observe: '白光穿过三棱镜会散成一排颜色，红光和蓝光落在不同的高度。',
         text: '先旋三棱镜经宽镜展开红绿蓝彩带，再移黑卡只拦中间绿光，放红入箱、蓝喂藻',
         focusItem: 'p1',
         cones: [
@@ -463,8 +469,9 @@
       timeLabel: '午后蜜阳',
       title: '抹去水面刺眼反光',
       shortTitle: '七 · 偏振消眩光',
-      mission: '找准水面偏振角配墨镜去眩光，再调柔光轻拂喜阴幽兰',
+      mission: '让画卷上的白光消失，再给幽兰一点柔光',
       hint: {
+        observe: '水面反光在某个角度会变得特别“整齐”，墨镜这时才能把它整个挡掉。',
         text: '开法线调主镜让水面反折近垂直，墨镜正交消白雾，检偏片转至半透柔光养幽兰',
         focusItem: 'm1',
         cones: [
@@ -553,8 +560,9 @@
       timeLabel: '午后蜜阳',
       title: '阁楼潜望镜',
       shortTitle: '八 · 双镜潜望',
-      mission: '调好双面圆镜接力折光，绕过双层木梁把斜阳送给绿萝',
+      mission: '让高窗的光绕过木梁，照到绿萝',
       hint: {
+        observe: '一面镜子只能让光拐一次弯，这里需要拐两次。',
         text: '把上下两面圆镜调至互相平行：高窗光先垂直下穿窄井，再由底镜平直折向绿萝',
         focusItem: 'm1',
         cones: [
@@ -626,8 +634,9 @@
       timeLabel: '午后蜜阳',
       title: '虹桥分茶',
       shortTitle: '九 · 副镜分色',
-      mission: '旋三棱镜分光并用副镜引路，红光护相纸、蓝光养水藻',
+      mission: '一束白光，两位客人：暗箱要红光，水藻要蓝光',
       hint: {
+        observe: '三棱镜把颜色分开后，不同颜色可以各走各的路。',
         text: '先旋三棱镜让红光落上右侧收红角镜，再轻调左侧折色副镜挑蓝光送进水藻瓶',
         focusItem: 'p1',
         cones: [
@@ -701,8 +710,9 @@
       timeLabel: '暮色鎏金',
       title: '一光分两路',
       shortTitle: '十 · 半透分束',
-      mission: '用分束片把斜阳一分为二，协同水球与圆镜齐亮双目标',
+      mission: '只有一束光，却要转起风车，又照亮绿萝',
       hint: {
+        observe: '分束片让一半光穿过去，另一半弹走，两路光可以分开调。',
         text: '透射光穿满水圆球聚热转风车，调分束片送反射支路到桌角镜，越橘猫照亮绿萝',
         focusItem: 'bs1',
         cones: [
@@ -789,8 +799,9 @@
       timeLabel: '暮色鎏金',
       title: '双境破镜记',
       shortTitle: '十一 · 折反串联',
-      mission: '巧用注水破全反射与鱼缸折射，避开白鸽河豚亮八音盒',
+      mission: '照亮沉在水底的八音盒，别惊动白鸽和河豚',
       hint: {
+        observe: '水在这里做两件事：让镜子变透明，也让光在水面拐弯。',
         text: '先给上层玻璃槽注水破全反射避白鸽，再借鱼缸水面折射把光偏左绕河豚亮八音盒',
         focusItem: 'tankA',
         cones: [
@@ -893,8 +904,9 @@
       timeLabel: '暮色鎏金',
       title: '夕阳老阁楼四重奏',
       shortTitle: '十二 · 光学合奏',
-      mission: '统筹分光、水槽、水柱与偏振，齐亮老阁楼四件珍藏',
+      mission: '让阁楼里的四件珍藏同时亮起来',
       hint: {
+        observe: '四件珍藏各有各的光路。先亮一件，再管下一件。',
         text: '上路棱镜分光、黑卡拦绿；下路水槽注水贯通，稳水压锁光入苔藓、检偏半透养兰',
         focusItem: 'p1',
         cones: [
@@ -1182,9 +1194,43 @@
     };
   }
 
+  // 开场「倒水破镜」：平射光 + 一块玻璃 + 一壶水，玩家只需点一下
+  function createIntroLevel() {
+    return {
+      id: 0,
+      isSandbox: true,
+      isIntro: true,
+      presetKey: '',
+      timeOfDay: 'afternoon',
+      timeLabel: '午后蜜阳',
+      title: '倒水破镜',
+      shortTitle: '开场',
+      mission: '',
+      evalMode: 'sandbox',
+      shelves: [
+        { y: 142, x1: 226, x2: 334 },
+        { y: 270, x1: 268, x2: 342 },
+        { y: 416, x1: 18, x2: 342 }
+      ],
+      sources: [{ x: 16, y: 204, dirDeg: 0, rayCount: 1, spacing: 0 }],
+      items: [
+        { id: 'in_t1', name: '玻璃砖水槽', kind: 'glassTank', railType: 'fixed', x: 156, y: 204, leg: 88, orient: 'down', fillKey: 'in_water', fillDefault: false, levelKey: 'in_level', bare: true, rotatable: false, movable: false, toggleWater: true },
+        { id: 'in_ch1', name: '玻璃风铃', kind: 'chimeTarget', railType: 'fixed', x: 156, y: 344, r: 18, rotatable: false, movable: false }
+      ],
+      statics: [],
+      targets: [{ kind: 'pothos', name: '北向绿萝', x: 304, y: 244, r: 26 }],
+      hazards: [],
+      chime: null,
+      pitcher: { x: 262, y: 142 },
+      initialState: { in_water: false, in_level: 0 },
+      verifiedSolution: {}
+    };
+  }
+
   return {
     LEVELS: LEVELS,
     SANDBOX_PRESETS: SANDBOX_PRESETS,
-    createSandboxLevel: createSandboxLevel
+    createSandboxLevel: createSandboxLevel,
+    createIntroLevel: createIntroLevel
   };
 }));
