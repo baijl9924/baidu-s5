@@ -4861,7 +4861,7 @@
       var below = cy > hy;
 
       ctx.save();
-      ctx.globalAlpha = o.a * clamp(o.age * 8, 0, 1);
+      ctx.globalAlpha = o.a * clamp(0.28 + o.age * 7, 0, 1);
       ctx.translate(cx, cy);
       ctx.scale(pop, pop);
       ctx.translate(-cx, -cy);
@@ -5555,16 +5555,16 @@
       var cy0 = guideY + ghH + 17;
       ctx.font = '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.fillStyle = '#1b2224';
-      ctx.fillText('• 左键点空水丢米  • 拖拽/右键划过爆涡', ix + 10, cy0);
-      ctx.fillText('• 点/划金环捞活人  • 伪人旁丢米拆穿', ix + 10, cy0 + 24);
+      ctx.fillText('• 左键点水丢米试探 & 聚蓝鱼', ix + 10, cy0);
+      ctx.fillText('• 认出躲米/人话活人点击捞起，划水清蓝鱼', ix + 10, cy0 + 24);
       ctx.fillStyle = '#2e6d71';
-      ctx.fillText('键位: WASD移位  空格丢米  K划水  1-3选签', ix + 10, cy0 + 50);
+      ctx.fillText('键位: WASD移位  空格丢米/捞鱼  K划水  1-3选签', ix + 10, cy0 + 50);
       ctx.fillText('快捷: P暂停  M静音', ix + 10, cy0 + 74);
     } else {
       var rows = [
-        { tag: '点空水', bg: '#2056c2', fg: '#fffdf4', desc: '丢白米聚蓝鱼，同点续米升级' },
-        { tag: '直线划', bg: '#1b4349', fg: '#fffdf4', desc: '划过鱼团爆涡（右键直划）' },
-        { tag: '点金环', bg: '#c45616', fg: '#fffdf4', desc: '落单活人即入篓，防误捞伪人' }
+        { tag: '点空水', bg: '#2056c2', fg: '#fffdf4', desc: '丢白米聚蓝鱼，同时试探锦鲤反应' },
+        { tag: '直线划', bg: '#1b4349', fg: '#fffdf4', desc: '划过蓝鱼团爆涡清屏（右键直划）' },
+        { tag: '点锦鲤', bg: '#c45616', fg: '#fffdf4', desc: '认出真活人点击入篓，捞错扣眼力' }
       ];
       var ry = guideY + ghH + 10;
       var rowStep = guideH >= 220 ? 35 : 29;
@@ -5858,19 +5858,22 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#1b2224';
       ctx.font = '800 ' + (compact ? 12.5 : 13.5) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
-      var goalTxt = def.hasBoss
-        ? '本波目标：震碎扩音环 · 破塘王瓷甲'
-        : ('本波目标：捞起 ' + def.koiQuota + ' 条金环真活人');
+      var goalTxt = sim.tur
+        ? ('第' + sim.wave + '塘线索：' + (def.tip || '丢米看反应'))
+        : ('本波目标：捞起 ' + def.koiQuota + ' 条真活人');
       ctx.fillText(goalTxt, ix + 12, bodyY + 10);
 
       ctx.fillStyle = '#3d4a4c';
       ctx.font = '700 ' + (compact ? 12 : 13) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('• 过波赠竹签，双签可激起共振奇效', ix + 12, bodyY + 10 + lineStep);
-      ctx.fillText('• 水位 ≥72% 触发「险沸 ×' + rbShow + ' 分」', ix + 12, bodyY + 10 + lineStep * 2);
+      ctx.fillText('• 丢米看水痕与动作：抢米/同步/绕圈皆是假', ix + 12, bodyY + 10 + lineStep);
+      ctx.fillText('• 过塘赠竹签强化爆涡清蓝鱼，防溢塘失守', ix + 12, bodyY + 10 + lineStep * 2);
       if (!compact) {
         ctx.fillStyle = '#c43726';
         ctx.font = '800 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText('• 一划同时爆涡+捞活人＝清浊双绝!', ix + 12, bodyY + 10 + lineStep * 3);
+        var livesNow = sim.tur ? sim.tur.lives : 3;
+        var livesMax = sim.tur ? sim.tur.maxLives : 3;
+        var dots = '●●●'.slice(0, livesNow) + '○○○'.slice(0, Math.max(0, livesMax - livesNow));
+        ctx.fillText('• 剩余眼力 ' + dots + '｜看走眼全体下潜洗牌', ix + 12, bodyY + 10 + lineStep * 3);
       }
     }
 
@@ -6203,11 +6206,15 @@
     g.textBaseline = 'middle';
     g.fillText('青瓷水产 · 图灵清塘局 · 现场存证小票', 34, 44);
 
+    var acc = (payload && typeof payload.turAccuracy === 'number') ? payload.turAccuracy : (sim.turAccuracy ? sim.turAccuracy() : 0);
+    var headMain = sim.tur
+      ? ('活人辨别率 ' + acc + '% · ' + (win ? '五塘清平' : ('止步第 ' + wave + ' 塘')))
+      : (win ? '满月封王 · 清塘大吉' : ('第 ' + wave + ' 波沸溢 · 惜败收竿'));
     g.fillStyle = '#1b2224';
-    g.font = '900 28px ' + FONT_SERIF;
-    g.fillText(win ? '满月封王 · 清塘大吉' : ('第 ' + wave + ' 波沸溢 · 惜败收竿'), 34, 76);
+    g.font = '900 26px ' + FONT_SERIF;
+    g.fillText(headMain, 34, 76);
 
-    var sealTxt = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : '溢塘';
+    var sealTxt = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : (sim.tur && sim.tur.lives <= 0 ? '看花眼' : '溢塘');
     g.save();
     g.translate(W - 72, 62);
     g.rotate(-0.14);
@@ -6317,12 +6324,19 @@
     var sGap = 10;
     var sW = Math.floor((W - 68 - sGap) / 2);
     var sH = 36;
-    var statRows = [
-      { k: '本塘总分', v: score.toLocaleString('zh-CN') + ' 分' },
-      { k: '捞起活人', v: stats.koiRescued + ' 条' },
-      { k: '最高连吞', v: stats.maxSwallow + ' 条' },
-      { k: '拆穿伪人', v: stats.fakesExposed + ' 次' }
-    ];
+    var statRows = sim.tur
+      ? [
+        { k: '本塘总分', v: score.toLocaleString('zh-CN') + ' 分' },
+        { k: '捞起活人', v: stats.koiRescued + ' 位' },
+        { k: '一眼识人', v: (sim.tur.oneLook || 0) + ' 次' },
+        { k: '看走眼', v: (sim.tur.wrong || 0) + ' 次' }
+      ]
+      : [
+        { k: '本塘总分', v: score.toLocaleString('zh-CN') + ' 分' },
+        { k: '捞起活人', v: stats.koiRescued + ' 条' },
+        { k: '最高连吞', v: stats.maxSwallow + ' 条' },
+        { k: '拆穿伪人', v: stats.fakesExposed + ' 次' }
+      ];
     for (var si = 0; si < statRows.length; si++) {
       var col = si % 2;
       var row = Math.floor(si / 2);

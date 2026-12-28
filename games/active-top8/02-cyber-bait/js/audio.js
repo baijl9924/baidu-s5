@@ -1568,6 +1568,53 @@
     }
   };
 
+  // 第 4/5 塘开口说话听觉彩蛋：机器人 0.36s 处 262Hz 固定平调方波 vs 活人 0.78s 处高低起伏温暖三角波
+  CyberPondAudio.prototype.playTurTalk = function () {
+    if (!this._throttle('turTalk', 600) || !this._canSpawnVoice(4)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    var i;
+    for (i = 0; i < 4; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var bt = now + 0.36 + i * 0.068;
+      var bo = ctx.createOscillator();
+      var bf = ctx.createBiquadFilter();
+      var bg = ctx.createGain();
+      bo.type = 'square';
+      bo.frequency.setValueAtTime(262, bt);
+      bf.type = 'lowpass';
+      bf.frequency.setValueAtTime(980, bt);
+      bg.gain.setValueAtTime(0.0001, bt);
+      bg.gain.linearRampToValueAtTime(0.028, bt + 0.004);
+      bg.gain.exponentialRampToValueAtTime(0.0008, bt + 0.044);
+      bo.connect(bf);
+      bf.connect(bg);
+      bg.connect(this.sfxBus);
+      bo.start(bt);
+      bo.stop(bt + 0.052);
+      this._trackNode(bo, [bf, bg]);
+    }
+    for (i = 0; i < 4; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var vt = now + 0.76 + i * (0.088 + Math.random() * 0.032);
+      var vf0 = 220 + Math.random() * 185;
+      var vf1 = vf0 * (0.85 + Math.random() * 0.30);
+      var vo = ctx.createOscillator();
+      var vg = ctx.createGain();
+      vo.type = 'triangle';
+      vo.frequency.setValueAtTime(vf0, vt);
+      vo.frequency.exponentialRampToValueAtTime(vf1, vt + 0.075);
+      vg.gain.setValueAtTime(0.0001, vt);
+      vg.gain.linearRampToValueAtTime(0.052, vt + 0.007);
+      vg.gain.exponentialRampToValueAtTime(0.0008, vt + 0.088);
+      vo.connect(vg);
+      vg.connect(this.sfxBus);
+      vo.start(vt);
+      vo.stop(vt + 0.098);
+      this._trackNode(vo, [vg]);
+    }
+  };
+
   // 伪人开口冒 AI 味气泡时的极轻量机械平调嘟声（严格节流，不抢 BGM）
   CyberPondAudio.prototype.playFakeChatter = function () {
     if (!this._throttle('fakeChatter', 900) || !this._canSpawnVoice(2)) return;

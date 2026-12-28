@@ -2853,7 +2853,11 @@
         E4: this.getEssenceLevel('E4')
       },
       activeResonances: this.activeResonances.slice(),
-      rescuedPersonas: this.rescuedPersonas.slice()
+      rescuedPersonas: this.rescuedPersonas.slice(),
+      turAccuracy: this.turAccuracy ? this.turAccuracy() : 0,
+      turWrong: this.tur ? this.tur.wrong : 0,
+      turOneLook: this.tur ? this.tur.oneLook : 0,
+      turLives: this.tur ? this.tur.lives : 0
     });
   };
 
@@ -3791,7 +3795,7 @@
       }
 
       e.phase += dt * 7.5;
-      if (e.sayTimer > 0) {
+      if (e.sayTimer > 0 && !(e.sayWait > 0)) {
         e.sayTimer = Math.max(0, e.sayTimer - dt);
       }
 

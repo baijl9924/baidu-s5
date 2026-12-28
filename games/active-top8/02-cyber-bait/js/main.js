@@ -577,6 +577,8 @@
       audio.playFakeMisscoop();
     } else if (name === 'fakeChatter') {
       audio.playFakeChatter();
+    } else if (name === 'turTalk') {
+      audio.playTurTalk();
     } else if (name === 'titleBait') {
       audio.playBaitDrop(1);
     } else if (name === 'pufferArm') {
@@ -788,7 +790,8 @@
     if (count === 0) {
       var ph = document.createElement('span');
       ph.className = 'tray-chip-empty';
-      ph.textContent = '过波赠签 · 双签可激共振';
+      var curDef = sim.getWaveDef ? sim.getWaveDef(sim.wave) : null;
+      ph.textContent = (sim.tur && curDef && curDef.tip) ? curDef.tip : '过波赠签 · 双签可激共振';
       traySlipChips.appendChild(ph);
     }
   }
@@ -807,10 +810,10 @@
       if (pickSeal) pickSeal.textContent = '精粹';
       pickTip.textContent = '任选一枚精粹即时强化，为后程沸塘积蓄势能！' + keySuffix;
     } else if (isFinalRes) {
-      pickEyebrow.textContent = '第 ' + payload.waveCompleted + ' 波通关 · 决战满月塘王';
+      pickEyebrow.textContent = '第 ' + payload.waveCompleted + ' 塘通关 · 决战第五塘满月终试';
       if (pickTitle) pickTitle.textContent = '决战竹签 · 三选一';
       if (pickSeal) pickSeal.textContent = '决战';
-      pickTip.textContent = '塘王将至！择「★ 可成共振」激活双签奇效迎战满月！' + keySuffix;
+      pickTip.textContent = '终试将至！择「★ 可成共振」强化清蓝鱼火力迎战满月！' + keySuffix;
     } else {
       pickEyebrow.textContent = allOwned
         ? ('第 ' + payload.waveCompleted + ' 波通关 · 精粹升阶')
@@ -913,11 +916,15 @@
     var bounty = payload.bounty || sim.evaluateBounties(payload.outcome);
     var honor = payload.honorTitle || sim.evaluateRunTitle(payload.outcome, bounty.stars);
     var mut = payload.mutator || sim.getMutator();
-    resultEyebrow.textContent = (win ? '满月塘王已破' : ('第 ' + payload.wave + ' 波沸溢'))
-      + (mut && mut.id !== 'standard' ? (' · ' + mut.name) : '') + ' · 今日清塘水产战报';
-    resultTitle.textContent = win ? '满月封王 · 清塘大吉' : '鱼灾溢塘 · 惜败收竿';
+    var acc = (typeof payload.turAccuracy === 'number') ? payload.turAccuracy : (sim.turAccuracy ? sim.turAccuracy() : 0);
+    var lostEyes = !!(sim.tur && sim.tur.lives <= 0);
+    resultEyebrow.textContent = (win ? '五塘鉴真圆满' : (lostEyes ? ('第 ' + payload.wave + ' 塘看走眼出局') : ('第 ' + payload.wave + ' 塘蓝鱼沸溢')))
+      + (mut && mut.id !== 'standard' ? (' · ' + mut.name) : '') + ' · 活人鉴定战报';
+    resultTitle.textContent = sim.tur
+      ? ('活人辨别率 ' + acc + '%')
+      : (win ? '满月封王 · 清塘大吉' : '鱼灾溢塘 · 惜败收竿');
     if (resultHonor) resultHonor.textContent = '「' + honor.title + '」';
-    resultSeal.textContent = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : '溢塘';
+    resultSeal.textContent = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : (lostEyes ? '看花眼' : '溢塘');
     polaroidCaption.textContent = sim.snapshotCaption || '沸塘实拍 · 现场存证';
 
     applyBountyStamp(starCrown, bounty.items[0]);
@@ -945,9 +952,9 @@
     }
 
     statScore.textContent = payload.score.toLocaleString('zh-CN');
-    statKoi.textContent = payload.stats.koiRescued + ' 条';
-    statSwallow.textContent = payload.stats.maxSwallow + ' 条';
-    statFake.textContent = payload.stats.fakesExposed + ' 次';
+    statKoi.textContent = payload.stats.koiRescued + ' 位';
+    statSwallow.textContent = (sim.tur ? (sim.tur.oneLook || 0) + ' 次' : (payload.stats.maxSwallow + ' 条'));
+    statFake.textContent = (sim.tur ? (sim.tur.wrong || 0) + ' 次' : (payload.stats.fakesExposed + ' 次'));
 
     renderOwnedChips(resultSlips);
     if (resultPersonas) {
@@ -976,9 +983,9 @@
     renderer.paintPolaroidTo(polaroidCanvas);
 
     if (resultActions) {
-      resultActions.classList.toggle('is-victory', win);
+      resultActions.classList.toggle('is-victory', win && !sim.tur);
     }
-    if (win) {
+    if (win && !sim.tur) {
       btnEndless.classList.remove('is-hidden');
     } else {
       btnEndless.classList.add('is-hidden');
@@ -989,11 +996,16 @@
     if (sim.mode !== 'playing') return;
     var def = sim.getWaveDef(sim.wave);
     var mut = sim.getMutator();
-    var wText = 'W' + sim.wave + ' · ' + def.shortName + (mut && mut.id !== 'standard' ? ('·' + mut.short) : '');
+    var wText = sim.tur
+      ? (def.shortName + (mut && mut.id !== 'standard' ? ('·' + mut.short) : ''))
+      : ('W' + sim.wave + ' · ' + def.shortName + (mut && mut.id !== 'standard' ? ('·' + mut.short) : ''));
     var sText = sim.score + '分 · ×' + sim.multiplier;
+    var eyeDots = sim.tur
+      ? (' · 眼力 ' + '●●●'.slice(0, sim.tur.lives) + '○○○'.slice(0, Math.max(0, sim.tur.maxLives - sim.tur.lives)))
+      : '';
     var kText = def.hasBoss && !sim.endlessMode
       ? '塘王战'
-      : ('活人 ' + sim.waveKoiRescued + '/' + def.koiQuota);
+      : ('活人 ' + sim.waveKoiRescued + '/' + def.koiQuota + eyeDots);
     var rbText = sim.flood >= 72 ? ('险沸×' + sim.getRiskBoilMult().toFixed(1)) : '';
 
     if (hudCache.wave !== wText) {
