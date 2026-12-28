@@ -61,6 +61,94 @@
     { x: 332, y: 450, r: 28, phase: 5.1, hasBud: true }
   ];
 
+  // R4 校园/日常活人档案（每局洗牌不重复）
+  var HUMAN_PERSONAS = [
+    ['小组作业组长', '群里就我一个活人。'],
+    ['赶早八的', '人到了，魂还在宿舍。'],
+    ['写论文的', '致谢写完了，正文还没开始。'],
+    ['食堂排队的', '排二十分钟，到我就剩青椒。'],
+    ['戴耳机的', '没在放歌，就是不想说话。'],
+    ['图书馆占座的', '位子给室友占的，他没来。'],
+    ['背单词的', '背到第三遍 abandon 了。'],
+    ['打印店老板', '又是你啊，还是双面？'],
+    ['抢课的', '网页卡了，我也卡了。'],
+    ['第一次离家的', '我妈问吃了没，我说吃了。'],
+    ['隔壁床', '别开灯，我没睡，在想事。'],
+    ['社团招新的', '学长是我，今年大五了。'],
+    ['拿错外卖的', '谁点的？真香，对不起。'],
+    ['修电脑的学长', '你先重启一下。'],
+    ['寝室长', '所以垃圾到底谁倒？'],
+    ['替人答到的', '点到我时，我喊了两声到。'],
+    ['喂猫的', '不是我养的，是它自己来的。'],
+    ['夜班保安大叔', '又翻墙？慢点。'],
+    ['社恐', '你能先挂电话吗？'],
+    ['毕业那天的', '再看一眼宿舍就走。'],
+    ['最后走的', '灯是我关的。'],
+    ['新生', '请问三教到底在哪？']
+  ];
+  var DRAGON_PERSONA = ['满月金龙 · 最后一条', '……你也是活人吧？'];
+
+  // 三档 AI 味伪人冒泡话术（W1-2 说明书腔 / W3-4 营销号腔 / W5+ 滴水不漏空话）
+  var AI_BOT_LINES = [
+    [
+      '作为一条鱼，我乐意解答',
+      '以下是关于鱼塘的三点',
+      '总的来说，值得期待',
+      '时间管理有四个象限',
+      '很高兴和您探讨鱼塘',
+      '我是一条友好的鱼'
+    ],
+    [
+      '活人感，狠狠拿捏住',
+      '家人们，这塘绝绝子',
+      '是活人呀宝，互关吗',
+      '评论区扣 1 领取好运',
+      '沉浸式摸鱼天花板来了',
+      '谁懂啊，主打一个真诚'
+    ],
+    [
+      '当然是活人啦，哈哈',
+      '是的，我是真实的人',
+      '味道可以，会再来',
+      '一切都挺顺利的',
+      '祝大家都开开心心',
+      '生活需要一点仪式感'
+    ]
+  ];
+
+  // 误捞伪人时的客服自动回复
+  var AI_BOT_AUTOREPLY = [
+    '已转人工，前方排队 999 位',
+    '亲，在的呢～',
+    '感谢投喂，已自动回复',
+    '您好，请问有什么可以帮您',
+    '哈哈哈说得太对了',
+    '收到收到收到'
+  ];
+
+  // 伪人被白米钓出原形时的破防台词
+  var AI_BOT_EXPOSE_LINES = [
+    '别抓，我只是模型微调过',
+    '哎呀，人设面具掉了',
+    '系统提示：伪装已超时',
+    '这白米太香，真没忍住'
+  ];
+
+  function shuffleArray(arr) {
+    var out = arr.slice();
+    for (var i = out.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  }
+
+  function pickOne(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
   function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
   }
@@ -284,6 +372,11 @@
     this.bossSonicRings = [];
     this.stamps = [];
     this.rescuedKoi = [];
+    this.rescuedPersonas = [];
+    this.personaDeck = shuffleArray(HUMAN_PERSONAS);
+    this.koiCoatCursor = 0;
+    this.livePersonaBanner = { timer: 0, maxTimer: 2.8, role: '', line: '', isDragon: false };
+    this.titleUserTapTimer = 0;
 
     this.ownedSlips = [];
     this.essenceLevels = { E1: 0, E2: 0, E3: 0, E4: 0 };
@@ -364,17 +457,53 @@
   };
 
   CyberPondSim.prototype._seedTitlePond = function () {
-    for (var i = 0; i < 8; i++) {
-      this.spawnEntity('blue', randRange(76, POND_W - 76), randRange(44, 96));
+    for (var i = 0; i < 6; i++) {
+      this.spawnEntity('blue', randRange(44, POND_W - 44), randRange(48, 170));
     }
-    for (var j = 0; j < 8; j++) {
-      this.spawnEntity('blue', randRange(76, POND_W - 76), randRange(384, 438));
+    for (var j = 0; j < 6; j++) {
+      this.spawnEntity('blue', randRange(44, POND_W - 44), randRange(270, 415));
     }
-    this.spawnEntity('koi', 66, 76);
-    this.spawnEntity('koi', 292, 412);
-    this.titleDemoTimer = 0.45;
+    // 5 条不同国风花色柔性锦鲤在全屏画报大字间穿行（红白 / 大正三色 / 丹顶 / 昭和 / 山吹黄金）
+    var spots = [
+      [88, 126, 0.22],
+      [268, 152, 2.85],
+      [152, 226, -0.35],
+      [246, 286, 2.45],
+      [112, 332, 0.42]
+    ];
+    for (var k = 0; k < spots.length; k++) {
+      var koi = this.spawnEntity('koi', spots[k][0], spots[k][1]);
+      koi.angle = spots[k][2];
+      koi.vx = Math.cos(koi.angle) * 44;
+      koi.vy = Math.sin(koi.angle) * 44;
+      koi.koiCoat = k;
+      koi.koiSeed = (k + 1) * 173 + 29;
+      for (var s = 0; s < koi.spine.length; s++) {
+        koi.spine[s].x = koi.x - Math.cos(koi.angle) * s * 4.2;
+        koi.spine[s].y = koi.y - Math.sin(koi.angle) * s * 4.2;
+      }
+    }
+    this.titleDemoTimer = 0.85;
     this.titleDemoCycle = 0;
-    this.spawnRipple(180, 240, 88, 'rgba(247,251,255,0.35)', 1.5);
+    this.titleUserTapTimer = 0;
+    this.spawnRipple(180, 220, 88, 'rgba(247,251,255,0.35)', 1.5);
+  };
+
+  // 允许玩家在标题页直接点水丢把白米逗鱼玩
+  CyberPondSim.prototype.titleTap = function (rawX, rawY) {
+    if (this.mode !== 'title') return false;
+    var x = clamp(rawX, 28, POND_W - 28);
+    var y = clamp(rawY, 34, POND_H - 34);
+    this.titleUserTapTimer = 3.2;
+    this.titleDemoTimer = 0;
+    if (this.baits.length >= 3) {
+      this.baits[0].alive = false;
+      this.baits.shift();
+    }
+    this._createBait(x, y, 1, 0, false, 0);
+    this.spawnRipple(x, y, 56, 'rgba(255, 253, 244, 0.72)', 2.1);
+    this.emit('titleBait', { x: x, y: y });
+    return true;
   };
 
   CyberPondSim.prototype.startGame = function () {
@@ -799,6 +928,8 @@
       shieldTimer: 0,
       sweatPhase: 0,
       isDragonKoi: !!(extra && extra.isDragonKoi),
+      koiCoat: (this.koiCoatCursor++) % 5,
+      koiSeed: Math.floor(Math.random() * 90000) + 100,
       spine: [],
 
       // Puffer specific
@@ -825,6 +956,9 @@
       stareTimer: 0,
       targetBaitId: 0,
       mockTimer: 0,
+      say: '',
+      sayTimer: 0,
+      sayCooldown: randRange(1.0, 2.4),
 
       // Boss specific
       armor: 3,
@@ -847,8 +981,8 @@
     };
 
     if (type === 'koi') {
-      for (var s = 0; s < 5; s++) {
-        e.spine.push({ x: x - Math.cos(ang) * s * 6, y: y - Math.sin(ang) * s * 6 });
+      for (var s = 0; s < 11; s++) {
+        e.spine.push({ x: x - Math.cos(ang) * s * 4.2, y: y - Math.sin(ang) * s * 4.2 });
       }
     }
 
@@ -1591,13 +1725,15 @@
       this.flood = Math.min(100, this.flood + 7);
       this.scoopStallTimer = Math.max(this.scoopStallTimer, 0.5);
       fakeHit.fakeState = 'mocking';
-      fakeHit.mockTimer = 1.4;
+      fakeHit.mockTimer = 1.65;
+      fakeHit.say = pickOne(AI_BOT_AUTOREPLY);
+      fakeHit.sayTimer = 1.8;
       fakeHit.vx = (fakeHit.x < POND_W * 0.5 ? 1 : -1) * 135;
       fakeHit.vy = -85;
       this.shakeTimer = 0.2;
       this.shakeMag = 4;
       this.spawnFloatingText(fakeHit.x, fakeHit.y - 18, '误捞假货！+7%水位', '#e04a24', 1.05);
-      this.emit('fakeMisscoop', {});
+      this.emit('fakeMisscoop', { reply: fakeHit.say });
       return;
     }
 
@@ -2084,12 +2220,23 @@
       this.feverTimer = Math.min(8.5, this.feverTimer + 1.2);
     }
 
+    var persona = koi.isDragonKoi
+      ? DRAGON_PERSONA
+      : (this.personaDeck.length > 0 ? this.personaDeck.pop() : pickOne(HUMAN_PERSONAS));
+    this.rescuedPersonas.push(persona);
+    this.livePersonaBanner.role = persona[0];
+    this.livePersonaBanner.line = persona[1];
+    this.livePersonaBanner.isDragon = !!koi.isDragonKoi;
+    this.livePersonaBanner.timer = this.livePersonaBanner.maxTimer;
+
     this.rescuedKoi.push({
       angle: Math.random() * Math.PI * 2,
       orbitR: randRange(12, 34),
       speed: randRange(0.7, 1.35) * (Math.random() < 0.5 ? 1 : -1),
       phase: Math.random() * Math.PI * 2,
-      isDragon: !!koi.isDragonKoi
+      isDragon: !!koi.isDragonKoi,
+      koiCoat: koi.koiCoat || 0,
+      persona: persona
     });
     this.basketSplashTimer = 0.75;
 
@@ -2100,7 +2247,7 @@
       var a = (i / 16) * Math.PI * 2;
       this.spawnParticle(koi.x, koi.y, Math.cos(a) * randRange(45, 115), Math.sin(a) * randRange(45, 115), randRange(2.5, 4.8), i % 2 === 0 ? '#ffd147' : '#ff6b1a', 0.65, 'petal');
     }
-    this.emit('koiRescue', { multiplier: this.multiplier, isDragon: !!koi.isDragonKoi, totalRescued: this.rescuedKoi.length });
+    this.emit('koiRescue', { multiplier: this.multiplier, isDragon: !!koi.isDragonKoi, totalRescued: this.rescuedKoi.length, persona: persona });
 
     if (this.guide && this.guide.enabled) {
       this.guide.rescued = true;
@@ -2208,6 +2355,8 @@
       this.spawnParticle(fake.x, fake.y, Math.cos(a) * spd, Math.sin(a) * spd, randRange(3.2, 5.6), col, randRange(0.58, 0.96), 'foil');
     }
 
+    fake.say = pickOne(AI_BOT_EXPOSE_LINES);
+    fake.sayTimer = 1.4;
     this.spawnStamp(fake.x, fake.y - 12, '假的！', '#c43726');
     this.spawnFloatingText(fake.x, fake.y + 20, (isBlindbox ? '盲盒双倍赏！+' : '现原形！+') + pts, '#ffd147', 1.05);
 
@@ -2703,7 +2852,8 @@
         E3: this.getEssenceLevel('E3'),
         E4: this.getEssenceLevel('E4')
       },
-      activeResonances: this.activeResonances.slice()
+      activeResonances: this.activeResonances.slice(),
+      rescuedPersonas: this.rescuedPersonas.slice()
     });
   };
 
@@ -2754,6 +2904,9 @@
     if (this.basketSplashTimer > 0) this.basketSplashTimer = Math.max(0, this.basketSplashTimer - dt);
     if (this.ladleShake > 0) this.ladleShake = Math.max(0, this.ladleShake - dt);
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+    if (this.livePersonaBanner && this.livePersonaBanner.timer > 0) {
+      this.livePersonaBanner.timer = Math.max(0, this.livePersonaBanner.timer - dt);
+    }
     if (this.bannerTimer <= 0 && this.pendingFakeIntroId > 0) {
       this._activateFakeSpotlight(this.pendingFakeIntroId);
     }
@@ -2902,56 +3055,59 @@
       if (this.strokeFadeTimer <= 0) this.strokeTrail = [];
     }
 
-    // Silent live attract loop in the visible top/bottom pond margins around the title card:
-    // drop white rice -> blue bots swarm -> calligraphic swipe -> swirling whirlpool clears bots!
-    this.titleDemoTimer += dt;
-    var isBottom = (this.titleDemoCycle % 2) === 0;
-    var demoX = isBottom ? 204 : 156;
-    var demoY = isBottom ? 416 : 64;
+    // Silent live attract loop around the calligraphic water title (yields smoothly when user taps water to feed!)
+    if (this.titleUserTapTimer > 0) {
+      this.titleUserTapTimer = Math.max(0, this.titleUserTapTimer - dt);
+    } else {
+      this.titleDemoTimer += dt;
+      var isBottom = (this.titleDemoCycle % 2) === 0;
+      var demoX = isBottom ? 238 : 122;
+      var demoY = isBottom ? 318 : 112;
 
-    if (this.titleDemoTimer >= 0.7 && this.titleDemoTimer < 2.25 && this.baits.length === 0 && this.vortices.length === 0) {
-      this._createBait(demoX, demoY, 1, 0, false, 0);
-    } else if (this.titleDemoTimer >= 2.25 && this.baits.length > 0) {
-      var db = this.baits[0];
-      db.alive = false;
-      this.baits = [];
-      this.strokeTrail = [];
-      for (var si = 0; si <= 6; si++) {
-        var st = si / 6;
-        var sx = db.x - 58 + st * 116;
-        var sy = db.y + 18 - st * 36 - Math.sin(st * Math.PI) * 12;
-        this.strokeTrail.push({ x: sx, y: sy });
+      if (this.titleDemoTimer >= 1.1 && this.titleDemoTimer < 2.65 && this.baits.length === 0 && this.vortices.length === 0) {
+        this._createBait(demoX, demoY, 1, 0, false, 0);
+      } else if (this.titleDemoTimer >= 2.65 && this.baits.length > 0) {
+        var db = this.baits[0];
+        db.alive = false;
+        this.baits = [];
+        this.strokeTrail = [];
+        for (var si = 0; si <= 6; si++) {
+          var st = si / 6;
+          var sx = db.x - 58 + st * 116;
+          var sy = db.y + 18 - st * 36 - Math.sin(st * Math.PI) * 12;
+          this.strokeTrail.push({ x: sx, y: sy });
+        }
+        this.strokeFadeTimer = 0.38;
+        this.vortices.push({
+          id: this.uid++,
+          x: db.x,
+          y: db.y,
+          vx: 0,
+          vy: 0,
+          radius: 76,
+          chainTier: 1,
+          life: 0.62,
+          maxLife: 0.62,
+          rot: 0,
+          swallowCount: 0,
+          echoGen: 0,
+          isGold: false,
+          refundedScoop: false,
+          echoSpawned: false,
+          midBladesSpawned: false,
+          hasTsunami: false,
+          hasCyclone: false,
+          alive: true
+        });
+        this.spawnRipple(db.x, db.y, 102, 'rgba(130, 245, 248, 0.88)', 3.2);
+        for (var fc = 0; fc < 10; fc++) {
+          var fa = (fc / 10) * Math.PI * 2;
+          this.spawnParticle(db.x + Math.cos(fa) * 12, db.y + Math.sin(fa) * 12, Math.cos(fa) * randRange(65, 125), Math.sin(fa) * randRange(65, 125), randRange(2.0, 3.6), '#e6ffff', 0.36, 'dot');
+        }
+      } else if (this.titleDemoTimer >= 4.8) {
+        this.titleDemoTimer = 0;
+        this.titleDemoCycle++;
       }
-      this.strokeFadeTimer = 0.38;
-      this.vortices.push({
-        id: this.uid++,
-        x: db.x,
-        y: db.y,
-        vx: 0,
-        vy: 0,
-        radius: 76,
-        chainTier: 1,
-        life: 0.62,
-        maxLife: 0.62,
-        rot: 0,
-        swallowCount: 0,
-        echoGen: 0,
-        isGold: false,
-        refundedScoop: false,
-        echoSpawned: false,
-        midBladesSpawned: false,
-        hasTsunami: false,
-        hasCyclone: false,
-        alive: true
-      });
-      this.spawnRipple(db.x, db.y, 102, 'rgba(130, 245, 248, 0.88)', 3.2);
-      for (var fc = 0; fc < 10; fc++) {
-        var fa = (fc / 10) * Math.PI * 2;
-        this.spawnParticle(db.x + Math.cos(fa) * 12, db.y + Math.sin(fa) * 12, Math.cos(fa) * randRange(65, 125), Math.sin(fa) * randRange(65, 125), randRange(2.0, 3.6), '#e6ffff', 0.36, 'dot');
-      }
-    } else if (this.titleDemoTimer >= 4.2) {
-      this.titleDemoTimer = 0;
-      this.titleDemoCycle++;
     }
 
     // Silent bait & vortex simulation for attract background (zero score/audio side effects)
@@ -3635,6 +3791,9 @@
       }
 
       e.phase += dt * 7.5;
+      if (e.sayTimer > 0) {
+        e.sayTimer = Math.max(0, e.sayTimer - dt);
+      }
 
       if (e.swallowBy) {
         var stillVortex = false;
@@ -3887,23 +4046,30 @@
       e.x += e.vx * dt;
       e.y += e.vy * dt;
     }
-    // Keep Real Koi strictly clear of top wave banner (y<94) and bottom lotus pads / seals (y>POND_H-52)
+    // Keep Real Koi clear of top wave banner during gameplay, while gliding freely over calligraphic title art!
+    var minKoiY = this.mode === 'title' ? 42 : 94;
+    var maxKoiY = this.mode === 'title' ? (POND_H - 96) : (POND_H - 52);
     if (e.x < 36) { e.x = 36; e.vx = Math.abs(e.vx); }
     else if (e.x > POND_W - 36) { e.x = POND_W - 36; e.vx = -Math.abs(e.vx); }
-    if (e.y < 94) { e.y = 94; e.vy = Math.abs(e.vy); }
-    else if (e.y > POND_H - 52) { e.y = POND_H - 52; e.vy = -Math.abs(e.vy); }
+    if (e.y < minKoiY) { e.y = minKoiY; e.vy = Math.abs(e.vy); }
+    else if (e.y > maxKoiY) { e.y = maxKoiY; e.vy = -Math.abs(e.vy); }
     e.angle = Math.atan2(e.vy, e.vx);
 
     if (e.spine.length > 0) {
+      var spacing = 4.2;
       e.spine[0].x = e.x;
       e.spine[0].y = e.y;
+      if (e.spine.length > 1) {
+        var followK = Math.min(1, dt * 18);
+        e.spine[1].x += (e.x - Math.cos(e.angle) * spacing - e.spine[1].x) * followK;
+        e.spine[1].y += (e.y - Math.sin(e.angle) * spacing - e.spine[1].y) * followK;
+      }
       for (var s = 1; s < e.spine.length; s++) {
         var prev = e.spine[s - 1];
         var seg = e.spine[s];
         var sdx = seg.x - prev.x;
         var sdy = seg.y - prev.y;
         var slen = Math.hypot(sdx, sdy) || 1;
-        var spacing = 5.8;
         seg.x = prev.x + (sdx / slen) * spacing;
         seg.y = prev.y + (sdy / slen) * spacing;
       }
@@ -4133,6 +4299,36 @@
     }
 
     if (e.fakeState === 'disguised') {
+      // 三档 AI 味定期露馅气泡（首次伪人教学框在场时暂缓、同屏最多 1 条自动开口且不复读）
+      var suppressChatter = (this.fakeToast && this.fakeToast.timer > 0) || (this.guide && this.guide.enabled && !this.guide.baited);
+      if (e.sayTimer <= 0 && this.mode === 'playing' && !suppressChatter) {
+        e.sayCooldown = (e.sayCooldown || 2.0) - dt;
+        if (e.sayCooldown <= 0) {
+          var speakingNow = 0;
+          var usedLines = {};
+          for (var si = 0; si < this.entities.length; si++) {
+            var se = this.entities[si];
+            if (se.alive && se !== e && se.sayTimer > 0 && se.say) {
+              if (se.fakeState === 'disguised') speakingNow++;
+              usedLines[se.say] = true;
+            }
+          }
+          if (speakingNow >= 1) {
+            e.sayCooldown = randRange(1.2, 2.2);
+          } else {
+            var tier = this.wave <= 2 ? 0 : (this.wave <= 4 ? 1 : 2);
+            var pool = AI_BOT_LINES[tier];
+            var avail = [];
+            for (var pi = 0; pi < pool.length; pi++) {
+              if (!usedLines[pool[pi]]) avail.push(pool[pi]);
+            }
+            e.say = pickOne(avail.length > 0 ? avail : pool);
+            e.sayTimer = 2.35;
+            e.sayCooldown = randRange(3.6, 5.4);
+            this.emit('fakeChatter', { tier: tier });
+          }
+        }
+      }
       var seenBait = this._findNearestBait(e.x, e.y, 170);
       if (seenBait) {
         e.fakeState = 'staring';

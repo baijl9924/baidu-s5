@@ -1429,6 +1429,27 @@
       osc.stop(t + 0.46);
       this._trackNode(osc, [g]);
     }
+    // 听觉隐喻彩蛋：活人高高低低、带呼吸微偏移的温暖三角波人声尾韵
+    var vBase = now + notes.length * 0.042 + 0.03;
+    for (var j = 0; j < 3; j++) {
+      if (!this._canSpawnVoice(1)) break;
+      var vt = vBase + j * (0.068 + Math.random() * 0.025);
+      var vf0 = 260 + Math.random() * 190;
+      var vf1 = vf0 * (0.86 + Math.random() * 0.28);
+      var vo = ctx.createOscillator();
+      var vg = ctx.createGain();
+      vo.type = 'triangle';
+      vo.frequency.setValueAtTime(vf0, vt);
+      vo.frequency.exponentialRampToValueAtTime(vf1, vt + 0.075);
+      vg.gain.setValueAtTime(0.0001, vt);
+      vg.gain.linearRampToValueAtTime(0.075, vt + 0.008);
+      vg.gain.exponentialRampToValueAtTime(0.0008, vt + 0.095);
+      vo.connect(vg);
+      vg.connect(this.sfxBus);
+      vo.start(vt);
+      vo.stop(vt + 0.11);
+      this._trackNode(vo, [vg]);
+    }
   };
 
   CyberPondAudio.prototype.playDualClear = function () {
@@ -1521,7 +1542,57 @@
 
   CyberPondAudio.prototype.playFakeMisscoop = function () {
     if (!this._throttle('misscoop', 120) || !this._canSpawnVoice(3)) return;
-    this._playDuckHonk(this.ctx.currentTime, 0.22);
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    this._playDuckHonk(now, 0.22);
+    // 机器人客服平调方波彩蛋（固定 262Hz 等距机械音）
+    for (var i = 0; i < 3; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var bt = now + 0.08 + i * 0.075;
+      var bo = ctx.createOscillator();
+      var bf = ctx.createBiquadFilter();
+      var bg = ctx.createGain();
+      bo.type = 'square';
+      bo.frequency.setValueAtTime(262, bt);
+      bf.type = 'lowpass';
+      bf.frequency.setValueAtTime(1100, bt);
+      bg.gain.setValueAtTime(0.0001, bt);
+      bg.gain.linearRampToValueAtTime(0.055, bt + 0.005);
+      bg.gain.exponentialRampToValueAtTime(0.0008, bt + 0.055);
+      bo.connect(bf);
+      bf.connect(bg);
+      bg.connect(this.sfxBus);
+      bo.start(bt);
+      bo.stop(bt + 0.065);
+      this._trackNode(bo, [bf, bg]);
+    }
+  };
+
+  // 伪人开口冒 AI 味气泡时的极轻量机械平调嘟声（严格节流，不抢 BGM）
+  CyberPondAudio.prototype.playFakeChatter = function () {
+    if (!this._throttle('fakeChatter', 900) || !this._canSpawnVoice(2)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    for (var i = 0; i < 3; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var bt = now + i * 0.068;
+      var bo = ctx.createOscillator();
+      var bf = ctx.createBiquadFilter();
+      var bg = ctx.createGain();
+      bo.type = 'square';
+      bo.frequency.setValueAtTime(262, bt);
+      bf.type = 'lowpass';
+      bf.frequency.setValueAtTime(980, bt);
+      bg.gain.setValueAtTime(0.0001, bt);
+      bg.gain.linearRampToValueAtTime(0.026, bt + 0.004);
+      bg.gain.exponentialRampToValueAtTime(0.0008, bt + 0.042);
+      bo.connect(bf);
+      bf.connect(bg);
+      bg.connect(this.sfxBus);
+      bo.start(bt);
+      bo.stop(bt + 0.05);
+      this._trackNode(bo, [bf, bg]);
+    }
   };
 
   CyberPondAudio.prototype._playDuckHonk = function (startT, dur) {

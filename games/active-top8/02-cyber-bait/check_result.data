@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-28T08:33:42-0600",
+ "checked_at": "2026-12-28T09:50:01-0600",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -10,9 +10,9 @@
  "soft": 0,
  "issues": [],
  "package": {
-  "files": 6,
-  "bytes": 560555,
-  "digest": "acd83c15f12f0e76e5bfe39b2b6e6d37"
+  "files": 8,
+  "bytes": 1047146,
+  "digest": "3775ba4e766e70793b9bd358eb8415b2"
  },
  "orientation": {
   "value": "portrait",
@@ -22,6 +22,11 @@
     "signal": "canvas-size",
     "file": "index.html",
     "snippet": "<canvas id=\"polaroid-canvas\" width=\"280\" height=\"210"
+   },
+   {
+    "signal": "media-landscape",
+    "file": "css/style.css",
+    "snippet": "@media (max-height: 430px) and (orientation: landscape"
    }
   ]
  },
@@ -52,7 +57,7 @@
    {
     "api": "localStorage",
     "file": "js/main.js",
-    "line": 120,
+    "line": 121,
     "kind": "storage",
     "rights": [
      4
@@ -116,8 +121,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 661285,
-   "md5": "3958443f08404c2772560f6b36f2cbe6",
+   "bytes": 825564,
+   "md5": "1233a2f9a65f14a290f30b0c50daa0a9",
    "source": "screenshot",
    "status": "ok"
   },
@@ -127,8 +132,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 663390,
-   "md5": "65f8895e0a54cc89f71cce2397953c6c",
+   "bytes": 748097,
+   "md5": "37d168ecb1e7ad2553813df1170cf65a",
    "source": "screenshot",
    "status": "ok"
   }
