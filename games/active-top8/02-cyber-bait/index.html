@@ -18,10 +18,24 @@
         <div class="hud-tag" id="hud-wave">W1 · 晨露</div>
       </div>
       <div class="hud-metrics">
-        <div class="hud-pill" id="hud-score">0分 · ×1</div>
+        <div class="hud-pill" id="hud-score"><span id="hud-score-val">0分 · ×1</span><span class="risk-boil-badge is-hidden" id="hud-risk-boil">险沸×1.5</span></div>
         <div class="hud-pill hud-koi" id="hud-koi">活人 0/1</div>
+        <span class="hud-res-badge is-hidden" id="hud-res-badge">★共振</span>
       </div>
     </header>
+
+    <div class="mobile-tray is-hidden" id="mobile-slip-tray" aria-label="便携竹签匣与迷你鱼篓">
+      <div class="tray-slips-wrap" id="tray-slips-wrap">
+        <button type="button" class="tray-label-btn" id="btn-tray-toggle" aria-expanded="false">竹签匣</button>
+        <div class="tray-chips" id="tray-slip-chips"></div>
+      </div>
+      <div class="tray-basket" id="tray-basket" aria-label="活水鱼篓">
+        <span class="basket-icon" aria-hidden="true"></span>
+        <span class="basket-text" id="tray-basket-count">鱼篓 0</span>
+      </div>
+      <div class="tray-toast is-hidden" id="tray-toast" role="status" aria-live="polite"></div>
+      <div class="tray-popover is-hidden" id="tray-popover" role="region" aria-label="竹签详情"></div>
+    </div>
 
     <section class="overlay" id="overlay-title" aria-label="开塘主页">
       <div class="paper-card title-card">
@@ -50,8 +64,19 @@
 
         <p class="best-line is-hidden" id="title-best">历史最高：0 分</p>
 
-        <button type="button" class="vermilion-btn" id="btn-start">开塘打窝</button>
-        <p class="micro-hint">点金环捞活人 · 点空水丢米 · 直线划过爆涡 · 触屏/键鼠皆可</p>
+        <div class="mutator-strip" id="mutator-strip" role="group" aria-label="塘令变体">
+          <button type="button" class="mutator-pill is-active" data-mutator="standard" aria-pressed="true"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">常规清塘</span><span class="mut-bonus">标准</span></button>
+          <button type="button" class="mutator-pill" data-mutator="pinball" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">河豚弹球</span><span class="mut-bonus">+20%</span></button>
+          <button type="button" class="mutator-pill" data-mutator="blindbox" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">伪人盲盒</span><span class="mut-bonus">+25%</span></button>
+          <button type="button" class="mutator-pill" data-mutator="turbo" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">极速险沸</span><span class="mut-bonus">+30%</span></button>
+        </div>
+        <p class="mutator-desc" id="mutator-desc">标准六波清塘节奏</p>
+
+        <div class="title-actions">
+          <button type="button" class="ink-ghost-btn title-codex-btn" id="btn-title-codex">共振图鉴 <span id="title-codex-count">0/6</span></button>
+          <button type="button" class="vermilion-btn title-start-btn" id="btn-start">开塘打窝</button>
+        </div>
+        <p class="micro-hint">点水丢米聚鱼 · 划过爆涡 · 点金环捞活人</p>
       </div>
     </section>
 
@@ -60,12 +85,18 @@
         <div class="card-head">
           <div>
             <p class="eyebrow" id="pick-eyebrow">波次通关 · 赠签一枚</p>
-            <h2 class="card-title">竹签择技 · 三选一</h2>
+            <h2 class="card-title" id="pick-title">竹签择技 · 三选一</h2>
           </div>
-          <div class="seal-mini" aria-hidden="true">择签</div>
+          <div class="seal-mini" id="pick-seal" aria-hidden="true">择签</div>
         </div>
         <p class="pick-tip" id="pick-tip">任选一枚入囊，配成双签可激起共振奇效。</p>
         <div class="slip-list" id="slip-list"></div>
+        <div class="pick-footer is-hidden" id="pick-footer">
+          <button type="button" class="ink-ghost-btn pick-reroll-btn" id="btn-pick-reroll">
+            <span class="reroll-txt" id="btn-pick-reroll-txt">摇筒换签 (剩1次)</span>
+            <span class="slip-key reroll-key">R</span>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -77,8 +108,9 @@
         <div class="owned-slips" id="pause-slips"></div>
         <div class="btn-stack">
           <button type="button" class="vermilion-btn" id="btn-resume">继续清塘</button>
-          <div class="btn-row">
+          <div class="btn-row pause-sub-actions">
             <button type="button" class="ink-ghost-btn" id="btn-mute-pause">音效：开</button>
+            <button type="button" class="ink-ghost-btn" id="btn-title-pause">换塘令</button>
             <button type="button" class="ink-ghost-btn" id="btn-restart-pause">重开一塘</button>
           </div>
         </div>
@@ -92,7 +124,10 @@
             <p class="eyebrow" id="result-eyebrow">今日清塘水产战报</p>
             <h2 class="card-title" id="result-title">满月封王</h2>
           </div>
-          <div class="receipt-seal" id="result-seal">大吉</div>
+          <div class="receipt-seals">
+            <span class="honor-chop" id="result-honor">「清塘能手」</span>
+            <div class="receipt-seal" id="result-seal">大吉</div>
+          </div>
         </div>
 
         <div class="receipt-body">
@@ -130,15 +165,43 @@
             </div>
 
             <div class="owned-slips compact" id="result-slips"></div>
-            <p class="res-hook" id="result-res-hook">共振图鉴 0/6 · 下局可凑「肆+伍 → 酸辣永动弹球」</p>
+            <button type="button" class="res-hook res-hook-btn" id="result-res-hook" aria-label="打开六大共振图鉴">共振图鉴 0/6 · 点开查看全部配方 ›</button>
 
-            <div class="btn-row result-actions">
-              <span class="result-safe-note" id="result-safe-note">战报存证</span>
+            <div class="btn-row result-actions" id="result-actions">
+              <button type="button" class="ink-ghost-btn result-keepsake-btn" id="btn-keepsake">存证留影</button>
+              <button type="button" class="ink-ghost-btn result-title-btn" id="btn-title-result">换塘令</button>
               <button type="button" class="gold-btn is-hidden" id="btn-endless">闯无尽沸塘</button>
               <button type="button" class="vermilion-btn result-retry-btn" id="btn-restart">再打一窝</button>
             </div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section class="overlay overlay-keepsake is-hidden" id="overlay-keepsake" aria-label="青瓷水产战报留影">
+      <div class="paper-card keepsake-card">
+        <div class="keepsake-frame">
+          <img id="keepsake-img" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=" alt="青瓷水产战报留影小票">
+        </div>
+        <p class="keepsake-hint">点击保存或长按小票存图</p>
+        <div class="btn-row keepsake-actions">
+          <a class="gold-btn keepsake-save-btn" id="btn-keepsake-save" download="cyber-pond-keepsake.png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">保存长图</a>
+          <button type="button" class="vermilion-btn keepsake-close-btn" id="btn-keepsake-close">收起</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay overlay-codex is-hidden" id="overlay-codex" aria-label="六大双签共振图鉴">
+      <div class="paper-card codex-card">
+        <div class="card-head codex-head">
+          <div>
+            <p class="eyebrow">青瓷水产 · 双签共振录</p>
+            <h2 class="card-title">六大共振图鉴 <span class="codex-counter" id="codex-counter">0/6</span></h2>
+          </div>
+          <button type="button" class="ink-ghost-btn codex-close-btn" id="btn-codex-close">收起</button>
+        </div>
+        <p class="codex-sub" id="codex-sub">单局集齐对应双签即刻激起共振奇效，点亮全部六大印章！</p>
+        <div class="codex-grid" id="codex-grid"></div>
       </div>
     </section>
   </div>

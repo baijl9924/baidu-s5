@@ -173,6 +173,7 @@
 
     // Lookahead BGM scheduler & lifecycle guards
     this._schedulerId = 0;
+    this._pickSfxTimer = 0;
     this._nextNoteTime = 0;
     this._stepIndex = 0;
     this._bgmRunning = false;
@@ -435,6 +436,7 @@
     if (this.muted) {
       // Strictly zero active intervals while muted!
       this.stopBgmScheduler();
+      this._clearPickSfxTimer();
       this._swallowCount = 0;
       this._swallowMaxChain = 1;
       this._coalesceStartMs = -1;
@@ -487,6 +489,14 @@
     this._bgmRunning = false;
     this._allowWake = false;
     this.stopBgmScheduler();
+    this._clearPickSfxTimer();
+  };
+
+  CyberPondAudio.prototype._clearPickSfxTimer = function () {
+    if (this._pickSfxTimer) {
+      root.clearTimeout(this._pickSfxTimer);
+      this._pickSfxTimer = 0;
+    }
   };
 
   CyberPondAudio.prototype.startBgmScheduler = function () {
@@ -509,6 +519,7 @@
   CyberPondAudio.prototype.pauseForMenu = function () {
     this._allowWake = false;
     this.stopBgmScheduler();
+    this._clearPickSfxTimer();
     this._swallowCount = 0;
     this._swallowMaxChain = 1;
     this._coalesceStartMs = -1;
@@ -521,6 +532,7 @@
   CyberPondAudio.prototype.pauseForPick = function () {
     this._allowWake = false;
     this.stopBgmScheduler();
+    this._clearPickSfxTimer();
     this._swallowCount = 0;
     this._swallowMaxChain = 1;
     this._coalesceStartMs = -1;
@@ -532,6 +544,7 @@
   // Post-pick / resume gameplay restore: reliably resumes ctx & restarts BGM scheduler even after backgrounding!
   CyberPondAudio.prototype.resumeForGameplay = function () {
     this._allowWake = true;
+    this._clearPickSfxTimer();
     if (this.muted) {
       this.stopBgmScheduler();
       return;
@@ -554,6 +567,7 @@
 
   CyberPondAudio.prototype.suspendForBackground = function () {
     this.stopBgmScheduler();
+    this._clearPickSfxTimer();
     this._swallowCount = 0;
     this._swallowMaxChain = 1;
     this._coalesceStartMs = -1;
@@ -642,7 +656,8 @@
 
     var mood = this._getActiveMood();
     var endlessCycle = Math.floor((Math.max(1, this._intensityWave) - 1) / WAVE_MOODS.length);
-    var bpm = mood.bpm + Math.min(12, endlessCycle * 4) + (this._intensityFever ? 8 : 0);
+    var riskLift = this._intensityFlood >= 72 ? 4 : 0;
+    var bpm = mood.bpm + Math.min(12, endlessCycle * 4) + riskLift + (this._intensityFever ? 8 : 0);
     var stepDur = 60 / bpm / 2; // eighth-note grid
     this._beatDur = stepDur * 2;
 
@@ -863,6 +878,24 @@
       var fPeak = this._intensityFever ? 0.175 : (mood.fluteGain || 0.105);
       this._playBambooFlute(fFreq, t, stepDur * (this._intensityFever ? 1.85 : 3.1), fPeak, this.musicBus);
     }
+
+    // 8. Risk-Boil (flood >= 72%) Subtle Warm Golden Harmonic Lift on accented beats!
+    if (this._intensityFlood >= 72 && step % 4 === 0 && this._canSpawnVoice(1)) {
+      var rbIdx = mood.pluckPattern[step % mood.pluckPattern.length];
+      var rbFreq = Math.min(2600, scale[rbIdx % scale.length] * 1.5);
+      var rbOsc = ctx.createOscillator();
+      var rbG = ctx.createGain();
+      rbOsc.type = 'sine';
+      rbOsc.frequency.setValueAtTime(rbFreq * centsJitter(3), t);
+      rbG.gain.setValueAtTime(0.0001, t);
+      rbG.gain.linearRampToValueAtTime(0.055, t + 0.015);
+      rbG.gain.exponentialRampToValueAtTime(0.0008, t + stepDur * 2.4);
+      rbOsc.connect(rbG);
+      rbG.connect(this.musicBus);
+      rbOsc.start(t);
+      rbOsc.stop(t + stepDur * 2.5);
+      this._trackNode(rbOsc, [rbG]);
+    }
   };
 
   // Authentic breathy bamboo flute (dizi): onset glide 0.992->1.0 + 2nd triangle harmonic + delayed 5.5Hz vibrato + chiff!
@@ -1001,6 +1034,27 @@
       osc.start(startT);
       osc.stop(startT + 0.18);
       this._trackNode(osc, [g]);
+    }
+
+    // Subtle physical water-gulp texture when coalescing a dense multi-swallow (>=5 fish)
+    if (count >= 5 && this.pinkNoiseBuf && this._canSpawnVoice(1) && this._throttle('swallow_gulp', 95)) {
+      var gulp = ctx.createBufferSource();
+      gulp.buffer = this.pinkNoiseBuf;
+      var gbp = ctx.createBiquadFilter();
+      gbp.type = 'bandpass';
+      gbp.frequency.setValueAtTime(420, now);
+      gbp.frequency.exponentialRampToValueAtTime(1180, now + 0.085);
+      gbp.Q.setValueAtTime(2.0, now);
+      var gg = ctx.createGain();
+      gg.gain.setValueAtTime(0.0001, now);
+      gg.gain.linearRampToValueAtTime(0.15, now + 0.015);
+      gg.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
+      gulp.connect(gbp);
+      gbp.connect(gg);
+      gg.connect(this.sfxBus);
+      gulp.start(now);
+      gulp.stop(now + 0.14);
+      this._trackNode(gulp, [gbp, gg]);
     }
   };
 
@@ -1221,6 +1275,136 @@
       n.start(now);
       n.stop(now + 0.26);
       this._trackNode(n, [nf, ng]);
+    }
+
+    // Mega Chain (>=3阶): layer rapid crisp 木鱼滚奏 (wooden-fish rhythmic roll)!
+    if (tier >= 3) {
+      this.playWoodfishRoll(now + 0.03);
+    }
+  };
+
+  // Physical Water-Suction Whoosh + Low-End Splash Thump for Big Vortex Multi-Swallow (>=10 fish)!
+  CyberPondAudio.prototype.playVortexSuction = function (swallowCount) {
+    if (!this._throttle('suction', 180) || !this._canSpawnVoice(2)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    var heavy = (swallowCount || 10) >= 20;
+
+    // 1. Filtered water-suction whoosh (bandpass rises into vortex pull then gulps down)
+    if (this.pinkNoiseBuf && this._canSpawnVoice(1)) {
+      var wn = ctx.createBufferSource();
+      wn.buffer = this.pinkNoiseBuf;
+      var wf = ctx.createBiquadFilter();
+      wf.type = 'bandpass';
+      wf.frequency.setValueAtTime(340, now);
+      wf.frequency.exponentialRampToValueAtTime(heavy ? 1480 : 1220, now + 0.14);
+      wf.frequency.exponentialRampToValueAtTime(220, now + 0.34);
+      wf.Q.setValueAtTime(2.3, now);
+      var wg = ctx.createGain();
+      wg.gain.setValueAtTime(0.0001, now);
+      wg.gain.linearRampToValueAtTime(heavy ? 0.36 : 0.28, now + 0.06);
+      wg.gain.exponentialRampToValueAtTime(0.0008, now + 0.36);
+      wn.connect(wf);
+      wf.connect(wg);
+      wg.connect(this.sfxBus);
+      wn.start(now);
+      wn.stop(now + 0.38);
+      this._trackNode(wn, [wf, wg]);
+    }
+
+    // 2. Low-end splash thump + warm phone-speaker water body
+    if (this._canSpawnVoice(1)) {
+      var th = ctx.createOscillator();
+      var thg = ctx.createGain();
+      th.type = 'sine';
+      th.frequency.setValueAtTime(heavy ? 156 : 132, now + 0.05);
+      th.frequency.exponentialRampToValueAtTime(52, now + 0.28);
+      thg.gain.setValueAtTime(0.0001, now + 0.05);
+      thg.gain.linearRampToValueAtTime(heavy ? 0.34 : 0.26, now + 0.062);
+      thg.gain.exponentialRampToValueAtTime(0.0008, now + 0.30);
+      th.connect(thg);
+      thg.connect(this.sfxBus);
+      th.start(now + 0.05);
+      th.stop(now + 0.32);
+      this._trackNode(th, [thg]);
+    }
+  };
+
+  // Rapid Crisp 木鱼滚奏 (Wooden-Fish Rhythmic Roll) for Mega Chains (>=3阶) & Influencer Jackpots!
+  CyberPondAudio.prototype.playWoodfishRoll = function (startAt) {
+    if (!this._throttle('woodfish', 160) || !this._canSpawnVoice(3)) return;
+    var ctx = this.ctx;
+    var baseT = typeof startAt === 'number' ? startAt : ctx.currentTime;
+    var pitches = [620, 668, 735, 822, 938];
+
+    for (var i = 0; i < pitches.length; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var t = baseT + i * 0.042;
+      var f = pitches[i] * centsJitter(4);
+      var o = ctx.createOscillator();
+      var bp = ctx.createBiquadFilter();
+      var g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.76, t + 0.026);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(f * 1.15, t);
+      bp.Q.setValueAtTime(2.4, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.18 + i * 0.022, t + 0.0025);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.042);
+      o.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxBus);
+      o.start(t);
+      o.stop(t + 0.048);
+      this._trackNode(o, [bp, g]);
+
+      // Crisp dry-wood mallet knock transient on accented roll strikes
+      if (i % 2 === 0 && this.whiteNoiseBuf && this._canSpawnVoice(1)) {
+        var kn = ctx.createBufferSource();
+        kn.buffer = this.whiteNoiseBuf;
+        var kf = ctx.createBiquadFilter();
+        kf.type = 'bandpass';
+        kf.frequency.setValueAtTime(1850 + i * 160, t);
+        kf.Q.setValueAtTime(5.2, t);
+        var kg = ctx.createGain();
+        kg.gain.setValueAtTime(0.0001, t);
+        kg.gain.linearRampToValueAtTime(0.11, t + 0.002);
+        kg.gain.exponentialRampToValueAtTime(0.0008, t + 0.016);
+        kn.connect(kf);
+        kf.connect(kg);
+        kg.connect(this.sfxBus);
+        kn.start(t);
+        kn.stop(t + 0.020);
+        this._trackNode(kn, [kf, kg]);
+      }
+    }
+  };
+
+  // Festive Lantern-Fish Jackpot ("抄底大捷！"): wooden-fish roll + water splash + warm gold fanfare!
+  CyberPondAudio.prototype.playInfluencerJackpot = function () {
+    if (!this._throttle('infjack', 140) || !this._canSpawnVoice(3)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    this.playWoodfishRoll(now);
+    this.playVortexSuction(14);
+    var notes = [783.99, 1046.5, 1318.51];
+    for (var i = 0; i < notes.length; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var t = now + 0.06 + i * 0.048;
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(notes[i] * centsJitter(3), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.17, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+      o.connect(g);
+      g.connect(this.cueBus);
+      o.start(t);
+      o.stop(t + 0.36);
+      this._trackNode(o, [g]);
     }
   };
 
@@ -1516,26 +1700,83 @@
     this._trackNode(o, [g]);
   };
 
+  // Crystalline 青瓷碎裂拟音: crisp filtered transient snap + multi-bandpass high-Q ceramic clink resonances!
   CyberPondAudio.prototype.playCeramicCrack = function (heavy) {
-    if (!this._throttle('crack', 45) || !this._canSpawnVoice(2)) return;
+    if (!this._throttle('crack', 45) || !this._canSpawnVoice(3)) return;
     var ctx = this.ctx;
     var now = ctx.currentTime;
-    var ratios = [1.0, 2.32, 3.87];
-    var base = heavy ? 680 : 1080;
+
+    // 1. Crisp filtered ceramic fracture transient snap
+    if (this.whiteNoiseBuf && this._canSpawnVoice(1)) {
+      var sn = ctx.createBufferSource();
+      sn.buffer = this.whiteNoiseBuf;
+      var sf = ctx.createBiquadFilter();
+      sf.type = 'bandpass';
+      sf.frequency.setValueAtTime(heavy ? 4100 : 3400, now);
+      sf.Q.setValueAtTime(3.6, now);
+      var sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, now);
+      sg.gain.linearRampToValueAtTime(heavy ? 0.30 : 0.16, now + 0.002);
+      sg.gain.exponentialRampToValueAtTime(0.0008, now + (heavy ? 0.048 : 0.026));
+      sn.connect(sf);
+      sf.connect(sg);
+      sg.connect(this.sfxBus);
+      sn.start(now);
+      sn.stop(now + 0.055);
+      this._trackNode(sn, [sf, sg]);
+    }
+
+    // 2. Multi-bandpass high-Q porcelain modal clink resonances (Jingdezhen non-harmonic glaze modes!)
+    var ratios = heavy ? [1.0, 2.32, 3.87, 5.41] : [1.0, 2.32, 3.87];
+    var base = heavy ? 780 : 1120;
     for (var i = 0; i < ratios.length; i++) {
       if (!this._canSpawnVoice(1)) break;
+      var f = Math.min(5400, base * ratios[i] * centsJitter(5));
       var o = ctx.createOscillator();
+      var bp = ctx.createBiquadFilter();
       var g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(base * ratios[i] * centsJitter(4), now);
+      o.type = i === 0 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(f, now);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(f, now);
+      bp.Q.setValueAtTime(8.5, now);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime((heavy ? 0.18 : 0.10) / (i + 1), now + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + (heavy ? 0.30 : 0.12));
-      o.connect(g);
+      g.gain.linearRampToValueAtTime((heavy ? 0.22 : 0.12) / (1 + i * 0.55), now + 0.0025);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + (heavy ? 0.34 : 0.12));
+      o.connect(bp);
+      bp.connect(g);
       g.connect(this.cueBus);
       o.start(now);
-      o.stop(now + (heavy ? 0.32 : 0.13));
-      this._trackNode(o, [g]);
+      o.stop(now + (heavy ? 0.36 : 0.135));
+      this._trackNode(o, [bp, g]);
+    }
+
+    // 3. Staggered falling ceramic shard clinks on heavy armor break!
+    if (heavy) {
+      var shardOffsets = [0.032, 0.072, 0.118];
+      var shardFreqs = [2680, 3540, 4420];
+      for (var k = 0; k < shardOffsets.length; k++) {
+        if (!this._canSpawnVoice(1)) break;
+        var st = now + shardOffsets[k];
+        var so = ctx.createOscillator();
+        var sbp = ctx.createBiquadFilter();
+        var sg2 = ctx.createGain();
+        var sf2 = shardFreqs[k] * centsJitter(6);
+        so.type = 'sine';
+        so.frequency.setValueAtTime(sf2, st);
+        sbp.type = 'bandpass';
+        sbp.frequency.setValueAtTime(sf2, st);
+        sbp.Q.setValueAtTime(11.0, st);
+        sg2.gain.setValueAtTime(0.0001, st);
+        sg2.gain.linearRampToValueAtTime(0.11 / (1 + k * 0.35), st + 0.002);
+        sg2.gain.exponentialRampToValueAtTime(0.0008, st + 0.095);
+        so.connect(sbp);
+        sbp.connect(sg2);
+        sg2.connect(this.sfxBus);
+        so.start(st);
+        so.stop(st + 0.105);
+        this._trackNode(so, [sbp, sg2]);
+      }
     }
   };
 
@@ -1588,42 +1829,48 @@
       this._trackNode(go, [gg]);
     }
 
-    // 2. Crisp celadon porcelain-glass shatter cascade
-    var shards = [987.77, 1479.98, 1975.53, 2637.02];
+    // 2. Multi-bandpass high-Q celadon porcelain shatter cascade
+    var shards = [1180, 1890, 2740, 3860];
     for (var i = 0; i < shards.length; i++) {
       if (!this._canSpawnVoice(1)) break;
-      var st = now + i * 0.015;
+      var st = now + i * 0.016;
+      var sfq = shards[i] * centsJitter(5);
       var o = ctx.createOscillator();
+      var bp = ctx.createBiquadFilter();
       var g = ctx.createGain();
       o.type = i % 2 === 0 ? 'triangle' : 'sine';
-      o.frequency.setValueAtTime(shards[i] * centsJitter(4), st);
+      o.frequency.setValueAtTime(sfq, st);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(sfq, st);
+      bp.Q.setValueAtTime(9.0, st);
       g.gain.setValueAtTime(0.0001, st);
-      g.gain.linearRampToValueAtTime(0.18 / (1 + i * 0.22), st + 0.003);
-      g.gain.exponentialRampToValueAtTime(0.0008, st + 0.26);
-      o.connect(g);
+      g.gain.linearRampToValueAtTime(0.20 / (1 + i * 0.22), st + 0.0025);
+      g.gain.exponentialRampToValueAtTime(0.0008, st + 0.24);
+      o.connect(bp);
+      bp.connect(g);
       g.connect(this.cueBus);
       o.start(st);
-      o.stop(st + 0.28);
-      this._trackNode(o, [g]);
+      o.stop(st + 0.26);
+      this._trackNode(o, [bp, g]);
     }
 
-    // 3. Crystalline glass burst sparkle
+    // 3. Crystalline ceramic transient snap & scattering shard noise
     if (this.whiteNoiseBuf && this._canSpawnVoice(1)) {
       var sp = ctx.createBufferSource();
       sp.buffer = this.whiteNoiseBuf;
       var sf = ctx.createBiquadFilter();
       sf.type = 'bandpass';
-      sf.frequency.setValueAtTime(3600, now);
-      sf.Q.setValueAtTime(3.2, now);
+      sf.frequency.setValueAtTime(4200, now);
+      sf.Q.setValueAtTime(3.8, now);
       var sg = ctx.createGain();
       sg.gain.setValueAtTime(0.0001, now);
-      sg.gain.linearRampToValueAtTime(0.24, now + 0.003);
-      sg.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+      sg.gain.linearRampToValueAtTime(0.28, now + 0.0025);
+      sg.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
       sp.connect(sf);
       sf.connect(sg);
       sg.connect(this.sfxBus);
       sp.start(now);
-      sp.stop(now + 0.095);
+      sp.stop(now + 0.085);
       this._trackNode(sp, [sf, sg]);
     }
   };
@@ -1670,6 +1917,75 @@
     }
   };
 
+  // Joyful celadon wind-chime shimmer when wave quota is reached ("目标达成 · 清塘收网！")
+  CyberPondAudio.prototype.playQuotaReached = function () {
+    if (!this._throttle('quota', 250) || !this._canSpawnVoice(3)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    var chime = [783.99, 1046.5, 1318.51, 1567.98];
+    for (var i = 0; i < chime.length; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var t = now + i * 0.036;
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.type = i % 2 === 0 ? 'sine' : 'triangle';
+      o.frequency.setValueAtTime(chime[i] * centsJitter(3), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.15, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.38);
+      o.connect(g);
+      g.connect(this.cueBus);
+      o.start(t);
+      o.stop(t + 0.40);
+      this._trackNode(o, [g]);
+    }
+  };
+
+  // Warm steam-sizzle shimmer + golden 5th lift when crossing into Risk Boil (flood >= 72%)!
+  CyberPondAudio.prototype.playRiskBoilEnter = function () {
+    if (!this._throttle('riskboil', 3200) || !this._canSpawnVoice(3)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+
+    if (this.whiteNoiseBuf && this._canSpawnVoice(1)) {
+      var sz = ctx.createBufferSource();
+      sz.buffer = this.whiteNoiseBuf;
+      var sf = ctx.createBiquadFilter();
+      sf.type = 'bandpass';
+      sf.frequency.setValueAtTime(2400, now);
+      sf.frequency.exponentialRampToValueAtTime(3800, now + 0.22);
+      sf.Q.setValueAtTime(2.2, now);
+      var sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, now);
+      sg.gain.linearRampToValueAtTime(0.11, now + 0.025);
+      sg.gain.exponentialRampToValueAtTime(0.0008, now + 0.25);
+      sz.connect(sf);
+      sf.connect(sg);
+      sg.connect(this.sfxBus);
+      sz.start(now);
+      sz.stop(now + 0.27);
+      this._trackNode(sz, [sf, sg]);
+    }
+
+    var notes = [587.33, 880.0];
+    for (var i = 0; i < notes.length; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var t = now + i * 0.045;
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(notes[i] * centsJitter(3), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+      o.connect(g);
+      g.connect(this.cueBus);
+      o.start(t);
+      o.stop(t + 0.36);
+      this._trackNode(o, [g]);
+    }
+  };
+
   CyberPondAudio.prototype.playWaveClear = function (wave) {
     if (!this._canSpawnVoice(3)) return;
     var ctx = this.ctx;
@@ -1691,6 +2007,117 @@
       o.start(t);
       o.stop(t + 0.44);
       this._trackNode(o, [g]);
+    }
+  };
+
+  // Delicate one-shot bamboo chime when pre-aim cyan-gold chain locks onto >=2 targets!
+  CyberPondAudio.prototype.playAimLockCue = function (isDual) {
+    if (!this._throttle('aimlock', 120) || !this._canSpawnVoice(2)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    var notes = isDual ? [1046.5, 1567.98] : [880.0, 1318.51];
+    for (var i = 0; i < notes.length; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var t = now + i * 0.028;
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.type = i === 0 ? 'sine' : 'triangle';
+      o.frequency.setValueAtTime(notes[i] * centsJitter(3), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.088 : 0.058, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.145);
+      o.connect(g);
+      g.connect(this.cueBus);
+      o.start(t);
+      o.stop(t + 0.155);
+      this._trackNode(o, [g]);
+    }
+  };
+
+  // Tactile bamboo-cylinder slip rattle («竹签沙沙摇晃拟音») for 摇筒换签!
+  CyberPondAudio.prototype.playBambooShake = function () {
+    if (!this._throttle('bshake', 140) || this.muted) return;
+    if (!this.initialized) this.init();
+    if (!this.ctx) return;
+
+    var self = this;
+    if (!this._isCtxReady()) {
+      if (this.ctx.state === 'suspended') {
+        this._clearPickSfxTimer();
+        this.ctx.resume().then(function () {
+          if (self.muted) return;
+          self._playBambooShakeNow();
+          if (!self._allowWake && self.ctx) {
+            self._pickSfxTimer = root.setTimeout(function () {
+              self._pickSfxTimer = 0;
+              if (!self._allowWake && self.ctx && self.ctx.state === 'running') {
+                self.ctx.suspend().catch(function () {});
+              }
+            }, 420);
+          }
+        }).catch(function () {});
+      }
+      return;
+    }
+    this._playBambooShakeNow();
+  };
+
+  CyberPondAudio.prototype._playBambooShakeNow = function () {
+    if (!this._canSpawnVoice(3)) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+
+    // 5 micro-staggered hollow bamboo slip clacks inside wooden fortune tube
+    var clackOffsets = [0, 0.042, 0.086, 0.132, 0.184];
+    var clackFreqs = [760, 940, 820, 1080, 1240];
+    for (var i = 0; i < clackOffsets.length; i++) {
+      if (!this._canSpawnVoice(1)) break;
+      var t = now + clackOffsets[i];
+      var f = clackFreqs[i] * centsJitter(8);
+      var o = ctx.createOscillator();
+      var bp = ctx.createBiquadFilter();
+      var g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.72, t + 0.028);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(f * 1.12, t);
+      bp.Q.setValueAtTime(4.2, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.16 + (i === 4 ? 0.04 : 0), t + 0.0025);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.042);
+      o.connect(bp);
+      bp.connect(g);
+      g.connect(this.cueBus);
+      o.start(t);
+      o.stop(t + 0.048);
+      this._trackNode(o, [bp, g]);
+    }
+
+    // 2 dry bamboo rustle whispers ("沙沙")
+    if (this.whiteNoiseBuf) {
+      var rustleTimes = [0.008, 0.095];
+      for (var r = 0; r < rustleTimes.length; r++) {
+        if (!this._canSpawnVoice(1)) break;
+        var rt = now + rustleTimes[r];
+        var src = ctx.createBufferSource();
+        src.buffer = this.whiteNoiseBuf;
+        var rf = ctx.createBiquadFilter();
+        rf.type = 'bandpass';
+        rf.frequency.setValueAtTime(2150 + r * 550, rt);
+        rf.frequency.exponentialRampToValueAtTime(3250, rt + 0.085);
+        rf.Q.setValueAtTime(3.1, rt);
+        var rg = ctx.createGain();
+        rg.gain.setValueAtTime(0.0001, rt);
+        rg.gain.linearRampToValueAtTime(0.095, rt + 0.012);
+        rg.gain.exponentialRampToValueAtTime(0.0008, rt + 0.095);
+        src.connect(rf);
+        rf.connect(rg);
+        rg.connect(this.cueBus);
+        src.start(rt);
+        src.stop(rt + 0.105);
+        this._trackNode(src, [rf, rg]);
+      }
     }
   };
 

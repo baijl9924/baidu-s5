@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-23T22:51:52+0800",
+ "checked_at": "2026-12-28T07:10:40-0600",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 6,
-  "bytes": 381307,
+  "bytes": 559178,
   "digest": "acd83c15f12f0e76e5bfe39b2b6e6d37"
  },
  "orientation": {
@@ -34,7 +34,7 @@
    {
     "api": "localStorage",
     "file": "js/main.js",
-    "line": 16,
+    "line": 18,
     "kind": "storage",
     "rights": [
      4
@@ -43,7 +43,7 @@
    {
     "api": "localStorage",
     "file": "js/main.js",
-    "line": 25,
+    "line": 27,
     "kind": "storage",
     "rights": [
      4
@@ -52,7 +52,7 @@
    {
     "api": "localStorage",
     "file": "js/main.js",
-    "line": 84,
+    "line": 120,
     "kind": "storage",
     "rights": [
      4
@@ -72,7 +72,7 @@
   "title": "赛博打窝：全塘捞活人",
   "intro": "打窝聚爆人机蓝鱼，一划搅涡清屏捞活人！",
   "source_mode": "scratch",
-  "confirmed_by_author": false
+  "confirmed_by_author": true
  },
  "assets": {
   "icon": {
@@ -116,8 +116,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 597829,
-   "md5": "f69616a93b72c08f42a87e0089b8c651",
+   "bytes": 661285,
+   "md5": "3958443f08404c2772560f6b36f2cbe6",
    "source": "screenshot",
    "status": "ok"
   },
@@ -127,8 +127,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 629453,
-   "md5": "17f3a590cc0afb99fb73e67f811585f2",
+   "bytes": 663390,
+   "md5": "65f8895e0a54cc89f71cce2397953c6c",
    "source": "screenshot",
    "status": "ok"
   }

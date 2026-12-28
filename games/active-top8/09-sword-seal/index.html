@@ -37,6 +37,38 @@
   <!-- 连斩独立玉牌：置于右上胶囊下方安全区，不挤压左栏与灵瞳窗 -->
   <div id="combo-badge" class="combo-badge hidden">连斩 x2</div>
 
+  <!-- 已修剑宗心法印徽列（贴右缘连斩玉牌下方，不占横宽、不遮战区） -->
+  <aside id="boon-strip" class="boon-strip hidden" aria-label="已修剑宗心法"></aside>
+
+  <!-- 太古魔尊 / 九尾妖后专属顶部血条安全槽（避让右上胶囊与主画面，绝不遮挡大妖） -->
+  <section id="boss-hud" class="boss-hud hidden" aria-label="妖尊战况">
+    <div class="boss-hud-head">
+      <span id="boss-hud-name" class="boss-hud-name">太古魔尊</span>
+      <span id="boss-state-tag" class="boss-state-tag">紫霄魔甲</span>
+    </div>
+    <div class="boss-hp-track">
+      <div id="boss-hp-fill" class="boss-hp-fill"></div>
+    </div>
+  </section>
+
+  <!-- 中境「剑意悬赏」限时精技微挑战玉牌（位于顶栏之下，严格避开首领血条与右上胶囊） -->
+  <div id="bounty-pill" class="bounty-pill hidden" role="status" aria-live="polite">
+    <span class="bounty-seal">赏</span>
+    <span id="bounty-text" class="bounty-text">剑意悬赏 · 6秒诛魔5只</span>
+    <span id="bounty-tally" class="bounty-tally">0/5 · 6.0s</span>
+  </div>
+
+  <!-- 桌面宽屏左侧键位秘籍卷轴（仅 >=960px 游玩态显现，避让中心舞台与安全区） -->
+  <aside id="desktop-legend" class="desktop-legend hidden" aria-label="键鼠御剑秘籍">
+    <div class="desktop-legend-head">青冥剑诀 · 键鼠</div>
+    <div class="desktop-legend-row"><kbd>滑鼠</kbd><span>御龙穿斩妖魔</span></div>
+    <div class="desktop-legend-row"><kbd>画圈</kbd><span>周天剑涡聚斩</span></div>
+    <div class="desktop-legend-row"><kbd>折返</kbd><span>青冥裂空斩阵</span></div>
+    <div class="desktop-legend-row"><kbd>Space</kbd><span>青莲破云碎甲</span></div>
+    <div class="desktop-legend-row"><kbd>Shift</kbd><span>莲盾精准弹反</span></div>
+    <div class="desktop-legend-row"><kbd>E</kbd><span>万剑归宗镇霄</span></div>
+  </aside>
+
   <!-- 灵瞳手影小窗：仅在开启摄像头隔空手势时显示在左上主安全区 -->
   <aside id="pip-wrap" class="pip-wrap hidden" aria-label="手势识别预览">
     <canvas id="pip-canvas" width="128" height="96"></canvas>
@@ -47,19 +79,19 @@
   <div id="act-banner" class="act-banner hidden" role="status" aria-live="polite">
     <div class="act-seal" id="act-banner-seal">第壹境</div>
     <div class="act-title" id="act-banner-title">青冥初试</div>
-    <div class="act-sub" id="act-banner-sub">指尖御剑游龙穿云斩煞，连斩满阵可化七星！</div>
+    <div class="act-sub" id="act-banner-sub">御龙穿斩妖鸦 · 破云碎甲 · 莲盾逆杀</div>
   </div>
 
-  <!-- 4步交互式实时剑诀指引条（非阻塞、随招式自动推进、随时一键跳过） -->
+  <!-- 4步交互式实时剑诀指引条（纤薄低矮横条、随招式自动推进、随时一键跳过） -->
   <aside id="guide-panel" class="guide-panel hidden" aria-label="剑诀实时指引">
     <div class="guide-main">
       <div class="guide-head">
         <span id="guide-step-tag" class="guide-tag">指引 1/4</span>
         <div id="guide-pips" class="guide-pips" aria-hidden="true"></div>
-        <button id="btn-skip-guide" class="guide-skip-btn" type="button">跳过指引</button>
       </div>
-      <div id="guide-text" class="guide-text">滑屏或举手移动剑指，御剑穿斩前方赤煞妖鸦</div>
+      <div id="guide-text" class="guide-text">沿青光滑屏或抬手，御剑穿斩 2 只妖鸦</div>
     </div>
+    <button id="btn-skip-guide" class="guide-skip-btn" type="button">跳过</button>
   </aside>
 
   <!-- 轻提示吐司 -->
@@ -75,8 +107,19 @@
           <div id="stars-row" class="stars-row" aria-label="七星剑阵层数"></div>
         </div>
         <div class="skill-btns">
-          <button id="btn-lotus" class="jade-skill-btn" type="button"><span>青莲破云</span><small>破金钟罩</small></button>
-          <button id="btn-shield" class="jade-skill-btn shield-btn" type="button"><span>莲盾弹反</span><small>逆返魔弹</small></button>
+          <button id="btn-lotus" class="jade-skill-btn" type="button">
+            <span class="cd-sweep" id="lotus-cd-sweep" aria-hidden="true"></span>
+            <span class="skill-title">青莲破云</span>
+            <small class="skill-sub">破甲易伤</small>
+            <span class="cd-sec hidden" id="lotus-cd-sec" aria-hidden="true"></span>
+          </button>
+          <button id="btn-shield" class="jade-skill-btn shield-btn" type="button">
+            <span class="cd-sweep" id="shield-cd-sweep" aria-hidden="true"></span>
+            <span class="cd-refund-ring" id="shield-refund-ring" aria-hidden="true"></span>
+            <span class="skill-title">莲盾弹反</span>
+            <small class="skill-sub">精准逆杀</small>
+            <span class="cd-sec hidden" id="shield-cd-sec" aria-hidden="true"></span>
+          </button>
         </div>
       </div>
       <button id="btn-ult" class="ult-orb-btn" type="button" disabled>
@@ -92,6 +135,7 @@
     <div class="title-header">
       <div class="title-top-bar">
         <span class="meta-chip" id="best-chip">剑仙道果 · 尚未御剑</span>
+        <button class="meta-chip codex-chip-btn" id="btn-duo-codex" type="button">已悟化境 0/3</button>
       </div>
       <div class="title-lockup">
         <h1 class="game-title">一指剑诀</h1>
@@ -103,9 +147,9 @@
 
     <div class="title-bottom-group">
       <div class="jade-slip-rules">
-        <div class="rule-row"><span class="jade-glyph">御</span><span>滑屏或剑指实时御龙斩妖，连斩晋升七星剑阵</span></div>
-        <div class="rule-row"><span class="jade-glyph">破</span><span>捏指 / 轻点发「青莲破云」秒碎鬼鼎金钟罩并聚气</span></div>
-        <div class="rule-row"><span class="jade-glyph">反</span><span>展掌「莲盾弹反」逆返满屏魔弹，满气握拳万剑归宗</span></div>
+        <div class="rule-row"><span class="jade-glyph">御</span><span>滑屏或剑指御龙斩妖，疾旋画圈可召剑涡</span></div>
+        <div class="rule-row"><span class="jade-glyph">破</span><span>捏指 / 轻点发「青莲破云」，碎甲触发易伤</span></div>
+        <div class="rule-row"><span class="jade-glyph">反</span><span>金环亮起展掌「莲盾」逆杀，满气万剑归宗</span></div>
       </div>
 
       <div class="title-actions">
@@ -115,7 +159,7 @@
         <button id="btn-start-gesture" class="btn-celestial-gesture" type="button">
           <i class="star-node"></i><span>开启隔空剑指（前摄灵手）</span><i class="star-node"></i>
         </button>
-        <p class="perm-note">前摄仅本地驱动星光灵手，不上传画面；无摄像头亦可完整畅玩。</p>
+        <p class="perm-note">前摄仅本地识手不上传 · 触控键鼠亦可畅玩</p>
       </div>
     </div>
   </section>
@@ -127,11 +171,12 @@
       <h2 class="modal-title">御剑心法</h2>
       <p class="modal-desc" id="pause-mode-desc">当前模式：触控 / 鼠标御剑</p>
       <div class="gesture-legend">
-        <div class="legend-item"><strong>御龙</strong><span>剑指移动或滑屏，本命飞剑群自动随指游龙穿刺妖邪</span></div>
-        <div class="legend-item"><strong>成长</strong><span>连斩不断自动觉醒剑阵：1柄 → 3柄 → 5柄 → 七星剑阵</span></div>
-        <div class="legend-item"><strong>破云</strong><span>捏指/扣拇、轻点或按「青莲破云」/ 空格，重创鬼鼎与劫眼</span></div>
-        <div class="legend-item"><strong>剑盾</strong><span>五指展掌、按「莲盾弹反」/ Shift，绽放光莲弹反魔弹</span></div>
-        <div class="legend-item"><strong>万剑</strong><span>灵气蓄满后握拳、点「万剑」或按 E 键，降下漫天剑雨</span></div>
+        <div class="legend-item"><strong>御龙</strong><span>滑屏或剑指巡航，飞剑随指穿斩</span></div>
+        <div class="legend-item"><strong>剑涡</strong><span>疾旋画圈，于中心召「周天剑涡」</span></div>
+        <div class="legend-item"><strong>裂空</strong><span>疾速折返画 Z，劈出「裂空剑斩」</span></div>
+        <div class="legend-item"><strong>破云</strong><span>轻点 / 捏指 / 空格破云碎甲易伤</span></div>
+        <div class="legend-item"><strong>莲盾</strong><span>金环亮起展掌 / Shift 弹反返半冷</span></div>
+        <div class="legend-item"><strong>万剑</strong><span>满气握拳 / 点万剑 / 按 E 降剑雨</span></div>
       </div>
       <div class="card-btns">
         <button id="btn-resume" class="btn-celestial-primary" type="button"><i class="star-node"></i><span>继续御剑</span><i class="star-node"></i></button>
@@ -141,9 +186,30 @@
     </div>
   </section>
 
+  <!-- 换境「剑宗心法·三选一」玉简择道弹窗 -->
+  <section id="boon-overlay" class="overlay modal-overlay hidden" aria-label="剑宗心法三选一">
+    <div class="jade-modal boon-modal">
+      <div class="modal-badge" id="boon-stage-badge">破境悟道</div>
+      <h2 class="modal-title">剑宗心法 · 三选一</h2>
+      <p class="modal-desc" id="boon-stage-desc">择一门真传心法融入剑阵，双修可成化境</p>
+      <div id="boon-cards" class="boon-cards"></div>
+    </div>
+  </section>
+
+  <!-- 宣纸底色「三境化境图鉴」弹窗（预览三大双修化境配方与领悟记录） -->
+  <section id="codex-overlay" class="overlay modal-overlay hidden" aria-label="三境化境图鉴">
+    <div class="codex-modal">
+      <div class="codex-badge">青冥秘录</div>
+      <h2 class="codex-title">三境化境图鉴</h2>
+      <p class="codex-sub" id="codex-summary">集齐成对剑宗心法，局内自动觉醒双修化境</p>
+      <div id="codex-list" class="codex-list"></div>
+      <button id="btn-close-codex" class="btn-codex-close" type="button">合卷返回</button>
+    </div>
+  </section>
+
   <!-- 结算仙榜弹窗 -->
   <section id="result-overlay" class="overlay modal-overlay hidden" aria-label="结算战报">
-    <div class="jade-modal">
+    <div class="jade-modal result-modal">
       <div class="modal-badge" id="result-rank-seal">青冥剑仙</div>
       <h2 class="modal-title" id="result-title">收剑归云</h2>
       <p class="modal-desc" id="result-subtitle">九霄伏魔，剑气凌云</p>
@@ -152,6 +218,10 @@
         <div class="stat-cell"><span>最高连斩</span><strong id="res-combo">0</strong></div>
         <div class="stat-cell"><span>诛魔总数</span><strong id="res-kills">0</strong></div>
         <div class="stat-cell"><span>剑阵巅峰</span><strong id="res-array">一剑</strong></div>
+      </div>
+      <div id="res-build-shelf" class="res-build-shelf">
+        <div class="res-build-label">本局剑宗道果</div>
+        <div id="res-build-badges" class="res-build-badges"></div>
       </div>
       <div class="best-banner" id="res-best">历次最高：0</div>
       <div class="card-btns">

@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-25T00:05:48+0800",
+ "checked_at": "2026-12-28T07:10:43-0600",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 21,
-  "bytes": 28621855,
+  "bytes": 28816163,
   "digest": "fda61331d0b1f05f9d15a5086aac561c"
  },
  "orientation": {
@@ -33,15 +33,6 @@
   ],
   "findings": [
    {
-    "api": "localStorage",
-    "file": "js/storage.js",
-    "line": 9,
-    "kind": "storage",
-    "rights": [
-     4
-    ]
-   },
-   {
     "api": "getUserMedia",
     "file": "js/gesture.js",
     "line": 250,
@@ -56,6 +47,15 @@
     "rights": [
      1
     ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/storage.js",
+    "line": 9,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
    }
   ]
  },
@@ -68,28 +68,46 @@
   "files": []
  },
  "meta": {
-  "title": null,
-  "intro": null,
+  "title": "一指剑诀",
+  "intro": "隔空剑指七星化龙，划屏御剑弹反伏魔！",
   "source_mode": "existing",
-  "confirmed_by_author": false
+  "confirmed_by_author": true
  },
  "assets": {
   "icon": {
-   "path": null,
+   "path": "bjh_meta/icon.jpg",
    "ratio": "1:1",
-   "status": "missing"
+   "mime": "image/jpeg",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 219346,
+   "md5": "676d96524dab5c0632721ddf770d657f",
+   "source": "user",
+   "status": "ok"
   },
   "cover_9_16": {
-   "path": null,
+   "path": "bjh_meta/cover_9_16.jpg",
    "ratio": "9:16",
-   "status": "missing",
-   "safe_zone": "3:4_center"
+   "safe_zone": "3:4_center",
+   "mime": "image/jpeg",
+   "width": 756,
+   "height": 1344,
+   "bytes": 245085,
+   "md5": "b777eb53147d62a11ab26556512c5388",
+   "source": "user",
+   "status": "ok"
   },
   "cover_16_9": {
-   "path": null,
+   "path": "bjh_meta/cover_16_9.jpg",
    "ratio": "16:9",
-   "status": "missing",
-   "safe_zone": "4:3_center"
+   "safe_zone": "4:3_center",
+   "mime": "image/jpeg",
+   "width": 1344,
+   "height": 756,
+   "bytes": 225382,
+   "md5": "f22834bd39d2dfd0dade2305aef4c948",
+   "source": "user",
+   "status": "ok"
   },
   "first_frame_portrait": {
    "path": "bjh_meta/first_screen_portrait.png",
@@ -97,8 +115,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 1261852,
-   "md5": "fc6d2797662b78152a5c78858db328f8",
+   "bytes": 1254393,
+   "md5": "4394ca1285960225e92e2a0a6aa0039a",
    "source": "screenshot",
    "status": "ok"
   },
@@ -108,8 +126,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 24963,
-   "md5": "e2a68f32b250318e40187e29b1482b85",
+   "bytes": 25090,
+   "md5": "f5c63b82aa6f583e69a113ae4463d9c1",
    "source": "screenshot",
    "status": "ok"
   }

@@ -22,14 +22,14 @@
 | 编号 | 游戏名 | 品类 / 赛道 | 当前状态 | 路径 |
 | :---: | :--- | :--- | :--- | :--- |
 | **New-01** | **《鼠鼠大摸金：从从容容撤离》** | 潜行搜打撤 + 网格背包 | 已合 `main`，7+4 盲评 `#9 (76)` | `games/active-top8/01-rat-extract` |
-| **New-02** | **《赛博打窝：全塘捞活人》** | 2026 热梗 + 青瓷荷塘街机 | 已合 PR #13，7+4 盲评 `#1 (92)` | `games/active-top8/02-cyber-bait` |
+| **New-02** | **《赛博打窝：全塘捞活人》** | 2026 热梗 + 青瓷荷塘街机 | 已完成 R3 三轮盲审进化（`87.15 -> 88.90`），`check.py` 0/0、5/5 素材就绪，终版包 `submissions/02-cyber-bait/02-cyber-bait-r3.zip` (3.88MB) | `games/active-top8/02-cyber-bait` |
 | **New-03** | **《哭哭马弹飞了！》** | 缝纫工坊物理弹射 | 已合 PR #12，7+4 盲评 `#2 (89)` | `games/active-top8/03-kuku-pony-slam` |
 | **New-04** | **《强者喝大水》** | 孔版印刷物理豪饮 | 已合 PR #14，7+4 盲评 `#4 (87)` | `games/active-top8/04-big-water` |
 | **New-05** | **《幸福者退让：一退清全场》** | 复古地铁搪瓷砖连锁清场 | 已合 PR #15，`check.py` 0/0、6 视口 0 P0/P1/P2 | `games/active-top8/05-happy-yield` |
 | **New-06** | **《从容叠草台》** | 物理堆叠 + 贴牌顶奢反差街机 | 已合 PR #16，`check.py` 0/0、6 视口 0 P0/P1/P2 | `games/active-top8/06-caotai-tower` |
 | **New-07** | **《这束光不走直线》** | 真实光学物理知识科普解谜 | 已合 PR #17 & PR #18（清零 8 关手机截断 + 原生横屏双栏），v15 `check.py` 0/0、5/5 素材就绪 | `games/active-top8/07-light-bends` |
-| **New-09** | **《一指剑诀：青冥御剑》** | 仙侠手势御剑互动（纯离线 MediaPipe + 触控双模） | 已合 PR #36（PR #37 优化在途），v15 `check.py` 0/0（`rights: [1, 4]`），待补 1:1/9:16/16:9 封面图标与作者文案终确 | `games/active-top8/09-sword-seal` |
-| **New-10** | **《摸摸布丁 · 毛茸茸的午后 Pro》** | 实时物理绒毛撸狗互动（隔空手势 + 触控双模） | 已合 `main`（手感与模型精修分支在途），待去 CDN 兜底实现全离线并补齐 `check_result.data` 与 5/5 配套素材 | `games/active-top8/10-pudding-pet` |
+| **New-09** | **《一指剑诀》** | 仙侠手势御剑互动（纯离线 MediaPipe + 触控双模） | 已完成 R3 三轮盲审进化（`77.35 -> 88.75`），`check.py` 0/0（`rights: [1, 4]`），5/5 封面图标与作者文案已终确，终版包 `submissions/09-sword-seal/09-sword-seal-r3.zip` (14.23MB) | `games/active-top8/09-sword-seal` |
+| **New-10** | **《摸摸布丁》** | 实时物理绒毛撸狗互动（隔空手势 + 触控双模） | 已完成 R3 三轮盲审进化（`67.00 -> 87.65`），100% 离线 MediaPipe，`check.py` 0/0（`rights: [1, 4]`），5/5 素材就绪，终版包 `submissions/10-pudding-pet/10-pudding-pet-r3.zip` (14.96MB) | `games/active-top8/10-pudding-pet` |
 
 ---
 

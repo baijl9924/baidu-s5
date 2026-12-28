@@ -327,11 +327,11 @@ export function createSwordGestureController({
       starting = false;
       stopTracksOnly();
       const name = err && err.name ? err.name : '';
-      let msg = '未启用前摄，已切回触控/鼠标御剑';
+      let msg = '未启用前摄，已切回触控御剑';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        msg = '前摄权限未开启，滑屏同样可实时御剑游龙';
+        msg = '未开前摄权限，滑屏亦可御剑游龙';
       } else if (name === 'NotFoundError') {
-        msg = '未检测到摄像头，滑屏同样可实时御剑游龙';
+        msg = '未检测到前摄，滑屏亦可御剑游龙';
       }
       onStatus?.('fallback', msg);
       return false;
@@ -360,7 +360,7 @@ export function createSwordGestureController({
     latestLandmarks = null;
     stageHandPoints = null;
     stopTracksOnly();
-    onStatus?.('off', '已关闭隔空剑指，切回触控/鼠标');
+    onStatus?.('off', '已关隔空剑指，切回触控御剑');
   }
 
   function hasLiveTrack() {

@@ -32,6 +32,7 @@ html, body {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+  overscroll-behavior: none;
 }
 
 .hidden {
@@ -175,6 +176,384 @@ html, body {
   pointer-events: none;
 }
 
+/* 已修剑宗心法玉印徽（贴右缘连斩玉牌下方，不占横宽） */
+.boon-strip {
+  position: fixed;
+  top: 106px;
+  top: calc(var(--safe-top) + 106px);
+  right: 17px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.boon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  background: rgba(9, 28, 40, 0.88);
+  border: 1px solid rgba(230, 190, 104, 0.72);
+  border-radius: 3px;
+  box-shadow: 0 2px 10px rgba(4, 14, 22, 0.5), 0 0 8px rgba(94, 240, 218, 0.22);
+}
+
+.boon-chip.duo-chip {
+  background: linear-gradient(135deg, rgba(46, 30, 12, 0.94) 0%, rgba(16, 44, 48, 0.94) 100%);
+  border: 1.5px solid #FFE89E;
+  box-shadow: 0 2px 14px rgba(246, 206, 108, 0.45), 0 0 10px rgba(94, 240, 218, 0.35);
+}
+
+.boon-chip-glyph {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #081B23;
+  background: linear-gradient(180deg, #98FBE9 0%, #3FC8B5 100%);
+  border: 1px solid #FFF3C6;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.boon-chip.duo-chip .boon-chip-glyph {
+  color: #2A1604;
+  background: linear-gradient(180deg, #FFF6C8 0%, #E6B44C 100%);
+  border-color: #FFFFFF;
+}
+
+.boon-chip-name {
+  display: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+}
+
+.boon-chip-meta {
+  display: none;
+  font-size: 10px;
+  color: #9BF9F0;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+.boon-chip.duo-chip .boon-chip-meta {
+  color: #FFE89E;
+}
+
+@media (min-width: 720px) {
+  .boon-chip {
+    padding: 3px 8px 3px 4px;
+  }
+  .boon-chip-name {
+    display: inline;
+  }
+}
+
+@media (min-width: 960px) {
+  .hud-top {
+    left: 24px;
+    right: 136px;
+    width: auto;
+  }
+  .hud-row-1 {
+    position: relative;
+    justify-content: space-between;
+  }
+  .hud-top .score-box {
+    position: fixed;
+    top: 10px;
+    top: calc(var(--safe-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 16px;
+  }
+  .hud-row-2 {
+    justify-content: flex-start;
+  }
+  .combo-badge {
+    right: 24px;
+  }
+  .boon-strip {
+    right: 24px;
+    top: 110px;
+    top: calc(var(--safe-top) + 110px);
+    gap: 7px;
+  }
+  .boon-chip {
+    padding: 5px 10px 5px 6px;
+    min-width: 150px;
+    justify-content: flex-start;
+  }
+  .boon-chip-meta {
+    display: inline;
+    margin-left: auto;
+    padding-left: 6px;
+  }
+}
+
+/* 中境「剑意悬赏」限时微挑战玉牌（位于顶栏之下，避让胶囊、首领血条与连斩牌） */
+.bounty-pill {
+  position: fixed;
+  top: 88px;
+  top: calc(var(--safe-top) + 88px);
+  left: 17px;
+  max-width: calc(100vw - 118px);
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 5px;
+  background: linear-gradient(90deg, rgba(16, 40, 48, 0.92) 0%, rgba(28, 34, 18, 0.90) 100%);
+  border: 1px solid rgba(242, 202, 108, 0.78);
+  border-radius: 3px;
+  box-shadow: 0 3px 14px rgba(4, 12, 20, 0.52), 0 0 10px rgba(230, 190, 104, 0.22);
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity 0.42s ease, transform 0.24s ease;
+}
+
+body.has-boss-hud .bounty-pill {
+  top: 134px;
+  top: calc(var(--safe-top) + 134px);
+}
+
+body.has-pip .bounty-pill {
+  left: 132px;
+  max-width: calc(100vw - 150px);
+}
+
+.bounty-pill.completed {
+  background: linear-gradient(90deg, rgba(58, 40, 10, 0.95) 0%, rgba(20, 62, 54, 0.95) 100%);
+  border-color: #FFF4C2;
+  box-shadow: 0 0 18px rgba(255, 228, 128, 0.65);
+}
+
+.bounty-pill.fading {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.bounty-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #1A1204;
+  background: linear-gradient(180deg, #FFF3BE 0%, #E6B44C 100%);
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.bounty-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: #FFF6DC;
+  letter-spacing: 0.4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bounty-tally {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--celadon);
+  padding-left: 4px;
+  border-left: 1px solid rgba(230, 190, 104, 0.36);
+  flex-shrink: 0;
+}
+
+.bounty-pill.completed .bounty-tally {
+  color: #FFE896;
+}
+
+@media (min-width: 680px) {
+  .bounty-pill {
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 360px;
+  }
+  body.has-pip .bounty-pill {
+    left: 50%;
+    max-width: 360px;
+  }
+  .bounty-pill.fading {
+    transform: translate(-50%, -4px);
+  }
+}
+
+@media (min-width: 960px) {
+  .bounty-pill {
+    top: 52px;
+    top: calc(var(--safe-top) + 52px);
+  }
+  body.has-boss-hud .bounty-pill {
+    top: 134px;
+    top: calc(var(--safe-top) + 134px);
+  }
+}
+
+/* 桌面宽屏左侧键位卷轴（仅 >=960px 显示，绝不干扰移动端或中心舞台） */
+.desktop-legend {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .desktop-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: fixed;
+    left: 24px;
+    bottom: 108px;
+    bottom: calc(var(--safe-bottom) + 20px);
+    z-index: 19;
+    width: 176px;
+    padding: 10px 12px;
+    background: linear-gradient(180deg, rgba(10, 30, 42, 0.84) 0%, rgba(7, 20, 30, 0.88) 100%);
+    border: 1px solid rgba(230, 190, 104, 0.48);
+    border-left: 3px solid var(--celadon);
+    border-radius: 3px;
+    box-shadow: 0 6px 20px rgba(3, 12, 20, 0.45);
+    pointer-events: none;
+  }
+  .desktop-legend-head {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+    color: var(--gold-bright);
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(230, 190, 104, 0.28);
+  }
+  .desktop-legend-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--ivory-soft);
+  }
+  .desktop-legend-row kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    padding: 1px 6px;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    color: #071D24;
+    background: linear-gradient(180deg, #9AFBEA 0%, #44CBB8 100%);
+    border: 1px solid #FFF2C2;
+    border-radius: 2px;
+  }
+}
+
+/* 太古魔尊专属顶部血条安全槽（避让右上胶囊与主画面，绝不遮挡魔尊） */
+.boss-hud {
+  position: fixed;
+  top: 86px;
+  top: calc(var(--safe-top) + 86px);
+  left: 17px;
+  right: 112px;
+  max-width: 280px;
+  z-index: 20;
+  padding: 5px 9px 6px 9px;
+  background: linear-gradient(90deg, rgba(24, 10, 42, 0.90) 0%, rgba(16, 12, 34, 0.88) 100%);
+  border: 1px solid rgba(230, 190, 104, 0.72);
+  border-left: 3px solid #D882FF;
+  border-radius: 3px;
+  box-shadow: 0 4px 16px rgba(10, 4, 22, 0.55);
+  pointer-events: none;
+}
+
+@media (min-width: 680px) {
+  .boss-hud {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: 320px;
+    max-width: 320px;
+  }
+}
+
+.boss-hud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.boss-hud-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: #FFECC0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.boss-state-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 2px;
+  letter-spacing: 0.6px;
+  color: #1D1204;
+  background: linear-gradient(135deg, #FFF0B8 0%, #E6BE68 100%);
+  white-space: nowrap;
+}
+
+.boss-hud.miniboss {
+  background: linear-gradient(90deg, rgba(44, 14, 28, 0.92) 0%, rgba(28, 12, 34, 0.88) 100%);
+  border-left-color: #FF8E6E;
+}
+
+.boss-state-tag.vuln {
+  color: #FFFDF2;
+  background: linear-gradient(135deg, #F04F64 0%, #C82348 100%);
+  box-shadow: 0 0 8px rgba(255, 110, 136, 0.65);
+}
+
+.boss-state-tag.ritual {
+  color: #FFFDF2;
+  background: linear-gradient(135deg, #9B4DFF 0%, #D9468F 100%);
+  box-shadow: 0 0 10px rgba(208, 114, 255, 0.78);
+}
+
+.boss-state-tag.open {
+  color: #062126;
+  background: linear-gradient(135deg, #98FBE9 0%, #44CBB8 100%);
+}
+
+.boss-hp-track {
+  width: 100%;
+  height: 7px;
+  background: rgba(6, 10, 20, 0.86);
+  border: 1px solid rgba(230, 190, 104, 0.45);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #FF556B 0%, #D882FF 65%, #FFE28C 100%);
+  transition: width 0.14s ease-out;
+}
+
 .hud-actions {
   display: flex;
   align-items: center;
@@ -244,6 +623,11 @@ html, body {
   pointer-events: none;
 }
 
+body.has-boss-hud .pip-wrap {
+  top: 134px;
+  top: calc(var(--safe-top) + 134px);
+}
+
 #pip-canvas {
   display: block;
   width: 100%;
@@ -280,6 +664,11 @@ html, body {
   pointer-events: none;
 }
 
+body.has-boss-hud .act-banner {
+  top: 136px;
+  top: calc(var(--safe-top) + 136px);
+}
+
 .act-seal {
   display: inline-block;
   padding: 1px 8px;
@@ -303,33 +692,48 @@ html, body {
 .act-sub {
   margin-top: 2px;
   font-size: 11px;
+  line-height: 1.35;
   color: var(--ivory-soft);
+  text-wrap: balance;
 }
 
-/* 4步非阻塞剑诀实时指引卡（贴底栏上方安全区，绝不遮挡空战主视野与灵瞳窗！） */
+/* 4步纤薄非阻塞剑诀实时指引横条（释放中下空战视野，绝不遮挡底栏与灵瞳窗！） */
 .guide-panel {
   position: fixed;
-  bottom: 222px;
-  bottom: calc(var(--safe-bottom) + 134px);
+  bottom: 186px;
+  bottom: calc(var(--safe-bottom) + 98px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 22;
   width: min(334px, calc(100vw - 34px));
-  padding: 7px 10px;
+  padding: 5px 8px 5px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   background: rgba(7, 24, 36, 0.88);
   border: 1px solid rgba(94, 240, 218, 0.62);
   border-left: 3px solid var(--gold);
   border-radius: 3px;
-  box-shadow: 0 6px 20px rgba(3, 12, 20, 0.55);
+  box-shadow: 0 5px 18px rgba(3, 12, 20, 0.52);
   pointer-events: auto;
+}
+
+body.has-pip .guide-panel {
+  bottom: 208px;
+  bottom: calc(var(--safe-bottom) + 120px);
+}
+
+.guide-main {
+  flex: 1;
+  min-width: 0;
 }
 
 .guide-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 3px;
+  gap: 6px;
+  margin-bottom: 2px;
 }
 
 .guide-tag {
@@ -339,19 +743,19 @@ html, body {
   background: linear-gradient(135deg, #FFF0B8 0%, #E6BE68 100%);
   padding: 1px 6px;
   border-radius: 2px;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.5px;
   white-space: nowrap;
 }
 
 .guide-pips {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: 1;
 }
 
 .guide-pip {
-  width: 14px;
+  width: 12px;
   height: 3px;
   background: rgba(160, 205, 215, 0.25);
   border-radius: 1px;
@@ -371,42 +775,54 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 60px;
+  min-width: 46px;
   min-height: 32px;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border: 1px solid rgba(226, 236, 238, 0.34);
   border-radius: 3px;
-  background: rgba(14, 40, 56, 0.82);
+  background: rgba(14, 40, 56, 0.86);
   color: var(--ivory-soft);
   font-family: inherit;
   font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .guide-text {
-  font-size: 12px;
-  line-height: 1.35;
+  font-size: 11.5px;
+  line-height: 1.3;
   color: #ECFFF9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* 轻提示：置于指引卡更上方，互不重叠 */
+/* 轻提示：明确置于纤薄指引条上方 >=24px 安全间距处，绝不重叠 */
 .toast {
   position: fixed;
-  bottom: 278px;
-  bottom: calc(var(--safe-bottom) + 190px);
+  bottom: 262px;
+  bottom: calc(var(--safe-bottom) + 174px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
   max-width: calc(100vw - 44px);
   padding: 6px 14px;
-  background: rgba(7, 22, 33, 0.92);
+  background: rgba(7, 22, 33, 0.94);
   color: var(--gold-bright);
-  border: 1px solid rgba(94, 240, 218, 0.55);
+  border: 1px solid rgba(94, 240, 218, 0.62);
   border-radius: 3px;
   font-size: 12px;
+  line-height: 1.35;
   text-align: center;
+  text-wrap: balance;
+  box-shadow: 0 4px 18px rgba(2, 10, 18, 0.65);
   pointer-events: none;
+}
+
+body.has-pip .toast {
+  bottom: 284px;
+  bottom: calc(var(--safe-bottom) + 196px);
 }
 
 /* 底部操控区：老内核硬兜底 88px + 安全区 */
@@ -500,13 +916,15 @@ html, body {
 }
 
 .jade-skill-btn {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  min-height: 40px;
-  min-width: 78px;
+  min-height: 42px;
+  min-width: 82px;
   padding: 4px 11px;
   border: 1px solid rgba(94, 240, 218, 0.68);
   border-radius: 3px;
@@ -519,6 +937,12 @@ html, body {
   letter-spacing: 0.8px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.jade-skill-btn .skill-title,
+.jade-skill-btn .skill-sub {
+  position: relative;
+  z-index: 2;
 }
 
 .jade-skill-btn small {
@@ -538,8 +962,108 @@ html, body {
   color: #F6DC96;
 }
 
+.cd-sweep {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(from 0deg, rgba(4, 14, 22, 0.78) 0deg, rgba(4, 14, 22, 0.78) var(--cd-deg, 0deg), rgba(94, 240, 218, 0.14) var(--cd-deg, 0deg), transparent 360deg);
+}
+
+.jade-skill-btn.shield-btn .cd-sweep {
+  background: conic-gradient(from 0deg, rgba(16, 10, 4, 0.78) 0deg, rgba(16, 10, 4, 0.78) var(--cd-deg, 0deg), rgba(255, 228, 136, 0.18) var(--cd-deg, 0deg), transparent 360deg);
+}
+
+.jade-skill-btn.cooling .cd-sweep {
+  opacity: 1;
+}
+
+.cd-sec {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
+  color: #FFFFFF;
+  background: rgba(5, 18, 28, 0.88);
+  border: 1px solid rgba(94, 240, 218, 0.72);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+
+.jade-skill-btn.shield-btn .cd-sec {
+  color: #FFF4C2;
+  border-color: rgba(255, 228, 136, 0.8);
+}
+
 .jade-skill-btn.cooling {
-  opacity: 0.52;
+  opacity: 0.92;
+  border-color: rgba(130, 175, 185, 0.45);
+}
+
+.jade-skill-btn.cooling .skill-title,
+.jade-skill-btn.cooling .skill-sub {
+  opacity: 0.45;
+}
+
+.cd-refund-ring {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 3px;
+}
+
+.jade-skill-btn.refund-flash {
+  border-color: #FFF9D8;
+  box-shadow: 0 0 0 3px rgba(255, 232, 136, 0.92), 0 0 26px rgba(255, 218, 108, 0.95);
+  animation: shieldRefundBtn 0.56s cubic-bezier(0.2, 0.85, 0.3, 1) 1;
+}
+
+.jade-skill-btn.refund-flash .cd-refund-ring {
+  animation: goldRefundSweep 0.56s ease-out 1;
+}
+
+@keyframes shieldRefundBtn {
+  0% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 4px rgba(255, 246, 196, 1), 0 0 32px rgba(255, 218, 104, 1);
+  }
+  55% {
+    transform: scale(1.03);
+    box-shadow: 0 0 0 2px rgba(255, 228, 136, 0.78), 0 0 18px rgba(94, 240, 218, 0.75);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(255, 228, 136, 0);
+  }
+}
+
+@keyframes goldRefundSweep {
+  0% {
+    opacity: 0.96;
+    background: radial-gradient(circle, rgba(255, 252, 224, 0.95) 0%, rgba(246, 200, 94, 0.65) 55%, rgba(246, 200, 94, 0) 80%);
+    transform: scale(0.55);
+  }
+  100% {
+    opacity: 0;
+    background: radial-gradient(circle, rgba(255, 252, 224, 0.3) 0%, rgba(246, 200, 94, 0.5) 60%, rgba(246, 200, 94, 0) 90%);
+    transform: scale(1.65);
+  }
 }
 
 .jade-skill-btn.guide-pulse {
@@ -630,8 +1154,8 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 18px 88px 18px;
-  padding-top: calc(var(--safe-top) + 18px);
+  padding: 20px 18px 88px 18px;
+  padding-top: calc(var(--safe-top) + 20px);
   padding-bottom: var(--safe-bottom);
 }
 
@@ -647,18 +1171,45 @@ html, body {
 
 .title-top-bar {
   display: flex;
+  align-items: center;
   justify-content: flex-start;
+  gap: 6px;
   padding-right: 118px;
-  margin-bottom: 10px;
+  margin-bottom: 24px;
 }
 
 .meta-chip {
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 9px;
   font-size: 11px;
   color: var(--celadon);
   background: var(--jade-glass);
   border: 1px solid rgba(94, 240, 218, 0.38);
   border-radius: 2px;
+  white-space: nowrap;
+}
+
+.codex-chip-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-weight: 700;
+  color: var(--gold-bright);
+  background: linear-gradient(180deg, rgba(36, 30, 14, 0.88) 0%, rgba(12, 36, 44, 0.90) 100%);
+  border: 1px solid rgba(230, 190, 104, 0.72);
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(4, 12, 20, 0.45);
+}
+
+.codex-chip-btn:active { transform: translateY(1px); }
+
+@media (min-width: 720px) {
+  .title-top-bar {
+    padding-right: 0;
+    justify-content: center;
+  }
 }
 
 .title-lockup {
@@ -720,11 +1271,16 @@ html, body {
 }
 
 .game-subtitle {
+  display: inline-block;
   margin: 0;
+  padding: 3px 12px;
   font-size: 13px;
   letter-spacing: 3px;
-  color: var(--ivory-soft);
-  font-weight: 600;
+  color: #FAF6E8;
+  font-weight: 700;
+  background: rgba(6, 18, 28, 0.54);
+  border-radius: 2px;
+  text-shadow: 0 1px 3px rgba(3, 10, 18, 0.98), 0 0 10px rgba(4, 14, 24, 0.96), 0 0 18px rgba(4, 14, 24, 0.85);
 }
 
 .title-bottom-group {
@@ -884,32 +1440,270 @@ html, body {
 .modal-desc {
   margin: 0 0 10px 0;
   font-size: 12px;
+  line-height: 1.4;
   color: var(--ivory-soft);
+  text-wrap: balance;
 }
 
 .gesture-legend {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-bottom: 12px;
+  gap: 4px;
+  margin-bottom: 11px;
   text-align: left;
-  padding: 9px 10px;
+  padding: 8px 10px;
   background: rgba(6, 18, 28, 0.72);
   border: 1px solid rgba(94, 240, 218, 0.28);
   border-radius: 3px;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.35;
 }
 
 .legend-item {
   display: flex;
-  gap: 8px;
+  gap: 7px;
   align-items: baseline;
 }
 
 .legend-item strong {
-  min-width: 32px;
+  min-width: 28px;
   color: var(--celadon);
+  flex-shrink: 0;
 }
+
+.legend-item span {
+  white-space: nowrap;
+}
+
+/* 结算「本局剑宗道果」构筑徽章架 */
+.res-build-shelf {
+  margin-bottom: 9px;
+  padding: 7px 9px;
+  background: rgba(6, 18, 28, 0.76);
+  border: 1px solid rgba(94, 240, 218, 0.32);
+  border-radius: 3px;
+  text-align: left;
+}
+
+.res-build-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: var(--celadon);
+  margin-bottom: 5px;
+}
+
+.res-build-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.build-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ivory);
+  background: rgba(14, 42, 54, 0.92);
+  border: 1px solid rgba(94, 240, 218, 0.48);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.build-badge .bb-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  font-size: 10px;
+  color: #071D24;
+  background: linear-gradient(180deg, #98FBE9 0%, #3FC8B5 100%);
+  border-radius: 2px;
+}
+
+.build-badge.duo {
+  color: #FFF6CE;
+  background: linear-gradient(135deg, rgba(64, 40, 10, 0.95) 0%, rgba(18, 52, 50, 0.95) 100%);
+  border: 1.5px solid #FFE488;
+  box-shadow: 0 0 10px rgba(246, 206, 108, 0.38);
+}
+
+.build-badge.duo .bb-glyph {
+  color: #2A1604;
+  background: linear-gradient(180deg, #FFF7C8 0%, #E6B44C 100%);
+}
+
+.build-badge-empty {
+  font-size: 11px;
+  color: var(--ivory-soft);
+}
+
+/* 宣纸实底「三境化境图鉴」弹窗 */
+.codex-modal {
+  width: 100%;
+  max-width: 356px;
+  max-height: calc(100vh - 156px);
+  overflow-y: auto;
+  padding: 16px 16px 14px 16px;
+  background: linear-gradient(180deg, #FAF2DC 0%, #EFE2C2 100%);
+  color: #1C262C;
+  border: 2px solid #C89B42;
+  border-radius: 4px;
+  box-shadow: 0 14px 36px rgba(2, 8, 14, 0.72), 0 0 0 1px rgba(255, 252, 240, 0.85) inset;
+  text-align: center;
+}
+
+.codex-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  margin-bottom: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.4px;
+  color: #FFF8E6;
+  background: linear-gradient(135deg, #1E746C 0%, #0E3E44 100%);
+  border: 1px solid #C89B42;
+  border-radius: 2px;
+}
+
+.codex-title {
+  margin: 0 0 4px 0;
+  font-size: 21px;
+  letter-spacing: 3px;
+  color: #162B34;
+}
+
+.codex-sub {
+  margin: 0 0 10px 0;
+  font-size: 11.5px;
+  color: #4A4232;
+}
+
+.codex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.codex-item {
+  padding: 9px 10px;
+  background: #F4E9CE;
+  border: 1px solid #CBB27A;
+  border-left: 4px solid #7E8E94;
+  border-radius: 3px;
+}
+
+.codex-item.unlocked {
+  background: linear-gradient(135deg, #FFFDF4 0%, #F7E8BE 100%);
+  border-color: #D9A238;
+  border-left-color: #C47612;
+  box-shadow: 0 2px 10px rgba(196, 118, 18, 0.22);
+}
+
+.codex-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.codex-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.codex-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #FFF8E6;
+  background: #55666D;
+  border: 1px solid #C89B42;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.codex-item.unlocked .codex-glyph {
+  color: #2A1604;
+  background: linear-gradient(180deg, #FFF5C2 0%, #E6B44C 100%);
+  border-color: #9A5E0A;
+}
+
+.codex-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #162830;
+  letter-spacing: 0.8px;
+}
+
+.codex-state {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #546066;
+  background: rgba(84, 96, 102, 0.14);
+  border: 1px solid rgba(84, 96, 102, 0.28);
+  white-space: nowrap;
+}
+
+.codex-item.unlocked .codex-state {
+  color: #FFFDF2;
+  background: linear-gradient(135deg, #C87B16 0%, #984A0C 100%);
+  border-color: #F2C452;
+}
+
+.codex-recipe {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1A5C56;
+}
+
+.codex-ing {
+  padding: 1px 6px;
+  background: rgba(30, 116, 108, 0.12);
+  border: 1px solid rgba(30, 116, 108, 0.34);
+  border-radius: 2px;
+}
+
+.codex-desc {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #363026;
+}
+
+.btn-codex-close {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #FFF9E6;
+  background: linear-gradient(180deg, #1E746C 0%, #10454A 100%);
+  border: 1.5px solid #C89B42;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.btn-codex-close:active { transform: translateY(1px); }
 
 .stat-grid {
   display: grid;
@@ -944,24 +1738,202 @@ html, body {
   gap: 8px;
 }
 
-/* 矮屏 375x667 紧凑自适应 */
+/* 换境「剑宗心法·三选一」宣纸青玉择道卡 */
+.boon-modal {
+  max-width: 360px;
+  padding: 15px 15px 14px 15px;
+  background: linear-gradient(180deg, rgba(16, 40, 54, 0.97) 0%, rgba(9, 24, 36, 0.98) 100%);
+  border: 1.5px solid rgba(230, 190, 104, 0.84);
+}
+
+.boon-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 8px;
+}
+
+.boon-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 66px;
+  padding: 10px 12px;
+  text-align: left;
+  font-family: inherit;
+  color: #1D1A14;
+  background: linear-gradient(135deg, #F6EED9 0%, #E9DCBC 62%, #DFCCA2 100%);
+  border: 1.5px solid #D9B058;
+  border-left: 4px solid #2A9D8F;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px rgba(3, 10, 16, 0.45), 0 0 0 1px rgba(255, 250, 232, 0.6) inset;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.boon-card:hover {
+  transform: translateY(-1px);
+  border-color: #FFF1BD;
+  box-shadow: 0 6px 20px rgba(94, 240, 218, 0.30), 0 0 0 1px rgba(255, 250, 232, 0.85) inset;
+}
+
+.boon-card:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.boon-seal {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: #FFF8E6;
+  background: linear-gradient(145deg, #1E746C 0%, #0E3E44 100%);
+  border: 1.5px solid #E6BE68;
+  border-radius: 3px;
+  box-shadow: 0 2px 8px rgba(10, 32, 38, 0.35);
+  flex-shrink: 0;
+}
+
+.boon-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.boon-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.boon-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #142830;
+  letter-spacing: 1px;
+}
+
+.boon-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #8C251C;
+  background: rgba(184, 52, 42, 0.12);
+  border: 1px solid rgba(184, 52, 42, 0.35);
+  white-space: nowrap;
+}
+
+.boon-card.can-duo {
+  background: linear-gradient(135deg, #FFF7DE 0%, #F5E3B3 55%, #E7C983 100%);
+  border: 2px solid #F2BF48;
+  border-left: 4px solid #C87B16;
+  box-shadow: 0 4px 18px rgba(242, 191, 72, 0.38), 0 0 0 1px rgba(255, 252, 236, 0.88) inset;
+}
+
+.boon-duo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 4px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #FFFDF0;
+  background: linear-gradient(135deg, #C87B16 0%, #8E4A0A 100%);
+  border: 1px solid #FFE488;
+  border-radius: 2px;
+  box-shadow: 0 1px 6px rgba(180, 108, 12, 0.35);
+}
+
+.boon-desc {
+  font-size: 12px;
+  line-height: 1.38;
+  color: #363026;
+}
+
+.boon-key {
+  flex-shrink: 0;
+  min-width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0D2A33;
+  background: rgba(255, 250, 232, 0.85);
+  border: 1px solid #A88438;
+  border-radius: 3px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .boon-key {
+    display: none;
+  }
+}
+
+@media (min-width: 760px) {
+  .boon-modal {
+    max-width: 680px;
+    padding: 18px 20px 18px 20px;
+  }
+  .boon-cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  .boon-card {
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 154px;
+    padding: 12px 12px 14px 12px;
+  }
+  .boon-key {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+  }
+}
+
+/* 矮屏 375x667 紧凑自适应（确保 title-lockup >= 68px 零蹭右上胶囊 & 底栏 >= 88px 安全区） */
 @media (max-height: 700px) {
   .overlay {
-    padding-top: calc(var(--safe-top) + 12px);
+    padding-top: calc(var(--safe-top) + 14px);
   }
-  .title-top-bar { margin-bottom: 4px; }
+  .title-top-bar { margin-bottom: 26px; }
   .game-title { font-size: 34px; }
-  .title-divider { margin: 5px auto 4px auto; }
-  .jade-slip-rules { padding: 7px 9px; gap: 4px; }
+  .title-divider { margin: 4px auto 3px auto; }
+  .title-bottom-group { gap: 7px; }
+  .jade-slip-rules { padding: 6px 9px; gap: 4px; }
   .rule-row { font-size: 11px; }
+  .title-actions { gap: 6px; }
   .btn-celestial-primary,
   .btn-celestial-gesture,
   .btn-ghost {
-    min-height: 41px;
-    padding: 8px 14px;
+    min-height: 40px;
+    padding: 7px 14px;
     font-size: 14px;
   }
-  .jade-modal { padding: 14px; }
+  .jade-modal { padding: 13px 14px 12px 14px; }
+  .result-modal .modal-title { font-size: 20px; margin: 1px 0 3px 0; }
+  .result-modal .modal-desc { margin-bottom: 7px; font-size: 11.5px; }
+  .result-modal .stat-grid { gap: 6px; margin-bottom: 7px; }
+  .result-modal .stat-cell { padding: 6px; }
+  .result-modal .stat-cell strong { font-size: 17px; }
+  .result-modal .res-build-shelf { padding: 5px 8px; margin-bottom: 7px; }
+  .result-modal .best-banner { margin-bottom: 8px; }
+  .result-modal .card-btns { gap: 6px; }
+  .gesture-legend { font-size: 11px; padding: 7px 9px; gap: 3px; margin-bottom: 9px; }
+  .codex-modal { padding: 13px 13px 12px 13px; }
+  .codex-item { padding: 7px 9px; }
   .act-banner {
     top: 84px;
     top: calc(var(--safe-top) + 84px);
@@ -969,9 +1941,22 @@ html, body {
   }
   .act-title { font-size: 17px; }
   .guide-panel {
-    bottom: 208px;
-    bottom: calc(var(--safe-bottom) + 120px);
-    padding: 6px 9px;
+    bottom: 180px;
+    bottom: calc(var(--safe-bottom) + 92px);
+    padding: 4px 8px 4px 9px;
+  }
+  .toast {
+    bottom: 254px;
+    bottom: calc(var(--safe-bottom) + 166px);
+  }
+  .boon-card {
+    min-height: 58px;
+    padding: 8px 10px;
+  }
+  .boon-seal {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
   }
 }
 
