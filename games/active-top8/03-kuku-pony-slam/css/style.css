@@ -17,6 +17,21 @@
   --capsule-w: 116px;
 }
 
+/* C端 Android 全屏 WebView 顶部安全区兜底（env=0 时避开 44px 状态栏与 44..100px 胶囊区） */
+@media (max-width: 719px) and (orientation: portrait) {
+  :root {
+    --safe-top: max(46px, env(safe-area-inset-top, 0px));
+  }
+  .hud-top {
+    top: calc(var(--safe-top) + 6px);
+    left: 17px;
+    right: 128px;
+  }
+  .overlay-title {
+    padding-top: calc(var(--safe-top) + 58px);
+  }
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }

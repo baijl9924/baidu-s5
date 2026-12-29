@@ -271,6 +271,7 @@ function createStageScaler(canvas, designW, designH, maxDpr = 2) {
 const canvas = document.getElementById('game-canvas');
 const videoEl = document.getElementById('cam-video');
 const pipWrap = document.getElementById('pip-wrap');
+const pipGlCanvas = document.getElementById('pip-gl-canvas');
 const pipCanvas = document.getElementById('pip-canvas');
 const pipTag = document.getElementById('pip-tag');
 const toastEl = document.getElementById('toast');
@@ -2123,6 +2124,7 @@ function syncHUD(force = false) {
 const gesture = createSwordGestureController({
   videoEl,
   pipCanvas,
+  pipGlCanvas,
   pipTagEl: pipTag,
   designW: DESIGN_W,
   designH: DESIGN_H,

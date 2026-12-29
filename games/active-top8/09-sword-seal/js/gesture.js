@@ -131,6 +131,7 @@ class OneEuroFilter {
 export function createSwordGestureController({
   videoEl,
   pipCanvas,
+  pipGlCanvas,
   pipTagEl,
   designW = 390,
   designH = 844,
@@ -213,9 +214,14 @@ export function createSwordGestureController({
     if (!visionMod) {
       visionMod = await import('../vendor/mediapipe/vision_bundle.mjs');
     }
+    const glCanvas = pipGlCanvas || document.getElementById('pip-gl-canvas');
+    if (!glCanvas) {
+      throw new Error('缺少可见的灵瞳推理画布');
+    }
     const baseHref = new URL('./vendor/mediapipe/', document.baseURI).href;
     const fileset = await visionMod.FilesetResolver.forVisionTasks(baseHref + 'wasm');
     const lm = await visionMod.HandLandmarker.createFromOptions(fileset, {
+      canvas: glCanvas,
       baseOptions: {
         modelAssetPath: baseHref + 'models/hand_landmarker.task',
         delegate: preferredDelegate,
@@ -234,8 +240,12 @@ export function createSwordGestureController({
     if (switchingDelegate || delegate === 'CPU') return;
     switchingDelegate = true;
     setTag('切换稳态灵瞳…');
+    const prev = landmarker;
+    landmarker = null;
+    if (prev) {
+      try { prev.close(); } catch (__) {}
+    }
     initLandmarker('CPU').then((lm) => {
-      try { landmarker?.close(); } catch (__) {}
       landmarker = lm;
       gpuFailCount = 0;
       gpuSlowCount = 0;

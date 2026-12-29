@@ -1,18 +1,23 @@
 {
  "schema": 3,
- "checked_at": "2026-12-28T10:08:05-0600",
+ "checked_at": "2026-12-29T01:17:23-0600",
  "tool": {
   "name": "aiapp-package-check",
-  "fingerprint": "1b0e2a1d86d1"
+  "fingerprint": "79be6c8ca9fb"
  },
- "result": "pass",
+ "result": "soft",
  "hard": 0,
- "soft": 0,
- "issues": [],
+ "soft": 1,
+ "issues": [
+  {
+   "level": "soft",
+   "title": "GPU 渲染压力或覆盖范围待复核"
+  }
+ ],
  "package": {
-  "files": 7,
-  "bytes": 507381,
-  "digest": "a98a3d3151a7a71d0b43654fbdbe4959"
+  "files": 19,
+  "bytes": 1052600,
+  "digest": "1c660e77b2675681207b1c08759817c0"
  },
  "orientation": {
   "value": "portrait",
@@ -22,10 +27,50 @@
     "signal": "media-landscape",
     "file": "css/style.css",
     "snippet": "@media (orientation: landscape"
+   },
+   {
+    "signal": "media-portrait",
+    "file": "css/style.css",
+    "snippet": "@media (max-width: 719px) and (orientation: portrait"
    }
   ]
  },
  "audio": 1,
+ "gpu_preflight": {
+  "status": "pass",
+  "blockers": [],
+  "gaps": 0,
+  "foreground_seconds": 225.0,
+  "warnings": 4,
+  "gameplay": {
+   "status": "observed",
+   "game": true,
+   "active_seconds": 222.422,
+   "rounds": 1,
+   "finished": 0,
+   "draws": 1785181,
+   "ready": null,
+   "visible_canvas": true,
+   "interacted": true,
+   "inputs": 260,
+   "responses": 259,
+   "peak_draws": 3837,
+   "inferred": [],
+   "scenes": [
+    "api:bezierCurveTo"
+   ],
+   "readbacks": {},
+   "missing_scenes": []
+  },
+  "viewport": [
+   360,
+   780
+  ],
+  "devices": {
+   "status": "skipped",
+   "reason": "无在线授权真机"
+  }
+ },
  "permission_preflight": {
   "candidate_rights": [
    4
@@ -125,8 +170,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 713485,
-   "md5": "a3312b06da1f07f2b0b594e3286c8d6a",
+   "bytes": 503928,
+   "md5": "b16ccd956ef093f92466119780d38e25",
    "source": "screenshot",
    "status": "ok"
   },
@@ -136,8 +181,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 902537,
-   "md5": "d1a75e8afbd3c4d1516351fb25ac741b",
+   "bytes": 564720,
+   "md5": "030f1a664193d6e0b78c2f183d1c0d5c",
    "source": "screenshot",
    "status": "ok"
   }

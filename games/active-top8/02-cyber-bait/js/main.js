@@ -64,7 +64,7 @@
   var codexGrid = document.getElementById('codex-grid');
   var codexCounter = document.getElementById('codex-counter');
   var codexSub = document.getElementById('codex-sub');
-  var keepsakeImg = document.getElementById('keepsake-img');
+  var keepsakeCanvas = document.getElementById('keepsake-canvas');
   var btnKeepsake = document.getElementById('btn-keepsake');
   var btnKeepsakeSave = document.getElementById('btn-keepsake-save');
   var btnKeepsakeClose = document.getElementById('btn-keepsake-close');
@@ -508,14 +508,13 @@
   }
 
   function openKeepsakeModal() {
-    if (!overlayKeepsake || !keepsakeImg) return;
-    var url = renderer.renderKeepsakeDataUrl(sim, lastResultPayload);
-    keepsakeImg.src = url;
-    if (btnKeepsakeSave) {
-      btnKeepsakeSave.href = url;
-    }
+    if (!overlayKeepsake || !keepsakeCanvas) return;
     keepsakeOpen = true;
     overlayKeepsake.classList.remove('is-hidden');
+    var url = renderer.renderKeepsakeTo(keepsakeCanvas, sim, lastResultPayload);
+    if (btnKeepsakeSave) {
+      btnKeepsakeSave.href = url || '#';
+    }
     audio.playUiClick(true);
   }
 

@@ -61,6 +61,13 @@ export function getBossSealGeometry(boss, sealIdx) {
   };
 }
 
+function loadBakedImage(filename) {
+  const im = new Image();
+  im.decoding = 'async';
+  im.src = `./assets/baked/${filename}`;
+  return im;
+}
+
 // 纯离线预加载本地厚涂 JPG/PNG 原画与透明角色精灵（零外链、解码前无缝降级零白屏）
 export function loadXianxiaAssets() {
   const keys = {
@@ -80,6 +87,8 @@ export function loadXianxiaAssets() {
     im.src = src;
     imgs[k] = im;
   }
+  // 启动即预热所有预制静态光效与粒子贴图，首帧入战即就绪
+  getVfxSprites();
   return imgs;
 }
 
@@ -87,682 +96,62 @@ function isImgReady(im) {
   return !!(im && im.complete && im.naturalWidth > 0);
 }
 
-// 预烘焙软光晕贴图（零每帧 shadowBlur）
+// 预制软光晕贴图（直接加载包内静态 PNG，零离屏 Canvas、零每帧 shadowBlur）
+const GLOW_FILES = {
+  '94,240,218': 'glow_cyan.png',
+  '246,206,108': 'glow_gold.png',
+  '194,114,255': 'glow_violet.png',
+  '255,92,112': 'glow_crimson.png',
+};
+
+const glowSpriteCache = {};
+
 export function createGlowSprite(r, g, b) {
-  const S = 128;
-  const off = document.createElement('canvas');
-  off.width = S;
-  off.height = S;
-  const c = off.getContext('2d');
-  const grd = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  for (let k = 0; k <= 12; k++) {
-    const u = k / 12;
-    const a = Math.exp(-u * u * 15) * 0.85 + Math.pow(1 - u, 3) * 0.25;
-    grd.addColorStop(u, `rgba(${r},${g},${b},${a.toFixed(3)})`);
-  }
-  c.fillStyle = grd;
-  c.fillRect(0, 0, S, S);
-  return off;
+  const key = `${r},${g},${b}`;
+  if (glowSpriteCache[key]) return glowSpriteCache[key];
+  const im = loadBakedImage(GLOW_FILES[key] || 'glow_cyan.png');
+  glowSpriteCache[key] = im;
+  return im;
 }
 
-// ===== 一次性预烘焙高频离屏精灵图集（彻底根治 5x 掉帧尖峰！） =====
+// ===== 预制高频静态精灵图集（零离屏 Canvas、运行期直接贴图稳 60fps！） =====
 let vfxSprites = null;
-
-function makeOffscreen(w, h) {
-  const off = document.createElement('canvas');
-  off.width = w;
-  off.height = h;
-  return off;
-}
-
-function bakeLotusBurstRing(golden, isInner) {
-  const S = 256;
-  const R = 118;
-  const off = makeOffscreen(S, S);
-  const c = off.getContext('2d');
-  c.translate(S * 0.5, S * 0.5);
-
-  if (!isInner) {
-    // 外层 8 瓣渐变珠光莲瓣
-    for (let i = 0; i < 8; i++) {
-      c.save();
-      c.rotate((i * Math.PI) / 4);
-      const pg = c.createLinearGradient(0, -R * 0.12, 0, -R);
-      if (golden) {
-        pg.addColorStop(0, 'rgba(255, 250, 224, 0.82)');
-        pg.addColorStop(0.55, 'rgba(246, 200, 94, 0.50)');
-        pg.addColorStop(1, 'rgba(246, 200, 94, 0)');
-      } else {
-        pg.addColorStop(0, 'rgba(232, 255, 252, 0.82)');
-        pg.addColorStop(0.55, 'rgba(94, 240, 218, 0.50)');
-        pg.addColorStop(1, 'rgba(42, 168, 152, 0)');
-      }
-      c.fillStyle = pg;
-      c.beginPath();
-      c.moveTo(0, -R * 0.10);
-      c.quadraticCurveTo(R * 0.30, -R * 0.56, 0, -R);
-      c.quadraticCurveTo(-R * 0.30, -R * 0.56, 0, -R * 0.10);
-      c.fill();
-      c.restore();
-    }
-    // 柔光外环
-    c.strokeStyle = golden ? 'rgba(255, 240, 184, 0.82)' : 'rgba(140, 249, 232, 0.82)';
-    c.lineWidth = 3.2;
-    c.beginPath();
-    c.arc(0, 0, R * 0.94, 0, Math.PI * 2);
-    c.stroke();
-  } else {
-    // 内层 8 瓣流金花心瓣
-    for (let i = 0; i < 8; i++) {
-      c.save();
-      c.rotate((i * Math.PI) / 4);
-      const ig = c.createLinearGradient(0, -R * 0.08, 0, -R * 0.68);
-      ig.addColorStop(0, 'rgba(255, 255, 244, 0.92)');
-      ig.addColorStop(0.6, 'rgba(255, 232, 156, 0.42)');
-      ig.addColorStop(1, 'rgba(255, 232, 156, 0)');
-      c.fillStyle = ig;
-      c.beginPath();
-      c.moveTo(0, -R * 0.08);
-      c.quadraticCurveTo(R * 0.20, -R * 0.38, 0, -R * 0.68);
-      c.quadraticCurveTo(-R * 0.20, -R * 0.38, 0, -R * 0.08);
-      c.fill();
-      c.restore();
-    }
-  }
-  return off;
-}
-
-function bakeLotusShieldMandala(isInner) {
-  const S = 256;
-  const R = 114;
-  const off = makeOffscreen(S, S);
-  const c = off.getContext('2d');
-  c.translate(S * 0.5, S * 0.5);
-
-  if (!isInner) {
-    // 外层 12 瓣流光碧玉莲瓣
-    for (let i = 0; i < 12; i++) {
-      c.save();
-      c.rotate((i * Math.PI) / 6);
-      const pg = c.createLinearGradient(0, -R * 0.22, 0, -R * 0.98);
-      pg.addColorStop(0, 'rgba(218, 255, 248, 0.58)');
-      pg.addColorStop(0.65, 'rgba(74, 232, 210, 0.34)');
-      pg.addColorStop(1, 'rgba(255, 242, 190, 0.62)');
-      c.fillStyle = pg;
-      c.strokeStyle = 'rgba(182, 255, 245, 0.52)';
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.moveTo(0, -R * 0.22);
-      c.quadraticCurveTo(R * 0.22, -R * 0.64, 0, -R * 0.98);
-      c.quadraticCurveTo(-R * 0.22, -R * 0.64, 0, -R * 0.22);
-      c.fill();
-      c.stroke();
-      c.restore();
-    }
-    c.strokeStyle = 'rgba(255, 240, 184, 0.82)';
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.arc(0, 0, R * 0.96, 0, Math.PI * 2);
-    c.stroke();
-  } else {
-    // 内层 8 瓣逆旋鎏金莲心 + 八卦内环
-    for (let i = 0; i < 8; i++) {
-      c.save();
-      c.rotate((i * Math.PI) / 4);
-      const ig = c.createLinearGradient(0, -R * 0.10, 0, -R * 0.60);
-      ig.addColorStop(0, 'rgba(255, 252, 234, 0.85)');
-      ig.addColorStop(1, 'rgba(230, 190, 104, 0.18)');
-      c.fillStyle = ig;
-      c.beginPath();
-      c.moveTo(0, -R * 0.10);
-      c.quadraticCurveTo(R * 0.16, -R * 0.35, 0, -R * 0.60);
-      c.quadraticCurveTo(-R * 0.16, -R * 0.35, 0, -R * 0.10);
-      c.fill();
-      c.restore();
-    }
-    c.strokeStyle = 'rgba(140, 249, 232, 0.78)';
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.arc(0, 0, R * 0.64, 0, Math.PI * 2);
-    c.stroke();
-  }
-  return off;
-}
-
-function bakeHexArmorSprite(size, radius, isBoss) {
-  const off = makeOffscreen(size, size);
-  const c = off.getContext('2d');
-  c.translate(size * 0.5, size * 0.5);
-  const grd = c.createRadialGradient(0, 0, radius * 0.28, 0, 0, radius);
-  grd.addColorStop(0, 'rgba(255, 224, 130, 0.04)');
-  grd.addColorStop(0.75, isBoss ? 'rgba(240, 188, 86, 0.26)' : 'rgba(230, 182, 82, 0.24)');
-  grd.addColorStop(1, isBoss ? 'rgba(255, 240, 176, 0.68)' : 'rgba(255, 240, 176, 0.60)');
-  c.fillStyle = grd;
-  c.beginPath();
-  for (let k = 0; k < 6; k++) {
-    const a = (k * Math.PI) / 3;
-    const hx = Math.cos(a) * radius;
-    const hy = Math.sin(a) * radius;
-    if (k === 0) c.moveTo(hx, hy);
-    else c.lineTo(hx, hy);
-  }
-  c.closePath();
-  c.fill();
-  c.strokeStyle = '#FFE488';
-  c.lineWidth = isBoss ? 3.2 : 2.8;
-  c.stroke();
-  return off;
-}
-
-function bakeLotusRuneSprite() {
-  const S = 96;
-  const off = makeOffscreen(S, S);
-  const c = off.getContext('2d');
-  c.translate(S * 0.5, S * 0.5);
-  for (let i = 0; i < 8; i++) {
-    c.save();
-    c.rotate((i * Math.PI) / 4);
-    const pg = c.createRadialGradient(0, -14, 1, 0, -14, 14);
-    pg.addColorStop(0, '#FFFFFF');
-    pg.addColorStop(0.55, i % 2 === 0 ? '#7BF7EC' : '#FFF0B8');
-    pg.addColorStop(1, 'rgba(94, 240, 218, 0.15)');
-    c.fillStyle = pg;
-    c.beginPath();
-    c.moveTo(0, -3);
-    c.quadraticCurveTo(10, -15, 0, -27);
-    c.quadraticCurveTo(-10, -15, 0, -3);
-    c.fill();
-    c.restore();
-  }
-  c.fillStyle = '#FFFFFF';
-  c.beginPath();
-  c.arc(0, 0, 6.5, 0, Math.PI * 2);
-  c.fill();
-  return off;
-}
-
-function bakeParticleSprite(color, shape) {
-  const S = 48;
-  const off = makeOffscreen(S, S);
-  const c = off.getContext('2d');
-  c.translate(S * 0.5, S * 0.5);
-  c.fillStyle = color;
-  if (shape === 'star') {
-    c.beginPath();
-    c.moveTo(-20, 0); c.lineTo(0, -6);
-    c.lineTo(20, 0); c.lineTo(0, 6);
-    c.closePath();
-    c.fill();
-    c.globalAlpha = 0.72;
-    c.fillStyle = '#FFFFFF';
-    c.beginPath();
-    c.moveTo(-10, 0); c.lineTo(0, -2.8);
-    c.lineTo(10, 0); c.lineTo(0, 2.8);
-    c.closePath();
-    c.fill();
-  } else {
-    c.beginPath();
-    c.ellipse(0, 0, 14, 6.5, 0, 0, Math.PI * 2);
-    c.fill();
-    c.globalAlpha = 0.55;
-    c.fillStyle = '#FFFFFF';
-    c.beginPath();
-    c.ellipse(-2, -1, 7, 2.8, 0, 0, Math.PI * 2);
-    c.fill();
-  }
-  return off;
-}
-
-function bakeOrbCore(kind) {
-  const S = 64;
-  const off = makeOffscreen(S, S);
-  const c = off.getContext('2d');
-  c.translate(S * 0.5, S * 0.5);
-  if (kind === 'super') {
-    const cg = c.createRadialGradient(-3, -3, 2, 0, 0, 20);
-    cg.addColorStop(0, '#FFFFFF');
-    cg.addColorStop(0.5, '#FFF0A8');
-    cg.addColorStop(1, '#D9921A');
-    c.fillStyle = cg;
-    c.strokeStyle = '#FFFFFF';
-    c.lineWidth = 2.8;
-    c.beginPath();
-    c.arc(0, 0, 18, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-    c.fillStyle = '#3E1C04';
-    c.font = 'bold 14px "Songti SC", serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('逆', 0, 1);
-  } else if (kind === 'reflected') {
-    const cg = c.createRadialGradient(-3, -3, 2, 0, 0, 16);
-    cg.addColorStop(0, '#FFFFFF');
-    cg.addColorStop(0.55, '#7BF7EC');
-    cg.addColorStop(1, '#1A7D76');
-    c.fillStyle = cg;
-    c.strokeStyle = '#FFF5D0';
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.arc(0, 0, 15, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-    c.fillStyle = '#093436';
-    c.font = 'bold 13px "Songti SC", serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('反', 0, 1);
-  } else if (kind === 'fox') {
-    const fg = c.createRadialGradient(-2, -2, 2, 0, 0, 16);
-    fg.addColorStop(0, '#FFE8FF');
-    fg.addColorStop(0.5, '#C46BFF');
-    fg.addColorStop(1, '#310C4E');
-    c.fillStyle = fg;
-    c.strokeStyle = '#F2C2FF';
-    c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(0, -18); c.lineTo(14, 0); c.lineTo(0, 18); c.lineTo(-14, 0);
-    c.closePath();
-    c.fill();
-    c.stroke();
-    c.fillStyle = '#FFFFFF';
-    c.font = 'bold 12px "Songti SC", serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('妖', 0, 1);
-  } else {
-    const og = c.createRadialGradient(-3, -3, 2, 0, 0, 18);
-    og.addColorStop(0, '#FFD4DC');
-    og.addColorStop(0.45, '#E23B60');
-    og.addColorStop(1, '#2D0A26');
-    c.fillStyle = og;
-    c.strokeStyle = '#FF94A8';
-    c.lineWidth = 2.4;
-    c.beginPath();
-    c.arc(0, 0, 17, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-    c.fillStyle = '#FFF0F4';
-    c.font = 'bold 13px "Songti SC", serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('煞', 0, 1);
-  }
-  return off;
-}
-
-// 预烘焙高精「聚魂鬼灯」青铜朱青灯笼精灵（幽蓝鬼火芯 + 青铜飞檐 + 朱金招魂符穗）
-function bakeGhostLanternSprite() {
-  const W = 160;
-  const H = 192;
-  const off = makeOffscreen(W, H);
-  const c = off.getContext('2d');
-  c.translate(W * 0.5, H * 0.46);
-
-  // 1. 顶部古铜吊环与垂杆
-  c.strokeStyle = '#E6BE68';
-  c.lineWidth = 3.2;
-  c.beginPath();
-  c.arc(0, -68, 9, 0, Math.PI * 2);
-  c.stroke();
-  c.strokeStyle = '#6A5838';
-  c.lineWidth = 3.6;
-  c.beginPath();
-  c.moveTo(0, -59);
-  c.lineTo(0, -46);
-  c.stroke();
-
-  // 2. 六角灯身底层朱红幽青内发光纸罩
-  const bodyGrad = c.createRadialGradient(0, -2, 6, 0, 2, 46);
-  bodyGrad.addColorStop(0, '#FFFFFF');
-  bodyGrad.addColorStop(0.28, '#8EFDF0');
-  bodyGrad.addColorStop(0.58, '#28B8A8');
-  bodyGrad.addColorStop(0.84, '#B92B3E');
-  bodyGrad.addColorStop(1, '#4C1020');
-  c.fillStyle = bodyGrad;
-  c.beginPath();
-  c.moveTo(-26, -34);
-  c.lineTo(26, -34);
-  c.lineTo(38, -4);
-  c.lineTo(28, 30);
-  c.lineTo(-28, 30);
-  c.lineTo(-38, -4);
-  c.closePath();
-  c.fill();
-
-  // 两侧朱漆透光格栅面
-  c.fillStyle = 'rgba(218, 52, 72, 0.48)';
-  c.beginPath();
-  c.moveTo(-26, -34);
-  c.lineTo(-14, -34);
-  c.lineTo(-20, -4);
-  c.lineTo(-15, 30);
-  c.lineTo(-28, 30);
-  c.lineTo(-38, -4);
-  c.closePath();
-  c.fill();
-  c.beginPath();
-  c.moveTo(26, -34);
-  c.lineTo(14, -34);
-  c.lineTo(20, -4);
-  c.lineTo(15, 30);
-  c.lineTo(28, 30);
-  c.lineTo(38, -4);
-  c.closePath();
-  c.fill();
-
-  // 3. 内部幽冥鬼火芯（摇曳青白灵焰）
-  const flameGrad = c.createRadialGradient(0, 0, 2, 0, -4, 24);
-  flameGrad.addColorStop(0, '#FFFFFF');
-  flameGrad.addColorStop(0.45, '#72FCEB');
-  flameGrad.addColorStop(1, 'rgba(66, 232, 214, 0)');
-  c.fillStyle = flameGrad;
-  c.beginPath();
-  c.moveTo(0, -24);
-  c.quadraticCurveTo(18, -6, 12, 14);
-  c.quadraticCurveTo(0, 22, -12, 14);
-  c.quadraticCurveTo(-18, -6, 0, -24);
-  c.closePath();
-  c.fill();
-
-  // 4. 古铜金边灯骨
-  c.strokeStyle = '#1B2D36';
-  c.lineWidth = 4.2;
-  c.beginPath();
-  c.moveTo(-26, -34);
-  c.lineTo(26, -34);
-  c.lineTo(38, -4);
-  c.lineTo(28, 30);
-  c.lineTo(-28, 30);
-  c.lineTo(-38, -4);
-  c.closePath();
-  c.stroke();
-
-  c.strokeStyle = '#E6BE68';
-  c.lineWidth = 2.0;
-  c.stroke();
-  c.beginPath();
-  c.moveTo(-14, -34); c.lineTo(-20, -4); c.lineTo(-15, 30);
-  c.moveTo(14, -34); c.lineTo(20, -4); c.lineTo(15, 30);
-  c.stroke();
-
-  // 5. 青铜翘角飞檐灯盖（金饰勾边）
-  const capGrad = c.createLinearGradient(0, -52, 0, -32);
-  capGrad.addColorStop(0, '#44686C');
-  capGrad.addColorStop(0.55, '#1B363C');
-  capGrad.addColorStop(1, '#10222A');
-  c.fillStyle = capGrad;
-  c.beginPath();
-  c.moveTo(0, -52);
-  c.quadraticCurveTo(22, -44, 46, -38);
-  c.quadraticCurveTo(36, -31, 28, -33);
-  c.lineTo(-28, -33);
-  c.quadraticCurveTo(-36, -31, -46, -38);
-  c.quadraticCurveTo(-22, -44, 0, -52);
-  c.closePath();
-  c.fill();
-  c.strokeStyle = '#FFE488';
-  c.lineWidth = 2.0;
-  c.stroke();
-
-  // 6. 青铜底座与双耳挂饰
-  c.fillStyle = '#172E36';
-  c.strokeStyle = '#E6BE68';
-  c.lineWidth = 2.0;
-  c.beginPath();
-  c.moveTo(-32, 30);
-  c.lineTo(32, 30);
-  c.lineTo(22, 40);
-  c.lineTo(-22, 40);
-  c.closePath();
-  c.fill();
-  c.stroke();
-
-  // 7. 底部招魂朱金符箓与流苏穗
-  c.fillStyle = '#B82538';
-  c.strokeStyle = '#FFE488';
-  c.lineWidth = 1.6;
-  c.beginPath();
-  c.moveTo(-10, 42);
-  c.lineTo(10, 42);
-  c.lineTo(8, 78);
-  c.lineTo(0, 71);
-  c.lineTo(-8, 78);
-  c.closePath();
-  c.fill();
-  c.stroke();
-
-  // 两侧垂穗丝线
-  c.strokeStyle = '#FF6E7E';
-  c.lineWidth = 2.2;
-  c.beginPath();
-  c.moveTo(-16, 40); c.quadraticCurveTo(-20, 56, -15, 70);
-  c.moveTo(16, 40); c.quadraticCurveTo(20, 56, 15, 70);
-  c.stroke();
-  c.fillStyle = '#FFE488';
-  c.beginPath();
-  c.arc(0, 42, 4.2, 0, Math.PI * 2);
-  c.fill();
-
-  // 灯心朱金「魂」字印
-  c.fillStyle = 'rgba(10, 28, 34, 0.82)';
-  c.beginPath();
-  c.arc(0, -2, 13.5, 0, Math.PI * 2);
-  c.fill();
-  c.strokeStyle = '#7BF7EC';
-  c.lineWidth = 1.6;
-  c.stroke();
-  c.fillStyle = '#FFF6D4';
-  c.font = 'bold 15px "Songti SC", "Noto Serif SC", serif';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText('魂', 0, -1);
-
-  return off;
-}
-
-// 预烘焙「九尾幻影妖后」璀璨九尾光扇 + 绯红流纱环（与普通妖狐/冰紫幻影彻底区分！）
-function bakeQueenFanSprite() {
-  const S = 280;
-  const off = makeOffscreen(S, S);
-  const c = off.getContext('2d');
-  c.translate(S * 0.5, S * 0.54);
-
-  // 1. 璀璨九尾光扇（九条对称赤金光翎羽扇）
-  for (let i = 0; i < 9; i++) {
-    const spread = ((i - 4) / 4) * 1.28;
-    const len = 114 - Math.abs(i - 4) * 5;
-    c.save();
-    c.rotate(spread);
-    const tg = c.createLinearGradient(0, -14, 0, -len);
-    if (i % 2 === 0) {
-      tg.addColorStop(0, 'rgba(255, 246, 206, 0.88)');
-      tg.addColorStop(0.5, 'rgba(255, 198, 86, 0.62)');
-      tg.addColorStop(1, 'rgba(255, 114, 86, 0.08)');
-    } else {
-      tg.addColorStop(0, 'rgba(255, 224, 214, 0.82)');
-      tg.addColorStop(0.5, 'rgba(240, 74, 108, 0.58)');
-      tg.addColorStop(1, 'rgba(255, 210, 112, 0.10)');
-    }
-    c.fillStyle = tg;
-    c.beginPath();
-    c.moveTo(0, -12);
-    c.quadraticCurveTo(22, -len * 0.56, 0, -len);
-    c.quadraticCurveTo(-22, -len * 0.56, 0, -12);
-    c.closePath();
-    c.fill();
-
-    // 鎏金羽脉中脊
-    c.strokeStyle = 'rgba(255, 244, 194, 0.82)';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.moveTo(0, -16);
-    c.lineTo(0, -len * 0.90);
-    c.stroke();
-
-    // 尾尖金珠光点
-    c.fillStyle = '#FFF6CE';
-    c.beginPath();
-    c.arc(0, -len * 0.92, 3.0, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-  }
-
-  // 2. 鎏金日轮光环
-  c.strokeStyle = 'rgba(255, 232, 148, 0.72)';
-  c.lineWidth = 2.4;
-  c.beginPath();
-  c.arc(0, -8, 76, Math.PI * 1.06, Math.PI * 1.94);
-  c.stroke();
-
-  // 3. 敦煌飞天式「绯红流纱环」绕肩飘举
-  const silkGrad = c.createLinearGradient(-118, -40, 118, 40);
-  silkGrad.addColorStop(0, 'rgba(255, 76, 108, 0.14)');
-  silkGrad.addColorStop(0.22, 'rgba(238, 46, 86, 0.78)');
-  silkGrad.addColorStop(0.5, 'rgba(255, 224, 134, 0.88)');
-  silkGrad.addColorStop(0.78, 'rgba(238, 46, 86, 0.78)');
-  silkGrad.addColorStop(1, 'rgba(255, 76, 108, 0.14)');
-
-  c.lineCap = 'round';
-  c.strokeStyle = silkGrad;
-  c.lineWidth = 11;
-  c.beginPath();
-  c.moveTo(-112, 46);
-  c.bezierCurveTo(-124, -18, -76, -86, 0, -76);
-  c.bezierCurveTo(76, -86, 124, -18, 112, 46);
-  c.stroke();
-
-  c.strokeStyle = 'rgba(255, 246, 198, 0.86)';
-  c.lineWidth = 2.0;
-  c.beginPath();
-  c.moveTo(-108, 42);
-  c.bezierCurveTo(-118, -16, -72, -80, 0, -70);
-  c.bezierCurveTo(72, -80, 118, -16, 108, 42);
-  c.stroke();
-
-  return off;
-}
-
-// 预烘焙「九尾幻影妖后」三层鎏金凤冠金饰（镶嵌朱红宝珠 + 展翼金凤 + 步摇珠穗）
-function bakeQueenCrownSprite() {
-  const S = 180;
-  const off = makeOffscreen(S, S);
-  const c = off.getContext('2d');
-  c.translate(S * 0.5, S * 0.62);
-
-  // 鎏金冠座底托
-  const goldGrad = c.createLinearGradient(0, -48, 0, 8);
-  goldGrad.addColorStop(0, '#FFF8D4');
-  goldGrad.addColorStop(0.45, '#F2C452');
-  goldGrad.addColorStop(1, '#A66C14');
-
-  // 左右展翼金凤翅
-  for (let side = -1; side <= 1; side += 2) {
-    c.save();
-    c.scale(side, 1);
-    c.fillStyle = goldGrad;
-    c.strokeStyle = '#FFF7D6';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.moveTo(8, 2);
-    c.quadraticCurveTo(32, -8, 56, -34);
-    c.quadraticCurveTo(44, -6, 48, 4);
-    c.quadraticCurveTo(28, 2, 12, 8);
-    c.closePath();
-    c.fill();
-    c.stroke();
-
-    // 凤羽次翎
-    c.beginPath();
-    c.moveTo(14, -4);
-    c.quadraticCurveTo(30, -24, 42, -42);
-    c.quadraticCurveTo(28, -16, 26, -2);
-    c.closePath();
-    c.fill();
-
-    // 步摇垂珠穗
-    c.strokeStyle = '#FFE488';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.moveTo(42, 4);
-    c.lineTo(44, 24);
-    c.moveTo(32, 6);
-    c.lineTo(33, 20);
-    c.stroke();
-    c.fillStyle = '#FF5C74';
-    c.beginPath();
-    c.arc(44, 26, 3.6, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = '#FFF7D6';
-    c.beginPath();
-    c.arc(33, 22, 2.8, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-  }
-
-  // 中央三层凤冠主峰
-  c.fillStyle = goldGrad;
-  c.strokeStyle = '#FFF9DF';
-  c.lineWidth = 1.8;
-  c.beginPath();
-  c.moveTo(-24, 8);
-  c.lineTo(-16, -24);
-  c.lineTo(-8, -12);
-  c.lineTo(0, -48);
-  c.lineTo(8, -12);
-  c.lineTo(16, -24);
-  c.lineTo(24, 8);
-  c.closePath();
-  c.fill();
-  c.stroke();
-
-  // 中央绯红宝石明珠
-  const gemGrad = c.createRadialGradient(-2, -16, 1, 0, -14, 10);
-  gemGrad.addColorStop(0, '#FFE4EC');
-  gemGrad.addColorStop(0.45, '#FF3E62');
-  gemGrad.addColorStop(1, '#7A0C26');
-  c.fillStyle = gemGrad;
-  c.strokeStyle = '#FFF2C0';
-  c.lineWidth = 1.6;
-  c.beginPath();
-  c.moveTo(0, -25);
-  c.lineTo(8, -14);
-  c.lineTo(0, -3);
-  c.lineTo(-8, -14);
-  c.closePath();
-  c.fill();
-  c.stroke();
-
-  return off;
-}
 
 function getVfxSprites() {
   if (vfxSprites) return vfxSprites;
-  const palette = ['#5EF0DA', '#FFF0B8', '#FF5C6C', '#C77DFF', '#FFE488', '#7BF7EC', '#FFFFFF'];
+  const particleFiles = [
+    ['#5EF0DA', 'cyan'],
+    ['#FFF0B8', 'cream'],
+    ['#FF5C6C', 'crimson'],
+    ['#C77DFF', 'violet'],
+    ['#FFE488', 'gold'],
+    ['#7BF7EC', 'aqua'],
+    ['#FFFFFF', 'white'],
+  ];
   const starMap = {};
   const petalMap = {};
-  for (let i = 0; i < palette.length; i++) {
-    const col = palette[i];
-    starMap[col] = bakeParticleSprite(col, 'star');
-    petalMap[col] = bakeParticleSprite(col, 'petal');
+  for (let i = 0; i < particleFiles.length; i++) {
+    const [col, tag] = particleFiles[i];
+    starMap[col] = loadBakedImage(`p_star_${tag}.png`);
+    petalMap[col] = loadBakedImage(`p_petal_${tag}.png`);
   }
   vfxSprites = {
-    burstCyanOuter: bakeLotusBurstRing(false, false),
-    burstGoldOuter: bakeLotusBurstRing(true, false),
-    burstInner: bakeLotusBurstRing(false, true),
-    shieldOuter: bakeLotusShieldMandala(false),
-    shieldInner: bakeLotusShieldMandala(true),
-    hexCauldron: bakeHexArmorSprite(160, 56, false),
-    hexBoss: bakeHexArmorSprite(240, 96, true),
-    lotusRune: bakeLotusRuneSprite(),
-    lanternSprite: bakeGhostLanternSprite(),
-    queenFanSprite: bakeQueenFanSprite(),
-    queenCrownSprite: bakeQueenCrownSprite(),
+    burstCyanOuter: loadBakedImage('burst_cyan_outer.png'),
+    burstGoldOuter: loadBakedImage('burst_gold_outer.png'),
+    burstInner: loadBakedImage('burst_inner.png'),
+    shieldOuter: loadBakedImage('shield_outer.png'),
+    shieldInner: loadBakedImage('shield_inner.png'),
+    hexCauldron: loadBakedImage('hex_cauldron.png'),
+    hexBoss: loadBakedImage('hex_boss.png'),
+    lotusRune: loadBakedImage('lotus_rune.png'),
+    lanternSprite: loadBakedImage('ghost_lantern.png'),
+    queenFanSprite: loadBakedImage('queen_fan.png'),
+    queenCrownSprite: loadBakedImage('queen_crown.png'),
     orbs: {
-      demon: bakeOrbCore('demon'),
-      fox: bakeOrbCore('fox'),
-      reflected: bakeOrbCore('reflected'),
-      super: bakeOrbCore('super'),
+      demon: loadBakedImage('orb_demon.png'),
+      fox: loadBakedImage('orb_fox.png'),
+      reflected: loadBakedImage('orb_reflected.png'),
+      super: loadBakedImage('orb_super.png'),
     },
     starMap,
     petalMap,
@@ -772,7 +161,7 @@ function getVfxSprites() {
   return vfxSprites;
 }
 
-// 高速预烘焙粒子池渲染（零 save/restore 堆叠、零路径重算，稳 60fps！）
+// 高速预制粒子池渲染（零 save/restore 堆叠、零路径重算，稳 60fps！）
 export function drawParticlePool(ctx, particles, poolSize) {
   const atlas = getVfxSprites();
   ctx.save();
@@ -784,6 +173,7 @@ export function drawParticlePool(ctx, particles, poolSize) {
     const sp = p.shape === 'star'
       ? (atlas.starMap[p.color] || atlas.fallbackStar)
       : (atlas.petalMap[p.color] || atlas.fallbackPetal);
+    if (!isImgReady(sp)) continue;
     const sz = p.size * 3.4;
     ctx.globalAlpha = a;
     ctx.translate(p.x, p.y);
@@ -795,29 +185,225 @@ export function drawParticlePool(ctx, particles, poolSize) {
   ctx.restore();
 }
 
-// 视口级离屏预烘焙背景（壹境青冥晓云 / 贰境赤霞鬼鼎残阳 / 叁境紫霄天劫，运行期 1:1 零缩放直贴）
-const backdropCache = {
+// 主画布直绘背景渐变缓存（零离屏 Canvas、零每帧渐变对象分配！）
+const backdropGrads = {
+  ctx: null,
   w: 0,
   h: 0,
-  dpr: 0,
-  dayReady: false,
-  stormReady: false,
-  dayCanvas: null,
-  duskCanvas: null,
-  stormCanvas: null,
+  fallbackDay: null,
+  fallbackDusk: null,
+  fallbackStorm: null,
+  duskTint: null,
+  sunHalo: null,
+  sunR: 0,
+  rimGrad: null,
+  moonDay: null,
+  moonDusk: null,
+  moonStorm: null,
+  moonR: 0,
+  topShade: null,
+  botShade: null,
+  censerRidge: null,
+  censerEmber: null,
+  censerBody: null,
+  wings: null,
 };
 
-function drawDistantBronzeCensers(c, w, h) {
+function buildDesktopSideWingCache(ctx, w, h) {
+  const stageScale = Math.min(w / 390, h / 844);
+  const offsetX = (w - 390 * stageScale) * 0.5;
+  if (offsetX < 220) return null;
+
+  const variants = {};
+  const specs = {
+    day: {
+      peakDark: 'rgba(6, 24, 36, 0.38)',
+      peakMid: 'rgba(14, 52, 64, 0.20)',
+      cloudRgb: '136, 238, 228',
+      filigreeCol: 'rgba(230, 190, 104, 0.20)',
+      starDotCol: 'rgba(176, 248, 238, 0.44)',
+    },
+    dusk: {
+      peakDark: 'rgba(56, 16, 18, 0.42)',
+      peakMid: 'rgba(108, 34, 28, 0.22)',
+      cloudRgb: '255, 164, 96',
+      filigreeCol: 'rgba(255, 208, 130, 0.22)',
+      starDotCol: 'rgba(255, 226, 158, 0.48)',
+    },
+    storm: {
+      peakDark: 'rgba(18, 8, 38, 0.44)',
+      peakMid: 'rgba(42, 18, 72, 0.22)',
+      cloudRgb: '176, 114, 244',
+      filigreeCol: 'rgba(218, 156, 255, 0.20)',
+      starDotCol: 'rgba(232, 186, 255, 0.46)',
+    },
+  };
+
+  const wingW = offsetX * 0.92;
+  for (const [key, cfg] of Object.entries(specs)) {
+    const sides = [];
+    for (let side = 0; side < 2; side++) {
+      const isLeft = side === 0;
+      const xOuter = isLeft ? 0 : w;
+      const dir = isLeft ? 1 : -1;
+      const mGrad = ctx.createLinearGradient(xOuter, h * 0.62, xOuter + dir * wingW, h * 0.95);
+      mGrad.addColorStop(0, cfg.peakDark);
+      mGrad.addColorStop(0.55, cfg.peakMid);
+      mGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+      const cloudsDef = [
+        { cx: xOuter + dir * offsetX * 0.30, cy: h * 0.78, rx: offsetX * 0.52, ry: 34, a: 0.13 },
+        { cx: xOuter + dir * offsetX * 0.56, cy: h * 0.86, rx: offsetX * 0.46, ry: 26, a: 0.10 },
+        { cx: xOuter + dir * offsetX * 0.24, cy: h * 0.22, rx: offsetX * 0.38, ry: 18, a: 0.08 },
+      ];
+      const clouds = cloudsDef.map((cl) => {
+        const cg = ctx.createRadialGradient(cl.cx, cl.cy, 4, cl.cx, cl.cy, cl.rx);
+        cg.addColorStop(0, `rgba(${cfg.cloudRgb}, ${cl.a})`);
+        cg.addColorStop(0.52, `rgba(${cfg.cloudRgb}, ${(cl.a * 0.38).toFixed(3)})`);
+        cg.addColorStop(1, `rgba(${cfg.cloudRgb}, 0)`);
+        return { cx: cl.cx, cy: cl.cy, rx: cl.rx, ry: cl.ry, rot: dir * -0.05, grad: cg };
+      });
+
+      sides.push({
+        isLeft,
+        xOuter,
+        dir,
+        wingW,
+        mGrad,
+        clouds,
+        sx: xOuter + dir * Math.max(118, offsetX * 0.46),
+        sy: isLeft ? h * 0.26 : h * 0.24,
+      });
+    }
+    variants[key] = {
+      filigreeCol: cfg.filigreeCol,
+      starDotCol: cfg.starDotCol,
+      sides,
+    };
+  }
+  return variants;
+}
+
+function getBackdropGrads(ctx, w, h) {
+  if (backdropGrads.ctx === ctx && backdropGrads.w === w && backdropGrads.h === h) {
+    return backdropGrads;
+  }
+  backdropGrads.ctx = ctx;
+  backdropGrads.w = w;
+  backdropGrads.h = h;
+
+  const fallbackDay = ctx.createLinearGradient(0, 0, 0, h);
+  fallbackDay.addColorStop(0, '#071420');
+  fallbackDay.addColorStop(0.55, '#123346');
+  fallbackDay.addColorStop(1, '#205564');
+  backdropGrads.fallbackDay = fallbackDay;
+
+  const fallbackDusk = ctx.createLinearGradient(0, 0, 0, h);
+  fallbackDusk.addColorStop(0, '#220A16');
+  fallbackDusk.addColorStop(0.42, '#6A1F26');
+  fallbackDusk.addColorStop(0.76, '#A84424');
+  fallbackDusk.addColorStop(1, '#4C1B18');
+  backdropGrads.fallbackDusk = fallbackDusk;
+
+  const fallbackStorm = ctx.createLinearGradient(0, 0, 0, h);
+  fallbackStorm.addColorStop(0, '#100820');
+  fallbackStorm.addColorStop(0.55, '#24123C');
+  fallbackStorm.addColorStop(1, '#361B4A');
+  backdropGrads.fallbackStorm = fallbackStorm;
+
+  const duskTint = ctx.createLinearGradient(0, 0, 0, h);
+  duskTint.addColorStop(0, 'rgba(42, 8, 22, 0.64)');
+  duskTint.addColorStop(0.32, 'rgba(156, 34, 38, 0.54)');
+  duskTint.addColorStop(0.64, 'rgba(226, 98, 38, 0.52)');
+  duskTint.addColorStop(1, 'rgba(58, 16, 16, 0.68)');
+  backdropGrads.duskTint = duskTint;
+
+  const sunR = Math.max(w, h) * 0.58;
+  backdropGrads.sunR = sunR;
+  const sunHalo = ctx.createRadialGradient(w * 0.5, h * 0.36, 10, w * 0.5, h * 0.36, sunR);
+  sunHalo.addColorStop(0, 'rgba(255, 204, 112, 0.34)');
+  sunHalo.addColorStop(0.42, 'rgba(238, 92, 46, 0.18)');
+  sunHalo.addColorStop(1, 'rgba(232, 72, 44, 0)');
+  backdropGrads.sunHalo = sunHalo;
+
+  const rimGrad = ctx.createLinearGradient(0, h * 0.52, 0, h * 0.68);
+  rimGrad.addColorStop(0, 'rgba(255, 168, 82, 0)');
+  rimGrad.addColorStop(0.5, 'rgba(255, 174, 84, 0.18)');
+  rimGrad.addColorStop(1, 'rgba(255, 112, 54, 0)');
+  backdropGrads.rimGrad = rimGrad;
+
+  const mx = w * 0.76;
+  const my = h * 0.16;
+  const moonR = Math.max(w, h) * 0.44;
+  backdropGrads.moonR = moonR;
+
+  const moonDay = ctx.createRadialGradient(mx, my, 8, mx, my, moonR);
+  moonDay.addColorStop(0, 'rgba(148, 246, 238, 0.14)');
+  moonDay.addColorStop(0.45, 'rgba(94, 218, 210, 0.045)');
+  moonDay.addColorStop(1, 'rgba(94, 218, 210, 0)');
+  backdropGrads.moonDay = moonDay;
+
+  const moonDusk = ctx.createRadialGradient(mx, my, 8, mx, my, moonR);
+  moonDusk.addColorStop(0, 'rgba(255, 186, 112, 0.16)');
+  moonDusk.addColorStop(0.45, 'rgba(226, 94, 62, 0.06)');
+  moonDusk.addColorStop(1, 'rgba(226, 94, 62, 0)');
+  backdropGrads.moonDusk = moonDusk;
+
+  const moonStorm = ctx.createRadialGradient(mx, my, 8, mx, my, moonR);
+  moonStorm.addColorStop(0, 'rgba(218, 128, 255, 0.15)');
+  moonStorm.addColorStop(0.45, 'rgba(168, 86, 224, 0.05)');
+  moonStorm.addColorStop(1, 'rgba(168, 86, 224, 0)');
+  backdropGrads.moonStorm = moonStorm;
+
+  const topShade = ctx.createLinearGradient(0, 0, 0, 122);
+  topShade.addColorStop(0, 'rgba(5, 14, 22, 0.58)');
+  topShade.addColorStop(1, 'rgba(5, 14, 22, 0)');
+  backdropGrads.topShade = topShade;
+
+  const botShade = ctx.createLinearGradient(0, h - 186, 0, h);
+  botShade.addColorStop(0, 'rgba(5, 14, 22, 0)');
+  botShade.addColorStop(1, 'rgba(5, 14, 22, 0.64)');
+  backdropGrads.botShade = botShade;
+
+  const baseY = h * 0.72;
+  const censerRidge = ctx.createLinearGradient(0, baseY - 58, 0, baseY + 78);
+  censerRidge.addColorStop(0, 'rgba(98, 28, 26, 0.34)');
+  censerRidge.addColorStop(0.55, 'rgba(54, 16, 18, 0.52)');
+  censerRidge.addColorStop(1, 'rgba(42, 12, 16, 0)');
+  backdropGrads.censerRidge = censerRidge;
+
+  const censerEmber = ctx.createRadialGradient(0, -36, 4, 0, -28, 92);
+  censerEmber.addColorStop(0, 'rgba(255, 198, 108, 0.36)');
+  censerEmber.addColorStop(0.48, 'rgba(232, 88, 48, 0.16)');
+  censerEmber.addColorStop(1, 'rgba(224, 66, 42, 0)');
+  backdropGrads.censerEmber = censerEmber;
+
+  const censerBody = ctx.createLinearGradient(0, -22, 0, 34);
+  censerBody.addColorStop(0, 'rgba(56, 18, 20, 0.42)');
+  censerBody.addColorStop(0.58, 'rgba(64, 22, 22, 0.24)');
+  censerBody.addColorStop(1, 'rgba(64, 22, 22, 0)');
+  backdropGrads.censerBody = censerBody;
+
+  backdropGrads.wings = buildDesktopSideWingCache(ctx, w, h);
+  return backdropGrads;
+}
+
+function drawCoverImage(ctx, im, w, h) {
+  const iw = im.naturalWidth;
+  const ih = im.naturalHeight;
+  const scale = Math.max(w / iw, h / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  ctx.drawImage(im, (w - dw) * 0.5, (h - dh) * 0.5, dw, dh);
+}
+
+function drawDistantBronzeCensers(c, w, h, grads) {
   // 贰境专属：深邃赤霞残阳云海中的远景青铜古鼎剪影与赤金焚烟柔雾（极具辨识度且零贴纸感！）
   c.save();
   const baseY = h * 0.72;
 
   // 远山薄雾渐隐轮廓 + 残阳赤金云脊高光
-  const ridgeGrad = c.createLinearGradient(0, baseY - 58, 0, baseY + 78);
-  ridgeGrad.addColorStop(0, 'rgba(98, 28, 26, 0.34)');
-  ridgeGrad.addColorStop(0.55, 'rgba(54, 16, 18, 0.52)');
-  ridgeGrad.addColorStop(1, 'rgba(42, 12, 16, 0)');
-  c.fillStyle = ridgeGrad;
+  c.fillStyle = grads.censerRidge;
   c.beginPath();
   c.moveTo(0, baseY + 78);
   c.lineTo(0, baseY + 10);
@@ -850,21 +436,13 @@ function drawDistantBronzeCensers(c, w, h) {
     c.scale(cs.s, cs.s);
 
     // 鼎炉上空赤金焚烟柔霞
-    const ember = c.createRadialGradient(0, -36, 4, 0, -28, 92);
-    ember.addColorStop(0, 'rgba(255, 198, 108, 0.36)');
-    ember.addColorStop(0.48, 'rgba(232, 88, 48, 0.16)');
-    ember.addColorStop(1, 'rgba(224, 66, 42, 0)');
-    c.fillStyle = ember;
+    c.fillStyle = grads.censerEmber;
     c.beginPath();
     c.arc(0, -28, 92, 0, Math.PI * 2);
     c.fill();
 
     // 雾化渐隐古铜巨鼎身（低不透明度自然溶进赤霞云海）
-    const bodyGrad = c.createLinearGradient(0, -22, 0, 34);
-    bodyGrad.addColorStop(0, 'rgba(56, 18, 20, 0.42)');
-    bodyGrad.addColorStop(0.58, 'rgba(64, 22, 22, 0.24)');
-    bodyGrad.addColorStop(1, 'rgba(64, 22, 22, 0)');
-    c.fillStyle = bodyGrad;
+    c.fillStyle = grads.censerBody;
     c.beginPath();
     c.moveTo(-24, -18);
     c.lineTo(24, -18);
@@ -898,152 +476,23 @@ function drawDistantBronzeCensers(c, w, h) {
   c.restore();
 }
 
-function bakeSingleBackdrop(w, h, dpr, im, variant) {
-  const off = makeOffscreen(Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr)));
-  const c = off.getContext('2d', { alpha: false });
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+const WING_STAR_NODES = [
+  { x: -46, y: -22 }, { x: -12, y: -48 }, { x: 28, y: -26 },
+  { x: 42, y: 12 }, { x: 10, y: 40 }, { x: -30, y: 26 },
+];
 
-  // 兜底仙侠渐变
-  const fallback = c.createLinearGradient(0, 0, 0, h);
-  if (variant === 'storm') {
-    fallback.addColorStop(0, '#100820');
-    fallback.addColorStop(0.55, '#24123C');
-    fallback.addColorStop(1, '#361B4A');
-  } else if (variant === 'dusk') {
-    fallback.addColorStop(0, '#220A16');
-    fallback.addColorStop(0.42, '#6A1F26');
-    fallback.addColorStop(0.76, '#A84424');
-    fallback.addColorStop(1, '#4C1B18');
-  } else {
-    fallback.addColorStop(0, '#071420');
-    fallback.addColorStop(0.55, '#123346');
-    fallback.addColorStop(1, '#205564');
-  }
-  c.fillStyle = fallback;
-  c.fillRect(0, 0, w, h);
-
-  // 等比 cover 满铺厚涂原画（严守零拉伸形变 <= 1.005）
-  if (isImgReady(im)) {
-    const iw = im.naturalWidth;
-    const ih = im.naturalHeight;
-    const scale = Math.max(w / iw, h / ih);
-    const dw = iw * scale;
-    const dh = ih * scale;
-    c.drawImage(im, (w - dw) * 0.5, (h - dh) * 0.5, dw, dh);
-  }
-
-  // 贰境深朱赤霞残阳氛围叠染 + 熔金云沿 + 远景青铜巨鼎剪影
-  if (variant === 'dusk') {
-    const duskTint = c.createLinearGradient(0, 0, 0, h);
-    duskTint.addColorStop(0, 'rgba(42, 8, 22, 0.64)');
-    duskTint.addColorStop(0.32, 'rgba(156, 34, 38, 0.54)');
-    duskTint.addColorStop(0.64, 'rgba(226, 98, 38, 0.52)');
-    duskTint.addColorStop(1, 'rgba(58, 16, 16, 0.68)');
-    c.fillStyle = duskTint;
-    c.fillRect(0, 0, w, h);
-
-    // 残阳赤金霞光晕 + 天际朱金云沿
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    const sunHalo = c.createRadialGradient(w * 0.5, h * 0.36, 10, w * 0.5, h * 0.36, Math.max(w, h) * 0.58);
-    sunHalo.addColorStop(0, 'rgba(255, 204, 112, 0.34)');
-    sunHalo.addColorStop(0.42, 'rgba(238, 92, 46, 0.18)');
-    sunHalo.addColorStop(1, 'rgba(232, 72, 44, 0)');
-    c.fillStyle = sunHalo;
-    c.fillRect(0, 0, w, h);
-
-    const rimGrad = c.createLinearGradient(0, h * 0.52, 0, h * 0.68);
-    rimGrad.addColorStop(0, 'rgba(255, 168, 82, 0)');
-    rimGrad.addColorStop(0.5, 'rgba(255, 174, 84, 0.18)');
-    rimGrad.addColorStop(1, 'rgba(255, 112, 54, 0)');
-    c.fillStyle = rimGrad;
-    c.fillRect(0, h * 0.52, w, h * 0.16);
-    c.restore();
-
-    drawDistantBronzeCensers(c, w, h);
-  }
-
-  // 柔羽化月华 / 紫霄 / 残阳弥散光
-  c.save();
-  c.globalCompositeOperation = 'lighter';
-  const mx = w * 0.76;
-  const my = h * 0.16;
-  const moonHalo = c.createRadialGradient(mx, my, 8, mx, my, Math.max(w, h) * 0.44);
-  if (variant === 'storm') {
-    moonHalo.addColorStop(0, 'rgba(218, 128, 255, 0.15)');
-    moonHalo.addColorStop(0.45, 'rgba(168, 86, 224, 0.05)');
-    moonHalo.addColorStop(1, 'rgba(168, 86, 224, 0)');
-  } else if (variant === 'dusk') {
-    moonHalo.addColorStop(0, 'rgba(255, 186, 112, 0.16)');
-    moonHalo.addColorStop(0.45, 'rgba(226, 94, 62, 0.06)');
-    moonHalo.addColorStop(1, 'rgba(226, 94, 62, 0)');
-  } else {
-    moonHalo.addColorStop(0, 'rgba(148, 246, 238, 0.14)');
-    moonHalo.addColorStop(0.45, 'rgba(94, 218, 210, 0.045)');
-    moonHalo.addColorStop(1, 'rgba(94, 218, 210, 0)');
-  }
-  c.fillStyle = moonHalo;
-  c.fillRect(0, 0, w, h);
-  c.restore();
-
-  // 桌面宽屏（>=960 / offsetX >= 100）一次性预烘焙双翼仙山轮廓、柔和云脊与星宿玉纹（零每帧全屏叠加损耗！）
-  bakeDesktopSideWings(c, w, h, variant);
-
-  // 顶部与底部柔暗压边（确保白色/金色 HUD 文字与底栏清晰可读）
-  const topShade = c.createLinearGradient(0, 0, 0, 122);
-  topShade.addColorStop(0, 'rgba(5, 14, 22, 0.58)');
-  topShade.addColorStop(1, 'rgba(5, 14, 22, 0)');
-  c.fillStyle = topShade;
-  c.fillRect(0, 0, w, 122);
-
-  const botShade = c.createLinearGradient(0, h - 186, 0, h);
-  botShade.addColorStop(0, 'rgba(5, 14, 22, 0)');
-  botShade.addColorStop(1, 'rgba(5, 14, 22, 0.64)');
-  c.fillStyle = botShade;
-  c.fillRect(0, h - 186, w, 186);
-
-  return off;
-}
-
-// 一次性离线烘焙桌面宽屏双翼：水墨远山薄影 + 柔和羽化云脊 + 穹顶星宿金纬花丝（每境仅烘焙 1 次！）
-function bakeDesktopSideWings(c, w, h, variant) {
-  const stageScale = Math.min(w / 390, h / 844);
-  const offsetX = (w - 390 * stageScale) * 0.5;
-  if (offsetX < 220) return;
-
-  const isStorm = variant === 'storm';
-  const isDusk = variant === 'dusk';
-
-  const peakDark = isStorm
-    ? 'rgba(18, 8, 38, 0.44)'
-    : (isDusk ? 'rgba(56, 16, 18, 0.42)' : 'rgba(6, 24, 36, 0.38)');
-  const peakMid = isStorm
-    ? 'rgba(42, 18, 72, 0.22)'
-    : (isDusk ? 'rgba(108, 34, 28, 0.22)' : 'rgba(14, 52, 64, 0.20)');
-  const cloudRgb = isStorm
-    ? '176, 114, 244'
-    : (isDusk ? '255, 164, 96' : '136, 238, 228');
-  const filigreeCol = isStorm
-    ? 'rgba(218, 156, 255, 0.20)'
-    : (isDusk ? 'rgba(255, 208, 130, 0.22)' : 'rgba(230, 190, 104, 0.20)');
-  const starDotCol = isStorm
-    ? 'rgba(232, 186, 255, 0.46)'
-    : (isDusk ? 'rgba(255, 226, 158, 0.48)' : 'rgba(176, 248, 238, 0.44)');
-
+// 直接在可见主画布绘制桌面宽屏双翼：水墨远山薄影 + 柔和羽化云脊 + 穹顶星宿金纬花丝（零离屏 Canvas、零每帧渐变分配！）
+function drawDesktopSideWings(c, w, h, variant, grads) {
+  if (!grads.wings) return;
+  const cfg = grads.wings[variant] || grads.wings.day;
   c.save();
 
-  for (let side = 0; side < 2; side++) {
-    const isLeft = side === 0;
-    const xOuter = isLeft ? 0 : w;
-    const dir = isLeft ? 1 : -1;
-    const wingW = offsetX * 0.92;
+  for (let side = 0; side < cfg.sides.length; side++) {
+    const s = cfg.sides[side];
+    const { xOuter, dir, wingW } = s;
 
     // 1. 外翼低矮层峦水墨暗影（无生硬描边弧，自然托底、丝滑溶入中景山水！）
-    const mGrad = c.createLinearGradient(xOuter, h * 0.62, xOuter + dir * wingW, h * 0.95);
-    mGrad.addColorStop(0, peakDark);
-    mGrad.addColorStop(0.55, peakMid);
-    mGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    c.fillStyle = mGrad;
+    c.fillStyle = s.mGrad;
     c.beginPath();
     c.moveTo(xOuter, h);
     c.lineTo(xOuter, h * 0.68);
@@ -1056,29 +505,18 @@ function bakeDesktopSideWings(c, w, h, variant) {
     c.fill();
 
     // 2. 双翼舒展羽化云脊（温润层叠流云，柔和承托左右画幅！）
-    const clouds = [
-      { cx: xOuter + dir * offsetX * 0.30, cy: h * 0.78, rx: offsetX * 0.52, ry: 34, a: 0.13 },
-      { cx: xOuter + dir * offsetX * 0.56, cy: h * 0.86, rx: offsetX * 0.46, ry: 26, a: 0.10 },
-      { cx: xOuter + dir * offsetX * 0.24, cy: h * 0.22, rx: offsetX * 0.38, ry: 18, a: 0.08 },
-    ];
-    for (let k = 0; k < clouds.length; k++) {
-      const cl = clouds[k];
-      const cg = c.createRadialGradient(cl.cx, cl.cy, 4, cl.cx, cl.cy, cl.rx);
-      cg.addColorStop(0, `rgba(${cloudRgb}, ${cl.a})`);
-      cg.addColorStop(0.52, `rgba(${cloudRgb}, ${(cl.a * 0.38).toFixed(3)})`);
-      cg.addColorStop(1, `rgba(${cloudRgb}, 0)`);
-      c.fillStyle = cg;
+    for (let k = 0; k < s.clouds.length; k++) {
+      const cl = s.clouds[k];
+      c.fillStyle = cl.grad;
       c.beginPath();
-      c.ellipse(cl.cx, cl.cy, cl.rx, cl.ry, dir * -0.05, 0, Math.PI * 2);
+      c.ellipse(cl.cx, cl.cy, cl.rx, cl.ry, cl.rot, 0, Math.PI * 2);
       c.fill();
     }
 
     // 3. 穹顶高空星宿金纬花丝（悬置于开阔天幕，不遮挡崖壁瀑流！）
-    const sx = xOuter + dir * Math.max(118, offsetX * 0.46);
-    const sy = isLeft ? h * 0.26 : h * 0.24;
     c.save();
-    c.translate(sx, sy);
-    c.strokeStyle = filigreeCol;
+    c.translate(s.sx, s.sy);
+    c.strokeStyle = cfg.filigreeCol;
     c.lineWidth = 1.0;
     c.beginPath();
     c.arc(0, 0, 52, 0, Math.PI * 2);
@@ -1089,22 +527,17 @@ function bakeDesktopSideWings(c, w, h, variant) {
     c.stroke();
     c.setLineDash([]);
 
-    // 星宿连纬与微明星曜
-    const starNodes = [
-      { x: -46, y: -22 }, { x: -12, y: -48 }, { x: 28, y: -26 },
-      { x: 42, y: 12 }, { x: 10, y: 40 }, { x: -30, y: 26 },
-    ];
     c.beginPath();
-    for (let i = 0; i < starNodes.length; i++) {
-      const p = starNodes[i];
+    for (let i = 0; i < WING_STAR_NODES.length; i++) {
+      const p = WING_STAR_NODES[i];
       if (i === 0) c.moveTo(p.x, p.y);
       else c.lineTo(p.x, p.y);
     }
     c.closePath();
     c.stroke();
-    c.fillStyle = starDotCol;
-    for (let i = 0; i < starNodes.length; i++) {
-      const p = starNodes[i];
+    c.fillStyle = cfg.starDotCol;
+    for (let i = 0; i < WING_STAR_NODES.length; i++) {
+      const p = WING_STAR_NODES[i];
       c.beginPath();
       c.arc(p.x, p.y, 2.0, 0, Math.PI * 2);
       c.fill();
@@ -1122,51 +555,96 @@ function bakeDesktopSideWings(c, w, h, variant) {
   c.restore();
 }
 
-// 绘制全屏厚涂仙侠背景 + 壹/贰/叁境按需懒烘焙无缝渐变 + 轻量流动仙雾
+// 绘制全屏厚涂仙侠背景 + 壹/贰/叁境主画布直绘渐变 + 轻量流动仙雾（零离屏 Canvas）
 export function drawPaintedBackdrop(ctx, w, h, assets, stormBlend, elapsedTime, dpr = 1, duskBlend = 0) {
+  const grads = getBackdropGrads(ctx, w, h);
   const dayReady = isImgReady(assets.bgDay);
   const stormReady = isImgReady(assets.bgStorm);
-  const sizeChanged = backdropCache.w !== w || backdropCache.h !== h || backdropCache.dpr !== dpr;
 
-  if (sizeChanged) {
-    backdropCache.dayCanvas = null;
-    backdropCache.duskCanvas = null;
-    backdropCache.stormCanvas = null;
-    backdropCache.w = w;
-    backdropCache.h = h;
-    backdropCache.dpr = dpr;
-  }
-
-  if (backdropCache.dayReady !== dayReady || !backdropCache.dayCanvas) {
-    backdropCache.dayCanvas = bakeSingleBackdrop(w, h, dpr, assets.bgDay, 'day');
-    backdropCache.duskCanvas = null;
-    backdropCache.dayReady = dayReady;
-  }
-
-  // 1:1 零缩放直贴预烘焙原画（性能近零开销！）
-  ctx.drawImage(backdropCache.dayCanvas, 0, 0, w, h);
-
-  if (duskBlend > 0.01 && stormBlend < 0.99) {
-    if (!backdropCache.duskCanvas) {
-      backdropCache.duskCanvas = bakeSingleBackdrop(w, h, dpr, assets.bgDay, 'dusk');
+  // 1. 全屏等比 cover 厚涂原画层（严守零拉伸形变 <= 1.005）
+  if (stormBlend >= 0.99) {
+    if (stormReady) {
+      drawCoverImage(ctx, assets.bgStorm, w, h);
+    } else {
+      ctx.fillStyle = grads.fallbackStorm;
+      ctx.fillRect(0, 0, w, h);
     }
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, duskBlend * (1 - stormBlend)));
-    ctx.drawImage(backdropCache.duskCanvas, 0, 0, w, h);
-    ctx.restore();
-  }
-  if (stormBlend > 0.01) {
-    if (backdropCache.stormReady !== stormReady || !backdropCache.stormCanvas) {
-      backdropCache.stormCanvas = bakeSingleBackdrop(w, h, dpr, assets.bgStorm, 'storm');
-      backdropCache.stormReady = stormReady;
+  } else {
+    if (dayReady) {
+      drawCoverImage(ctx, assets.bgDay, w, h);
+    } else {
+      ctx.fillStyle = duskBlend > 0.5 ? grads.fallbackDusk : grads.fallbackDay;
+      ctx.fillRect(0, 0, w, h);
     }
-    ctx.save();
-    ctx.globalAlpha = stormBlend;
-    ctx.drawImage(backdropCache.stormCanvas, 0, 0, w, h);
-    ctx.restore();
+
+    // 贰境深朱赤霞残阳氛围叠染 + 熔金云沿 + 远景青铜巨鼎剪影
+    const duskAlpha = Math.max(0, Math.min(1, duskBlend * (1 - stormBlend)));
+    if (duskAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = duskAlpha;
+      ctx.fillStyle = grads.duskTint;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = grads.sunHalo;
+      ctx.fillRect(
+        Math.max(0, w * 0.5 - grads.sunR),
+        Math.max(0, h * 0.36 - grads.sunR),
+        Math.min(w, grads.sunR * 2),
+        Math.min(h, grads.sunR * 2)
+      );
+      ctx.fillStyle = grads.rimGrad;
+      ctx.fillRect(0, h * 0.52, w, h * 0.16);
+      ctx.restore();
+
+      drawDistantBronzeCensers(ctx, w, h, grads);
+      ctx.restore();
+    }
+
+    if (stormBlend > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = stormBlend;
+      if (stormReady) {
+        drawCoverImage(ctx, assets.bgStorm, w, h);
+      } else {
+        ctx.fillStyle = grads.fallbackStorm;
+        ctx.fillRect(0, 0, w, h);
+      }
+      ctx.restore();
+    }
   }
 
-  // 单层轻纱流云缓慢涌动（零渐变对象分配）
+  // 2. 柔羽化月华 / 紫霄 / 残阳弥散光（限定光晕包围盒，避免无谓全屏过绘）
+  const activeVariant = stormBlend > 0.5 ? 'storm' : (duskBlend > 0.45 ? 'dusk' : 'day');
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const mx = w * 0.76;
+  const my = h * 0.16;
+  const mr = grads.moonR;
+  ctx.fillStyle = activeVariant === 'storm'
+    ? grads.moonStorm
+    : (activeVariant === 'dusk' ? grads.moonDusk : grads.moonDay);
+  ctx.fillRect(
+    Math.max(0, mx - mr),
+    Math.max(0, my - mr),
+    Math.min(w, mr * 2),
+    Math.min(h, mr * 2)
+  );
+  ctx.restore();
+
+  // 3. 桌面宽屏双翼仙山、流云与星宿金纬
+  if (grads.wings) {
+    drawDesktopSideWings(ctx, w, h, activeVariant, grads);
+  }
+
+  // 4. 顶部与底部柔暗压边（确保白色/金色 HUD 文字与底栏清晰可读）
+  ctx.fillStyle = grads.topShade;
+  ctx.fillRect(0, 0, w, 122);
+  ctx.fillStyle = grads.botShade;
+  ctx.fillRect(0, h - 186, w, 186);
+
+  // 5. 单层轻纱流云缓慢涌动（零渐变对象分配）
   ctx.save();
   const cRgb = stormBlend > 0.5
     ? '146, 92, 198'
@@ -1406,7 +884,7 @@ export function drawSwordArrayAura(ctx, spiritSwords, activeCount, tierIdx, aim,
     for (let i = 0; i < 7; i++) {
       const p = pts[i];
       const sp = i % 2 === 0 ? glowGold : glowCyan;
-      if (sp) {
+      if (isImgReady(sp)) {
         ctx.globalAlpha = 0.55 * pulse;
         ctx.drawImage(sp, p.x - 24, p.y - 24, 48, 48);
       }
@@ -1446,11 +924,11 @@ export function drawInvulnWardRing(ctx, x, y, timer, elapsedTime, glowCyan, glow
   ctx.save();
   ctx.translate(x, y);
   ctx.globalCompositeOperation = 'lighter';
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = 0.38 * flash;
     ctx.drawImage(glowGold, -r * 1.35, -r * 1.35, r * 2.7, r * 2.7);
   }
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = 0.32 * flash;
     ctx.drawImage(glowCyan, -r * 1.1, -r * 1.1, r * 2.2, r * 2.2);
   }
@@ -1554,7 +1032,7 @@ export function drawSpiritSword(ctx, x, y, angle, scale = 1, golden = false, glo
   ctx.rotate(angle);
   ctx.scale(scale, scale);
 
-  if (glowSprite) {
+  if (isImgReady(glowSprite)) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.55;
@@ -1599,7 +1077,7 @@ export function drawDemonCrow(ctx, x, y, scale, phase, hitFlash, glowCrimson, as
   ctx.rotate(Math.sin(phase * 1.4) * 0.08);
   ctx.scale(sx, sy);
 
-  if (glowCrimson) {
+  if (isImgReady(glowCrimson)) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = hitFlash > 0 ? 0.9 : 0.44;
@@ -1631,7 +1109,7 @@ export function drawSpiritFox(ctx, x, y, scale, phase, hitFlash, glowViolet, ass
   const breath = 1 + Math.sin(phase * 2.2) * 0.045;
   ctx.scale(scale * breath, scale * breath);
 
-  if (glowViolet) {
+  if (isImgReady(glowViolet)) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = hitFlash > 0 ? 0.95 : 0.52;
@@ -1664,24 +1142,26 @@ export function drawNineTailQueen(ctx, e, glowGold, glowViolet, glowCrimson, ass
   ctx.translate(e.x, e.y);
   ctx.scale(scale, scale);
 
-  // 1. 背后预烘焙「璀璨九尾光扇 + 绯红流纱环」+ 炽金日轮光晕
+  // 1. 背后预制「璀璨九尾光扇 + 绯红流纱环」+ 炽金日轮光晕
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = 0.82;
     ctx.drawImage(glowGold, -112, -112, 224, 224);
   }
-  if (glowCrimson) {
+  if (isImgReady(glowCrimson)) {
     ctx.globalAlpha = 0.56;
     ctx.drawImage(glowCrimson, -96, -96, 192, 192);
   }
   ctx.restore();
 
-  ctx.save();
-  ctx.scale(fanBreath, fanBreath);
-  ctx.rotate(Math.sin(e.phase * 1.4) * 0.05);
-  ctx.drawImage(atlas.queenFanSprite, -138, -142, 276, 276);
-  ctx.restore();
+  if (isImgReady(atlas.queenFanSprite)) {
+    ctx.save();
+    ctx.scale(fanBreath, fanBreath);
+    ctx.rotate(Math.sin(e.phase * 1.4) * 0.05);
+    ctx.drawImage(atlas.queenFanSprite, -138, -142, 276, 276);
+    ctx.restore();
+  }
 
   // 灵动飘曳的双侧绯红流纱尾带
   ctx.save();
@@ -1712,12 +1192,14 @@ export function drawNineTailQueen(ctx, e, glowGold, glowViolet, glowCrimson, ass
     }
   }
 
-  // 3. 预烘焙三层鎏金「凤冠金饰」稳踞额首（带微幅仪态轻晃）
-  ctx.save();
-  ctx.translate(0, -48 + Math.sin(e.phase * 2.2) * 1.8);
-  ctx.rotate(Math.sin(e.phase * 1.6) * 0.035);
-  ctx.drawImage(atlas.queenCrownSprite, -58, -62, 116, 116);
-  ctx.restore();
+  // 3. 预制三层鎏金「凤冠金饰」稳踞额首（带微幅仪态轻晃）
+  if (isImgReady(atlas.queenCrownSprite)) {
+    ctx.save();
+    ctx.translate(0, -48 + Math.sin(e.phase * 2.2) * 1.8);
+    ctx.rotate(Math.sin(e.phase * 1.6) * 0.035);
+    ctx.drawImage(atlas.queenCrownSprite, -58, -62, 116, 116);
+    ctx.restore();
+  }
 
   // 4. 鎏金「后」真身尊印（居于凤冠之上，瞬间区分真身与冰紫幻影！）
   ctx.save();
@@ -1736,11 +1218,13 @@ export function drawNineTailQueen(ctx, e, glowGold, glowViolet, glowCrimson, ass
   ctx.restore();
 
   if (e.armor > 0) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.rotate(e.phase * 0.65);
-    ctx.drawImage(atlas.hexCauldron, -80, -80, 160, 160);
-    ctx.restore();
+    if (isImgReady(atlas.hexCauldron)) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.rotate(e.phase * 0.65);
+      ctx.drawImage(atlas.hexCauldron, -80, -80, 160, 160);
+      ctx.restore();
+    }
   } else if (e.vulnTimer > 0) {
     drawFractureOverlay(ctx, 58, e.vulnTimer, e.phase);
   }
@@ -1756,7 +1240,7 @@ export function drawPhantomFoxDecoy(ctx, e, glowViolet, assets) {
   ctx.translate(e.x, e.y);
   ctx.scale(scale, scale);
 
-  if (glowViolet) {
+  if (isImgReady(glowViolet)) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = shimmer * 0.72;
@@ -1822,11 +1306,11 @@ export function drawGhostLantern(ctx, x, y, scale, phase, hitFlash, glowCyan, gl
   // 幽青 + 朱红双色爆裂灵焰光晕
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  if (glowCrimson) {
+  if (isImgReady(glowCrimson)) {
     ctx.globalAlpha = (hitFlash > 0 ? 0.88 : 0.42) * pulse;
     ctx.drawImage(glowCrimson, -68, -68, 136, 136);
   }
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = (hitFlash > 0 ? 0.96 : 0.66) * pulse;
     ctx.drawImage(glowCyan, -54, -54, 108, 108);
   }
@@ -1840,14 +1324,16 @@ export function drawGhostLantern(ctx, x, y, scale, phase, hitFlash, glowCyan, gl
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 单次 drawImage 直贴预烘焙高精鬼灯精灵
-  ctx.drawImage(atlas.lanternSprite, -60, -72, 120, 144);
-  if (hitFlash > 0) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = Math.min(0.92, hitFlash * 5);
+  // 单次 drawImage 直贴预制高精鬼灯精灵
+  if (isImgReady(atlas.lanternSprite)) {
     ctx.drawImage(atlas.lanternSprite, -60, -72, 120, 144);
-    ctx.restore();
+    if (hitFlash > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.92, hitFlash * 5);
+      ctx.drawImage(atlas.lanternSprite, -60, -72, 120, 144);
+      ctx.restore();
+    }
   }
 
   if (frostMarked > 0) drawFrostMarkOverlay(ctx, 46, frostMarked, phase);
@@ -1862,7 +1348,7 @@ export function drawDemonCauldron(ctx, x, y, scale, phase, armor, hitFlash, char
   ctx.scale(scale, scale);
 
   const sp = chargeRatio > 0.45 ? glowCrimson : glowViolet;
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.52 + chargeRatio * 0.42;
@@ -1883,12 +1369,14 @@ export function drawDemonCauldron(ctx, x, y, scale, phase, armor, hitFlash, char
     }
   }
 
-  // 玄铁金钟罩（单次 drawImage 贴预烘焙六棱盾，零每帧渐变分配！）
+  // 玄铁金钟罩（单次 drawImage 贴预制六棱盾，零每帧渐变分配！）
   if (armor > 0) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.rotate(phase * 0.55);
-    ctx.drawImage(atlas.hexCauldron, -80, -80, 160, 160);
+    if (isImgReady(atlas.hexCauldron)) {
+      ctx.drawImage(atlas.hexCauldron, -80, -80, 160, 160);
+    }
 
     // 逆旋三道护盾弧
     ctx.rotate(-phase * 1.45);
@@ -1944,7 +1432,7 @@ export function drawCelestialRune(ctx, x, y, scale, phase, kind, glowSprite) {
   ctx.translate(x, y);
   ctx.scale(scale * 1.12, scale * 1.12);
 
-  if (glowSprite) {
+  if (isImgReady(glowSprite)) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.72;
@@ -1954,7 +1442,9 @@ export function drawCelestialRune(ctx, x, y, scale, phase, kind, glowSprite) {
 
   if (kind === 'lotus') {
     ctx.rotate(phase * 0.45);
-    ctx.drawImage(atlas.lotusRune, -48, -48, 96, 96);
+    if (isImgReady(atlas.lotusRune)) {
+      ctx.drawImage(atlas.lotusRune, -48, -48, 96, 96);
+    }
     ctx.restore();
     return;
   }
@@ -1989,7 +1479,7 @@ export function drawSwordDemonBoss(ctx, e, glowGold, glowViolet, glowCrimson, as
   // 背后巨型紫金魔轮光晕与旋转法阵
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  if (glowViolet) {
+  if (isImgReady(glowViolet)) {
     ctx.globalAlpha = 0.78;
     ctx.drawImage(glowViolet, -154 * scale, -154 * scale, 308 * scale, 308 * scale);
   }
@@ -2027,14 +1517,16 @@ export function drawSwordDemonBoss(ctx, e, glowGold, glowViolet, glowCrimson, as
     }
   }
 
-  // 魔尊「紫霄魔甲」护罩（预烘焙贴图，零每帧渐变分配）
+  // 魔尊「紫霄魔甲」护罩（预制贴图，零每帧渐变分配）
   if (e.armor > 0) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.rotate(-e.phase * 0.45);
-    const hexSz = 240 * scale;
-    ctx.drawImage(atlas.hexBoss, -hexSz * 0.5, -hexSz * 0.5, hexSz, hexSz);
-    ctx.restore();
+    if (isImgReady(atlas.hexBoss)) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.rotate(-e.phase * 0.45);
+      const hexSz = 240 * scale;
+      ctx.drawImage(atlas.hexBoss, -hexSz * 0.5, -hexSz * 0.5, hexSz, hexSz);
+      ctx.restore();
+    }
   } else if (e.vulnTimer > 0) {
     drawFractureOverlay(ctx, 84 * scale, e.vulnTimer, e.phase);
   }
@@ -2048,7 +1540,7 @@ export function drawSwordDemonBoss(ctx, e, glowGold, glowViolet, glowCrimson, as
     const g = getBossNodeGeometry(e, i);
     ctx.save();
     ctx.translate(g.x, g.y);
-    if (glowCrimson) {
+    if (isImgReady(glowCrimson)) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.80;
@@ -2147,14 +1639,14 @@ export function drawBossRitual(ctx, boss, glowViolet, glowGold, glowCrimson) {
     ctx.save();
     ctx.translate(g.x, g.y);
 
-    if (glowViolet) {
+    if (isImgReady(glowViolet)) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.85;
       ctx.drawImage(glowViolet, -44, -44, 88, 88);
       ctx.restore();
     }
-    if (glowGold) {
+    if (isImgReady(glowGold)) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.60;
@@ -2223,7 +1715,7 @@ export function drawLoopChargeRing(ctx, loopCharge, elapsedTime, glowCyan) {
   ctx.translate(loopCharge.cx, loopCharge.cy);
   ctx.globalCompositeOperation = 'lighter';
 
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = a * 0.42;
     ctx.drawImage(glowCyan, -r * 1.25, -r * 1.25, r * 2.5, r * 2.5);
   }
@@ -2302,11 +1794,11 @@ export function drawRiftSlashBeam(ctx, rs, glowCyan, glowGold) {
   ctx.fill();
 
   // 斩点中心星爆光晕
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = flashEnv * 0.85;
     ctx.drawImage(glowGold, -72, -72, 144, 144);
   }
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = flashEnv * 0.72;
     ctx.drawImage(glowCyan, -110, -48, 220, 96);
   }
@@ -2369,11 +1861,11 @@ export function drawSwordVortex(ctx, v, elapsedTime, glowCyan, glowGold, assets)
   ctx.translate(v.x, v.y);
   ctx.globalCompositeOperation = 'lighter';
 
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = alpha * 0.72;
     ctx.drawImage(glowCyan, -r * 1.35, -r * 1.35, r * 2.7, r * 2.7);
   }
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = alpha * 0.42;
     ctx.drawImage(glowGold, -r * 0.75, -r * 0.75, r * 1.5, r * 1.5);
   }
@@ -2435,7 +1927,7 @@ export function drawCelestialDragon(ctx, dr, glowCyan, glowGold, assets) {
   const sp = gold ? glowGold : glowCyan;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.globalAlpha = alpha * 0.88;
     ctx.drawImage(sp, dr.x - 42, dr.y - 42, 84, 84);
   }
@@ -2456,7 +1948,7 @@ export function drawCelestialOrb(ctx, fb, glowCyan, glowCrimson, glowGold = null
   const perfectWindow = !fb.reflected && fb.z >= 0.56;
 
   const sp = isSuper ? (glowGold || glowCyan) : (fb.reflected ? glowCyan : (isFox ? (glowViolet || glowCrimson) : glowCrimson));
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = isSuper ? 1.0 : 0.88;
@@ -2488,7 +1980,9 @@ export function drawCelestialOrb(ctx, fb, glowCyan, glowCrimson, glowGold = null
   const coreImg = isSuper
     ? atlas.orbs.super
     : (fb.reflected ? atlas.orbs.reflected : (isFox ? atlas.orbs.fox : atlas.orbs.demon));
-  ctx.drawImage(coreImg, -32, -32, 64, 64);
+  if (isImgReady(coreImg)) {
+    ctx.drawImage(coreImg, -32, -32, 64, 64);
+  }
   ctx.restore();
 }
 
@@ -2508,24 +2002,29 @@ export function drawLotusBurstWave(ctx, lb, glowCyan, glowGold) {
   ctx.globalCompositeOperation = 'lighter';
 
   const sp = lb.golden ? glowGold : glowCyan;
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.globalAlpha = alpha * 0.85;
     ctx.drawImage(sp, -r * 1.45, -r * 1.45, r * 2.9, r * 2.9);
   }
 
-  // 外层 8 瓣预烘焙莲环
-  ctx.save();
-  ctx.rotate(prog * 0.65);
-  ctx.globalAlpha = alpha * 0.92;
-  ctx.drawImage(lb.golden ? atlas.burstGoldOuter : atlas.burstCyanOuter, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
-  ctx.restore();
+  // 外层 8 瓣预制莲环
+  const outerSp = lb.golden ? atlas.burstGoldOuter : atlas.burstCyanOuter;
+  if (isImgReady(outerSp)) {
+    ctx.save();
+    ctx.rotate(prog * 0.65);
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.drawImage(outerSp, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
+    ctx.restore();
+  }
 
-  // 内层 8 瓣逆旋预烘焙流金花心
-  ctx.save();
-  ctx.rotate(-prog * 0.85 + Math.PI / 8);
-  ctx.globalAlpha = alpha * 0.95;
-  ctx.drawImage(atlas.burstInner, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
-  ctx.restore();
+  // 内层 8 瓣逆旋预制流金花心
+  if (isImgReady(atlas.burstInner)) {
+    ctx.save();
+    ctx.rotate(-prog * 0.85 + Math.PI / 8);
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.drawImage(atlas.burstInner, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
+    ctx.restore();
+  }
 
   // 炽白十字剑芒
   if (prog < 0.62) {
@@ -2555,28 +2054,32 @@ export function drawLotusShield(ctx, shield, elapsedTime, glowCyan, glowGold) {
   ctx.translate(shield.x, shield.y);
   ctx.globalCompositeOperation = 'lighter';
 
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = alpha * 0.62;
     ctx.drawImage(glowCyan, -r * 1.5, -r * 1.5, r * 3.0, r * 3.0);
   }
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = alpha * (primeWindow ? 0.62 : 0.36);
     ctx.drawImage(glowGold, -r * 1.0, -r * 1.0, r * 2.0, r * 2.0);
   }
 
   // 外层 12 瓣流光碧玉莲盾
-  ctx.save();
-  ctx.rotate(elapsedTime * 1.9);
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(atlas.shieldOuter, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
-  ctx.restore();
+  if (isImgReady(atlas.shieldOuter)) {
+    ctx.save();
+    ctx.rotate(elapsedTime * 1.9);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(atlas.shieldOuter, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
+    ctx.restore();
+  }
 
   // 内层 8 瓣逆旋鎏金莲心
-  ctx.save();
-  ctx.rotate(-elapsedTime * 2.6);
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(atlas.shieldInner, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
-  ctx.restore();
+  if (isImgReady(atlas.shieldInner)) {
+    ctx.save();
+    ctx.rotate(-elapsedTime * 2.6);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(atlas.shieldInner, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
+    ctx.restore();
+  }
 
   // 黄金精准弹反初瞬高亮锐环（前 0.22s 清晰可见）
   if (primeWindow) {
@@ -2603,7 +2106,7 @@ export function drawImpactStar(ctx, sw, glowCyan, glowGold, glowCrimson) {
   ctx.globalCompositeOperation = 'lighter';
 
   const sp = sw.kind === 'gold' ? glowGold : (sw.kind === 'crimson' ? glowCrimson : glowCyan);
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.globalAlpha = alpha * 0.74;
     const gs = (64 + ease * 62) * (sw.scale || 1);
     ctx.drawImage(sp, -gs * 0.5, -gs * 0.5, gs, gs);
@@ -2663,11 +2166,11 @@ export function drawForkedLightning(ctx, la, glowGold, glowViolet) {
     }
   }
   const end = la.pts[la.pts.length - 1];
-  if (glowViolet) {
+  if (isImgReady(glowViolet)) {
     ctx.globalAlpha = alpha * 0.65;
     ctx.drawImage(glowViolet, end.x - 46, end.y - 46, 92, 92);
   }
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = alpha * 0.55;
     ctx.drawImage(glowGold, end.x - 32, end.y - 32, 64, 64);
   }
@@ -2685,7 +2188,7 @@ export function drawFrostMandala(ctx, fm, glowCyan) {
   ctx.save();
   ctx.translate(fm.x, fm.y);
   ctx.globalCompositeOperation = 'lighter';
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = alpha * 0.52;
     ctx.drawImage(glowCyan, -r * 1.15, -r * 1.15, r * 2.3, r * 2.3);
   }
@@ -2753,7 +2256,7 @@ export function drawCutInCalligraphy(ctx, banner, designW, designH, glowCyan, gl
   ctx.stroke();
 
   const sp = banner.golden ? glowGold : glowCyan;
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.globalAlpha = fade * 0.45;
     ctx.drawImage(sp, -110, -44, 220, 88);
   }
@@ -2843,7 +2346,7 @@ export function drawSpatialGuides(ctx, guideState, enemies, fireballs, camActive
     const ga = (elapsedTime * 1.9) % (Math.PI * 2);
     const gx = 195 + Math.sin(ga) * 118;
     const gy = 328 + Math.sin(ga * 2) * 42;
-    if (glowCyan) {
+    if (isImgReady(glowCyan)) {
       ctx.globalAlpha = 0.72;
       ctx.drawImage(glowCyan, gx - 28, gy - 28, 56, 56);
     }
@@ -2866,7 +2369,7 @@ export function drawSpatialGuides(ctx, guideState, enemies, fireballs, camActive
       const r = 48 - ((elapsedTime * 34) % 24);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      if (glowGold) {
+      if (isImgReady(glowGold)) {
         ctx.globalAlpha = 0.62;
         ctx.drawImage(glowGold, target.x - 52, target.y - 52, 104, 104);
       }
@@ -2964,7 +2467,7 @@ export function drawCelestialHand(ctx, pts, swordSeal, tension, glowCyan, glowGo
 
   const tip = pts[8];
   const sp = swordSeal ? glowGold : glowCyan;
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.globalAlpha = 0.78;
     ctx.drawImage(sp, tip.x - 36, tip.y - 36, 72, 72);
   }
@@ -2984,7 +2487,7 @@ export function drawGuideStar(ctx, aim, elapsedTime, glowCyan, glowGold, hudInfo
   ctx.globalCompositeOperation = 'lighter';
 
   const sp = aim.swordSealBonus ? glowGold : glowCyan;
-  if (sp) {
+  if (isImgReady(sp)) {
     ctx.globalAlpha = 0.52;
     ctx.drawImage(sp, -34, -34, 68, 68);
   }
@@ -3069,7 +2572,7 @@ export function drawGuideStar(ctx, aim, elapsedTime, glowCyan, glowGold, hudInfo
     if (hudInfo.parryAlert) {
       const pulse = 0.65 + Math.abs(Math.sin(elapsedTime * 24)) * 0.35;
       const alertR = 31 + Math.sin(elapsedTime * 28) * 2.5;
-      if (glowGold) {
+      if (isImgReady(glowGold)) {
         ctx.globalAlpha = 0.55 * pulse;
         ctx.drawImage(glowGold, -44, -44, 88, 88);
       }
@@ -3179,7 +2682,7 @@ export function drawUltimateHeavenGate(ctx, ultSeq, elapsedTime, glowCyan, glowG
   const gy = 148;
   ctx.translate(gx, gy);
   ctx.globalCompositeOperation = 'lighter';
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = env * 0.78;
     ctx.drawImage(glowGold, -175, -96, 350, 192);
   }
@@ -3271,11 +2774,11 @@ export function drawTitleStarCompass(ctx, cx, cy, elapsedTime, glowCyan, glowGol
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  if (glowCyan) {
+  if (isImgReady(glowCyan)) {
     ctx.globalAlpha = 0.55;
     ctx.drawImage(glowCyan, -124, -124, 248, 248);
   }
-  if (glowGold) {
+  if (isImgReady(glowGold)) {
     ctx.globalAlpha = 0.36;
     ctx.drawImage(glowGold, -82, -82, 164, 164);
   }

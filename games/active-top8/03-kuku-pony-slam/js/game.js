@@ -3512,21 +3512,17 @@
 
     textures.ensurePatterns(ctx);
 
-    // 1. FULL-BLEED PHYSICAL BACKGROUND (1:1 pre-baked wing caches for silky 60fps on 1280x720 desktop!)
+    // 1. FULL-BLEED PHYSICAL BACKGROUND (Direct draw onto main visible canvas using pre-baked PNGs!)
     var scrollY = -camY * scale;
-    var wingCache = null;
     if (offsetX > 1) {
-      wingCache = textures.getDesktopWingCaches(cssW, cssH, offsetX, dpr);
-      desktopLeftShelf = wingCache.leftShelf;
-      desktopRightShelf = wingCache.rightShelf;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(wingCache.leftCanvas, 0, 0);
-      ctx.drawImage(wingCache.rightCanvas, wingCache.rightStartPhys, 0);
-
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (wingCache.showDesktopShelves) {
-        drawDesktopLeftShelfOverlays(wingCache.leftShelf);
-        drawDesktopShelfDynamicOverlays(wingCache.rightShelf);
+      var wingLayout = textures.drawDesktopWings(ctx, cssW, cssH, offsetX, dpr);
+      desktopLeftShelf = wingLayout.leftShelf;
+      desktopRightShelf = wingLayout.rightShelf;
+
+      if (wingLayout.showDesktopShelves) {
+        drawDesktopLeftShelfOverlays(wingLayout.leftShelf);
+        drawDesktopShelfDynamicOverlays(wingLayout.rightShelf);
       } else {
         drawWorkshopSideWings(offsetX, cssW, cssH, scrollY * 0.45);
       }
@@ -3535,21 +3531,8 @@
       desktopRightShelf.visible = false;
     }
 
-    // 2. PRE-SCALED 1:1 PHYSICAL-PIXEL SHAFT STRIP BLIT (Zero per-frame bilinear rescale!)
-    var scaledStrip = textures.getScaledShaftStrip(scale, dpr, hasPatch('gold_edge'));
-    var sH = scaledStrip.height;
-    var physOffsetX = Math.round((offsetX + shakeX * scale) * dpr);
-    var physShiftY = Math.round((-camY + shakeY) * scale * dpr);
-    var modY = ((physShiftY % sH) + sH) % sH;
-    var physCanvasH = canvas.height;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (offsetX <= 1 && Math.abs(shakeX) > 0.05) {
-      ctx.fillStyle = '#331D12';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
-    for (var py = modY - sH; py < physCanvasH; py += sH) {
-      ctx.drawImage(scaledStrip, physOffsetX, py);
-    }
+    // 2. PRE-BAKED SHAFT STRIP BLIT IN PHYSICAL PIXELS (Fast 4ms blit on DPR=2, zero offscreen cache!)
+    textures.drawShaftStrip(ctx, offsetX, scale, dpr, camY, shakeX, shakeY, hasPatch('gold_edge'), canvas.width, canvas.height);
 
     // 3. LOGICAL WORLD COORDINATE SPACE (Uniform scaleX === scaleY, distortion <= 1.005!)
     ctx.setTransform(scale * dpr, 0, 0, scale * dpr, (offsetX + shakeX * scale) * dpr, shakeY * scale * dpr);
@@ -3678,7 +3661,7 @@
 
     var isCompact = view.cssW < 640;
     var isShort = isCompact && view.cssH <= 700;
-    var bannerY = (isCompact ? (isShort ? 96 : 118) : 88) + slideY;
+    var bannerY = (isCompact ? (isShort ? 154 : 186) : 88) + slideY;
     var cx = view.cssW * 0.5;
     var bw = Math.min(view.cssW - 24, isCompact ? 306 : 332);
     var bh = isCompact ? 34 : 38;
@@ -3776,13 +3759,13 @@
     var matched = (isSmilingNow === wantSmile);
     var isCompact = view.cssW < 640;
     var isShort = isCompact && view.cssH <= 700;
-    var cueY = isCompact ? (isShort ? 96 : 122) : 88;
+    var cueY = isCompact ? (isShort ? 154 : 186) : 88;
     var cx = view.cssW * 0.5;
     var msg = nextRb.floor + 'F急单·要' + (wantSmile ? '笑脸◡' : '哭脸︵')
       + (matched ? ' · 已对上! 保脸直冲!' : ' · 砸1次红心翻脸!');
     var pw = Math.min(view.cssW - 24, isCompact ? 292 : 318);
     var ph = 28;
-    var pulse = matched ? 0 : (0.5 + 0.5 * Math.sin(clockTime * 8.5));
+    var pulse = matched ? 0 : (0.5 + 0.5 * Math.sin(performance.now() * 0.0085));
 
     ctx.save();
     ctx.translate(cx, cueY);
@@ -5306,7 +5289,9 @@
 
     hoopCtx.fillStyle = '#F5EBD6';
     hoopCtx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    hoopCtx.drawImage(textures.linen, cx - r, cy - r, r * 2, r * 2);
+    if (textures.linen && textures.linen.complete && textures.linen.naturalWidth > 0) {
+      hoopCtx.drawImage(textures.linen, cx - r, cy - r, r * 2, r * 2);
+    }
 
     hoopCtx.strokeStyle = 'rgba(216, 58, 46, 0.35)';
     hoopCtx.lineWidth = Math.max(1.5, w * 0.012);
@@ -6030,6 +6015,9 @@
   }
 
   // --- Boot ---
+  textures.setOnReady(function () {
+    if (!rafId && !isBackgrounded) renderMainCanvas();
+  });
   resizeStage();
   resetGameState(false);
   renderMainCanvas();

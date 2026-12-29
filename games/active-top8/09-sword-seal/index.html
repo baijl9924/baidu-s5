@@ -72,7 +72,10 @@
 
   <!-- 灵瞳手影小窗：仅在开启摄像头隔空手势时显示在左上主安全区 -->
   <aside id="pip-wrap" class="pip-wrap hidden" aria-label="手势识别预览">
-    <canvas id="pip-canvas" width="128" height="96"></canvas>
+    <div class="pip-stage">
+      <canvas id="pip-gl-canvas" width="128" height="96"></canvas>
+      <canvas id="pip-canvas" width="128" height="96"></canvas>
+    </div>
     <div id="pip-tag" class="pip-tag">灵瞳凝聚中</div>
   </aside>
 

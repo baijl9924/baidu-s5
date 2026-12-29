@@ -1,6 +1,6 @@
 /* 《这束光不走直线》电影级午后暖光程序化材质与复古博物版画 Canvas2D 渲染引擎
- * - 全部离屏烘焙使用标准 document.createElement('canvas')，老内核 100% 兼容
- * - 主循环严格零阴影模糊、零每帧渐变分配（光带/光晕/水球/焦斑/黄铜环全部预烘焙离屏图集高速 drawImage 合成）
+ * - 零离屏 Canvas（严格合规 E16）：图集/黄铜刻度环/水球/木纹/石膏肌理预制为包内 PNG，直接绘制到可见主画布
+ * - 主循环严格零阴影模糊、零每帧渐变分配（背景渐变按视口/关卡缓存复用，静态材质图集高速 drawImage 合成）
  * - 48 颗零 GC Float32Array 丁达尔浮尘微粒，仅在实时光线多边形内柔亮点亮
  * - 玩家可见 Canvas 文本 100% 零英文字母
  */
@@ -58,28 +58,37 @@
     return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a + ')';
   }
 
+  function loadBakedImage(src) {
+    var img = new Image();
+    img.decoding = 'async';
+    img.src = src;
+    return img;
+  }
+
+  function isImgReady(img) {
+    return !!(img && img.complete && img.naturalWidth > 0);
+  }
+
   function createRenderer(optics) {
-    var bgCache = document.createElement('canvas');
-    var bgCtx = bgCache.getContext('2d');
     var bgKey = '';
+    var bgState = null;
 
-    var spriteAtlas = document.createElement('canvas');
-    spriteAtlas.width = 256;
-    spriteAtlas.height = 192;
-
-    // 预烘焙 4 光谱体积光带纹理 (4 列 x 32x64)：每段光线单次 drawImage 完成外晕+中焦+暖芯，零每帧多趟 stroke 开销
-    var beamAtlas = document.createElement('canvas');
-    beamAtlas.width = 128;
-    beamAtlas.height = 64;
-
-    // 预烘焙满水球(0,0,128,128)与空球(128,0,128,128)玻璃球贴图，零每帧径向渐变
-    var ballAtlas = document.createElement('canvas');
-    ballAtlas.width = 256;
-    ballAtlas.height = 128;
-
-    var brassDial = document.createElement('canvas');
-    brassDial.width = 280;
-    brassDial.height = 280;
+    // 预加载包内预烘焙静态图集（零离屏 Canvas，1:1 复原程序化材质与光晕精度）
+    var spriteAtlas = loadBakedImage('./assets/baked/sprite_atlas.png');
+    var beamAtlas = loadBakedImage('./assets/baked/beam_atlas.png');
+    var ballAtlas = loadBakedImage('./assets/baked/ball_atlas.png');
+    var brassDial = loadBakedImage('./assets/baked/brass_dial.png');
+    var woodHImg = loadBakedImage('./assets/baked/wood_h.png');
+    var woodVImg = loadBakedImage('./assets/baked/wood_v.png');
+    var brassBracketImg = loadBakedImage('./assets/baked/brass_bracket.png');
+    var windowGlowImg = loadBakedImage('./assets/baked/window_glow.png');
+    var wallImgs = {
+      dawn: loadBakedImage('./assets/baked/wall_dawn.png'),
+      noon: loadBakedImage('./assets/baked/wall_noon.png'),
+      afternoon: loadBakedImage('./assets/baked/wall_afternoon.png'),
+      dusk: loadBakedImage('./assets/baked/wall_dusk.png')
+    };
+    var TOD_INDEX = { dawn: 0, noon: 1, afternoon: 2, dusk: 3 };
 
     // 48 颗零 GC 丁达尔浮尘: x, y, vx, vy, phase, size
     var dust = new Float32Array(DUST_COUNT * 6);
@@ -165,219 +174,52 @@
 
     var triBuf = new Float32Array(6);
 
-    function bakeBeamAtlas() {
-      var c = beamAtlas.getContext('2d');
-      c.clearRect(0, 0, 128, 64);
-      for (var b = 0; b < 4; b++) {
-        var ox = b * 32;
-        var g = c.createLinearGradient(0, 0, 0, 64);
-        var halo = BAND_HALO_RGB[b];
-        var core = BAND_CORE_RGB[b];
-        g.addColorStop(0.00, rgbaStr(halo, 0));
-        g.addColorStop(0.18, rgbaStr(halo, 0.13));
-        g.addColorStop(0.36, rgbaStr(halo, 0.34));
-        g.addColorStop(0.455, rgbaStr(core, 0.86));
-        g.addColorStop(0.50, rgbaStr(core, 0.96));
-        g.addColorStop(0.545, rgbaStr(core, 0.86));
-        g.addColorStop(0.64, rgbaStr(halo, 0.34));
-        g.addColorStop(0.82, rgbaStr(halo, 0.13));
-        g.addColorStop(1.00, rgbaStr(halo, 0));
-        c.fillStyle = g;
-        c.fillRect(ox, 0, 32, 64);
+    function buildRailRecord(x1, y1, x2, y2) {
+      var dx = x2 - x1, dy = y2 - y1;
+      var dist = Math.hypot(dx, dy) || 1;
+      var ux = dx / dist, uy = dy / dist;
+      var px = -uy, py = ux;
+      var ticks = [];
+      for (var d = 8; d < dist - 6; d += 8) {
+        var mx = x1 + ux * d, my = y1 + uy * d;
+        ticks.push(mx - px * 2, my - py * 2, mx + px * 2, my + py * 2);
       }
+      return { x1: x1, y1: y1, x2: x2, y2: y2, ticks: ticks };
     }
 
-    function bakeBallAtlas() {
-      var c = ballAtlas.getContext('2d');
-      c.clearRect(0, 0, 256, 128);
-      var r = 56;
-      // 左: 满水球
-      var gf = c.createRadialGradient(64 - r * 0.3, 64 - r * 0.32, r * 0.08, 64, 64, r);
-      gf.addColorStop(0, 'rgba(236, 250, 248, 0.48)');
-      gf.addColorStop(0.55, 'rgba(136, 202, 206, 0.28)');
-      gf.addColorStop(0.90, 'rgba(92, 162, 168, 0.38)');
-      gf.addColorStop(1, 'rgba(192, 236, 230, 0.56)');
-      c.fillStyle = gf;
-      c.beginPath();
-      c.arc(64, 64, r, 0, Math.PI * 2);
-      c.fill();
-      // 右: 空玻璃球
-      var ge = c.createRadialGradient(192 - r * 0.3, 64 - r * 0.32, r * 0.08, 192, 64, r);
-      ge.addColorStop(0, 'rgba(240, 246, 244, 0.16)');
-      ge.addColorStop(0.84, 'rgba(164, 196, 192, 0.09)');
-      ge.addColorStop(1, 'rgba(188, 220, 214, 0.38)');
-      c.fillStyle = ge;
-      c.beginPath();
-      c.arc(192, 64, r, 0, Math.PI * 2);
-      c.fill();
-    }
-
-    // 一次性预烘焙精灵图集 (256x192, 无运行时模糊阴影开销)
-    // (0,0) 64x64 暖金柔光晕 | (64,0) 64x64 暗房红光晕 | (128,0) 64x64 蓝光柔晕 | (192,0) 64x64 热浪焦斑环
-    // (0,64) 64x64 水波焦散帧A | (64,64) 64x64 水波焦散帧B | (128,64) 32x32 丁达尔星芒 | (192,64) 64x64 报纸焦黄晕
-    function bakeSpriteAtlas() {
-      var c = spriteAtlas.getContext('2d');
-      c.clearRect(0, 0, 256, 192);
-
-      function drawRadialBloom(ox, oy, r, innerCol, midCol) {
-        var g = c.createRadialGradient(ox + r, oy + r, 0, ox + r, oy + r, r);
-        g.addColorStop(0, innerCol);
-        g.addColorStop(0.35, midCol);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        c.fillStyle = g;
-        c.fillRect(ox, oy, r * 2, r * 2);
-      }
-
-      drawRadialBloom(0, 0, 32, 'rgba(255, 246, 214, 0.92)', 'rgba(244, 188, 96, 0.34)');
-      drawRadialBloom(64, 0, 32, 'rgba(255, 134, 110, 0.85)', 'rgba(226, 76, 56, 0.30)');
-      drawRadialBloom(128, 0, 32, 'rgba(148, 202, 255, 0.85)', 'rgba(72, 138, 232, 0.30)');
-      drawRadialBloom(192, 0, 32, 'rgba(255, 252, 232, 0.96)', 'rgba(248, 198, 102, 0.44)');
-
-      // 水波焦散帧 A & B
-      function drawCaustic(ox, oy, seed) {
-        c.save();
-        c.translate(ox + 32, oy + 32);
-        var g = c.createRadialGradient(0, 0, 2, 0, 0, 30);
-        g.addColorStop(0, 'rgba(255, 242, 196, 0.55)');
-        g.addColorStop(0.6, 'rgba(247, 214, 132, 0.20)');
-        g.addColorStop(1, 'rgba(247, 214, 132, 0)');
-        c.fillStyle = g;
-        c.beginPath();
-        c.arc(0, 0, 30, 0, Math.PI * 2);
-        c.fill();
-        c.strokeStyle = 'rgba(255, 244, 202, 0.42)';
-        c.lineWidth = 1.4;
-        for (var k = 0; k < 5; k++) {
-          var a = seed + k * 1.25;
-          c.beginPath();
-          c.ellipse(Math.cos(a) * 6, Math.sin(a) * 4, 15 - k * 1.4, 7 + k * 1.2, a, 0, Math.PI * 2);
-          c.stroke();
-        }
-        c.restore();
-      }
-      drawCaustic(0, 64, 0.2);
-      drawCaustic(64, 64, 1.3);
-
-      // 丁达尔微尘光点 (128, 64, 32x32)
-      drawRadialBloom(128, 64, 16, 'rgba(255, 248, 220, 0.95)', 'rgba(245, 206, 128, 0.35)');
-
-      // 旧报纸焦黄晕贴图 (192, 64, 64x64)
-      var sg = c.createRadialGradient(224, 96, 2, 224, 96, 30);
-      sg.addColorStop(0, 'rgba(58, 30, 14, 0.82)');
-      sg.addColorStop(0.55, 'rgba(138, 84, 34, 0.56)');
-      sg.addColorStop(1, 'rgba(138, 84, 34, 0)');
-      c.fillStyle = sg;
-      c.fillRect(192, 64, 64, 64);
-    }
-
-    // 一次性预烘焙 54px 拉丝黄铜刻度环 (280x280 @2x)
-    function bakeBrassDial() {
-      var c = brassDial.getContext('2d');
-      var cx = 140, cy = 140;
-      var rOuter = 114, rInner = 96;
-      c.clearRect(0, 0, 280, 280);
-
-      var sh = c.createRadialGradient(cx, cy, rOuter - 6, cx, cy, rOuter + 14);
-      sh.addColorStop(0, 'rgba(18, 12, 8, 0.42)');
-      sh.addColorStop(1, 'rgba(18, 12, 8, 0)');
-      c.fillStyle = sh;
-      c.beginPath();
-      c.arc(cx, cy, rOuter + 14, 0, Math.PI * 2);
-      c.fill();
-
-      var ringGrad = c.createLinearGradient(cx - rOuter, cy - rOuter, cx + rOuter, cy + rOuter);
-      ringGrad.addColorStop(0, '#f4d58e');
-      ringGrad.addColorStop(0.25, '#bc8b3d');
-      ringGrad.addColorStop(0.5, '#f7de9d');
-      ringGrad.addColorStop(0.75, '#916629');
-      ringGrad.addColorStop(1, '#e8c376');
-
-      c.beginPath();
-      c.arc(cx, cy, rOuter, 0, Math.PI * 2);
-      c.arc(cx, cy, rInner, 0, Math.PI * 2, true);
-      c.fillStyle = ringGrad;
-      c.fill();
-
-      c.strokeStyle = 'rgba(255, 242, 200, 0.20)';
-      c.lineWidth = 1;
-      for (var rr = rInner + 2; rr < rOuter; rr += 3) {
-        c.beginPath();
-        c.arc(cx, cy, rr, 0, Math.PI * 2);
-        c.stroke();
-      }
-
-      c.strokeStyle = 'rgba(54, 36, 16, 0.72)';
-      c.lineWidth = 2;
-      c.beginPath();
-      c.arc(cx, cy, rOuter, 0, Math.PI * 2);
-      c.stroke();
-      c.beginPath();
-      c.arc(cx, cy, rInner, 0, Math.PI * 2);
-      c.stroke();
-
-      for (var i = 0; i < 72; i++) {
-        var a = i * 5 * DEG;
-        var isMajor = (i % 6 === 0);
-        var r1 = isMajor ? rInner + 2 : rInner + 7;
-        var r2 = rOuter - 2;
-        c.strokeStyle = isMajor ? '#382410' : 'rgba(66, 44, 18, 0.65)';
-        c.lineWidth = isMajor ? 2.2 : 1.1;
-        c.beginPath();
-        c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-        c.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
-        c.stroke();
-      }
-
-      for (var q = 0; q < 4; q++) {
-        var qa = q * 90 * DEG;
-        var rm = (rInner + rOuter) * 0.5;
-        c.fillStyle = q === 0 ? PAL.cinnabar : '#4b3114';
-        c.beginPath();
-        c.arc(cx + Math.cos(qa) * rm, cy + Math.sin(qa) * rm, q === 0 ? 4.2 : 2.6, 0, Math.PI * 2);
-        c.fill();
-      }
-    }
-
-    bakeBeamAtlas();
-    bakeBallAtlas();
-    bakeSpriteAtlas();
-    bakeBrassDial();
-
-    function drawStaticRailSlot(c, x1, y1, x2, y2) {
+    function drawStaticRailSlot(c, rail) {
       c.save();
       c.lineCap = 'round';
       c.strokeStyle = 'rgba(222, 184, 126, 0.22)';
       c.lineWidth = 7.2;
       c.beginPath();
-      c.moveTo(x1, y1);
-      c.lineTo(x2, y2);
+      c.moveTo(rail.x1, rail.y1);
+      c.lineTo(rail.x2, rail.y2);
       c.stroke();
 
       c.strokeStyle = 'rgba(26, 16, 10, 0.78)';
       c.lineWidth = 5.0;
       c.beginPath();
-      c.moveTo(x1, y1);
-      c.lineTo(x2, y2);
+      c.moveTo(rail.x1, rail.y1);
+      c.lineTo(rail.x2, rail.y2);
       c.stroke();
 
       // 槽内黄铜微标尺刻度与两端黄铜止挡钉
-      var dx = x2 - x1, dy = y2 - y1;
-      var dist = Math.hypot(dx, dy) || 1;
-      var ux = dx / dist, uy = dy / dist;
-      var px = -uy, py = ux;
-      c.strokeStyle = 'rgba(232, 194, 118, 0.42)';
-      c.lineWidth = 0.9;
-      for (var d = 8; d < dist - 6; d += 8) {
-        var mx = x1 + ux * d, my = y1 + uy * d;
+      var ticks = rail.ticks;
+      if (ticks.length > 0) {
+        c.strokeStyle = 'rgba(232, 194, 118, 0.42)';
+        c.lineWidth = 0.9;
         c.beginPath();
-        c.moveTo(mx - px * 2, my - py * 2);
-        c.lineTo(mx + px * 2, my + py * 2);
+        for (var ti = 0; ti < ticks.length; ti += 4) {
+          c.moveTo(ticks[ti], ticks[ti + 1]);
+          c.lineTo(ticks[ti + 2], ticks[ti + 3]);
+        }
         c.stroke();
       }
       c.fillStyle = PAL.brassMid;
       c.beginPath();
-      c.arc(x1, y1, 2.6, 0, Math.PI * 2);
-      c.arc(x2, y2, 2.6, 0, Math.PI * 2);
+      c.arc(rail.x1, rail.y1, 2.6, 0, Math.PI * 2);
+      c.arc(rail.x2, rail.y2, 2.6, 0, Math.PI * 2);
       c.fill();
       c.restore();
     }
@@ -418,94 +260,54 @@
       }
     };
 
-    // 按当前视口尺寸、时段天光与关卡动态离屏烘焙：四时段暖石灰壁 + 斜阳百叶漫射光斑 + 齐平木柱与桌裙 + 搁板 + 静态滑槽
-    function ensureBgBaked(view, level) {
+    // 按当前视口尺寸、时段天光与关卡缓存背景渐变与几何坐标（仅视口或关卡变更时重建，零离屏画布、零每帧渐变分配）
+    function ensureBgState(ctx, view, level) {
       var tod = level.timeOfDay || (level.id === 12 ? 'dusk' : 'afternoon');
       var srcRays = (level.sources && level.sources[0] && level.sources[0].rayCount) || 1;
       var srcDir = level.isSandbox ? 22 : ((level.sources && level.sources[0] && level.sources[0].dirDeg) || 22);
-      var key = view.cssW + 'x' + view.cssH + '@' + view.dpr + '_' + view.offsetX.toFixed(1) + '_' + view.offsetY.toFixed(1) + '_L' + level.id + '_' + tod + '_R' + srcRays + '_D' + srcDir.toFixed(0);
-      if (key === bgKey) return;
+      var shLen = (level.shelves && level.shelves.length) || 0;
+      var itLen = (level.items && level.items.length) || 0;
+      var modeTag = level.isIntro ? 'I' : (level.isSandbox ? ('S' + (level.presetKey || '')) : 'M');
+      var key = view.cssW + 'x' + view.cssH + '@' + view.dpr + '_' + view.offsetX.toFixed(1) + '_' + view.offsetY.toFixed(1) +
+        '_L' + level.id + '_' + modeTag + '_' + tod + '_R' + srcRays + '_D' + srcDir.toFixed(0) + '_SH' + shLen + '_IT' + itLen;
+      if (key === bgKey && bgState) return bgState;
       bgKey = key;
 
       var theme = TIME_THEMES[tod] || TIME_THEMES.afternoon;
-      var bw = Math.max(1, Math.round(view.cssW * view.dpr));
-      var bh = Math.max(1, Math.round(view.cssH * view.dpr));
-      bgCache.width = bw;
-      bgCache.height = bh;
-
-      var c = bgCtx;
-      c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-
-      // 1. 四时段老阁楼暖石灰壁（晨光微熹 -> 正午明窗 -> 午后蜜阳 -> 暮色鎏金）
-      var wallGrad = c.createRadialGradient(
-        view.offsetX + 42 * view.scale,
-        view.offsetY + 66 * view.scale,
-        14,
-        view.offsetX + 188 * view.scale,
-        view.offsetY + 230 * view.scale,
-        Math.max(view.cssW, view.cssH) * 0.96
-      );
+      var todIdx = TOD_INDEX[tod] !== undefined ? TOD_INDEX[tod] : 2;
+      var wallImg = wallImgs[tod] || wallImgs.afternoon;
       var isDualWin = (level.id === 12);
-      wallGrad.addColorStop(0, theme.wall0);
-      wallGrad.addColorStop(0.42, theme.wall1);
-      wallGrad.addColorStop(1, theme.wall2);
-      c.fillStyle = wallGrad;
-      c.fillRect(0, 0, view.cssW, view.cssH);
-
-      // 2. 程序化石灰壁暖石膏微肌理（确定性伪随机，重绘不闪烁）
-      var seed = 137 + level.id * 29;
-      function rand() {
-        seed = (seed * 1664525 + 1013904223) & 0x7fffffff;
-        return seed / 0x7fffffff;
-      }
-      var i;
-      for (i = 0; i < 420; i++) {
-        var gx = rand() * view.cssW;
-        var gy = rand() * view.cssH;
-        var gr = 1 + rand() * 3.5;
-        c.fillStyle = rand() > 0.45 ? 'rgba(248, 224, 186, 0.036)' : 'rgba(22, 15, 10, 0.042)';
-        c.fillRect(gx, gy, gr, gr * 0.8);
-      }
-
-      // 竖向极淡老墙护墙板暗线（仅在桌沿上方）
       var deskTopY = view.offsetY + (STAGE_H - 12) * view.scale;
-      c.strokeStyle = 'rgba(24, 16, 11, 0.11)';
-      c.lineWidth = 1;
+
+      var wainscotX = [];
       for (var wx = view.offsetX % 44; wx < view.cssW; wx += 44) {
-        c.beginPath();
-        c.moveTo(wx, 0);
-        c.lineTo(wx, Math.min(view.cssH, deskTopY));
-        c.stroke();
+        wainscotX.push(wx);
       }
 
-      // 3. 切换至逻辑核心舞台坐标系绘制斜阳百叶漫射光斑、胡桃木立柱、百叶高窗与搁板
-      var s = view.scale * view.dpr;
-      c.setTransform(s, 0, 0, s, view.offsetX * view.dpr, view.offsetY * view.dpr);
-
-      // 3a. 左上百叶斜阳在暖石灰壁上的三道柔和漫射斜光柱（离线烘焙，每帧零重绘开销）
       var winTop = 28;
       var winH = isDualWin ? 268 : 104;
       var sunAng = (level.sources && level.sources[0] ? level.sources[0].dirDeg : 28) * DEG;
       var sdx = Math.cos(sunAng), sdy = Math.sin(sunAng);
       var spx = -sdy, spy = sdx;
-      c.save();
+      var sunSlats = [];
       for (var slat = 0; slat < 3; slat++) {
         var sy0 = winTop + 14 + slat * (winH * 0.28);
         var bandLen = 228 + slat * 18;
-        var sg = c.createLinearGradient(8, sy0, 8 + sdx * bandLen, sy0 + sdy * bandLen);
+        var sg = ctx.createLinearGradient(8, sy0, 8 + sdx * bandLen, sy0 + sdy * bandLen);
         sg.addColorStop(0, theme.slat0);
         sg.addColorStop(0.5, theme.slat1);
         sg.addColorStop(1, theme.slat2);
-        c.fillStyle = sg;
-        c.beginPath();
-        c.moveTo(8 + spx * 7, sy0 + spy * 7);
-        c.lineTo(8 + sdx * bandLen + spx * 22, sy0 + sdy * bandLen + spy * 22);
-        c.lineTo(8 + sdx * bandLen - spx * 22, sy0 + sdy * bandLen - spy * 22);
-        c.lineTo(8 - spx * 7, sy0 - spy * 7);
-        c.closePath();
-        c.fill();
+        sunSlats.push({
+          grad: sg,
+          x0: 8 + spx * 7, y0: sy0 + spy * 7,
+          x1: 8 + sdx * bandLen + spx * 22, y1: sy0 + sdy * bandLen + spy * 22,
+          x2: 8 + sdx * bandLen - spx * 22, y2: sy0 + sdy * bandLen - spy * 22,
+          x3: 8 - spx * 7, y3: sy0 - spy * 7
+        });
       }
-      // 窗格光源散射斜光柱（非沙盒直接烘焙进 bgCache；沙盒光源可实时调角移高，由叠加层轻绘）
+
+      var i;
+      var srcCones = [];
       if (!level.isSandbox) {
         for (i = 0; i < (level.sources || []).length; i++) {
           var src = level.sources[i];
@@ -515,194 +317,236 @@
           var len = 122;
           var wStart = src.rayCount > 1 ? 28 : 14;
           var wEnd = src.rayCount > 1 ? 36 : 26;
-          var wg = c.createLinearGradient(src.x, src.y, src.x + dx * len, src.y + dy * len);
+          var wg = ctx.createLinearGradient(src.x, src.y, src.x + dx * len, src.y + dy * len);
           wg.addColorStop(0, theme.src0);
           wg.addColorStop(1, theme.src1);
-          c.fillStyle = wg;
-          c.beginPath();
-          c.moveTo(src.x + px * wStart, src.y + py * wStart);
-          c.lineTo(src.x + dx * len + px * wEnd, src.y + dy * len + py * wEnd);
-          c.lineTo(src.x + dx * len - px * wEnd, src.y + dy * len - py * wEnd);
-          c.lineTo(src.x - px * wStart, src.y - py * wStart);
-          c.closePath();
-          c.fill();
+          srcCones.push({
+            grad: wg,
+            x0: src.x + px * wStart, y0: src.y + py * wStart,
+            x1: src.x + dx * len + px * wEnd, y1: src.y + dy * len + py * wEnd,
+            x2: src.x + dx * len - px * wEnd, y2: src.y + dy * len - py * wEnd,
+            x3: src.x - px * wStart, y3: src.y - py * wStart
+          });
         }
       }
-      c.restore();
 
-      // 3b. 两侧纵向老阁楼胡桃木立柱：上通画布顶，下端严格齐平落在桌沿 STAGE_H - 12，彻底消除桌面端底端悬空错位
       var topLogicY = Math.min(-24, -view.offsetY / view.scale - 4);
       var pillarH = (STAGE_H - 12) - topLogicY;
-      drawWoodPlank(c, -18, topLogicY, 26, pillarH, true);
-      drawWoodPlank(c, STAGE_W - 8, topLogicY, 26, pillarH, true);
-      // 立柱底座木线脚与黄铜包角（严丝合缝贴齐桌沿）
-      drawWoodPlank(c, -21, STAGE_H - 22, 32, 10, false);
-      drawWoodPlank(c, STAGE_W - 11, STAGE_H - 22, 32, 10, false);
-      // 顶部横梁椽木
-      drawWoodPlank(c, -20, -14, STAGE_W + 40, 22, false);
 
-      // 3c. 左上高窗采光口径向柔光晕（无任何生硬矩形边界）与斜切木百叶
       var wGlowR = Math.max(76, winH * 0.58);
       var wGlowCy = winTop + winH * 0.46;
-      var wGlow = c.createRadialGradient(8, wGlowCy, 4, 12, wGlowCy, wGlowR);
-      wGlow.addColorStop(0, theme.glow0);
-      wGlow.addColorStop(0.45, theme.glow1);
-      wGlow.addColorStop(1, theme.glow2);
-      c.fillStyle = wGlow;
-      c.beginPath();
-      c.arc(12, wGlowCy, wGlowR, 0, Math.PI * 2);
-      c.fill();
 
-      c.fillStyle = '#382518';
-      c.fillRect(0, winTop - 3, 14, 4);
-      c.fillRect(0, winTop + winH, 14, 4);
+      var louverYs = [];
       for (var ly = winTop + 6; ly < winTop + winH; ly += 14) {
-        c.fillStyle = '#523826';
-        c.beginPath();
-        c.moveTo(2, ly);
-        c.lineTo(14, ly + 4);
-        c.lineTo(14, ly + 8);
-        c.lineTo(2, ly + 4);
-        c.closePath();
-        c.fill();
-        c.fillStyle = theme.slatRim;
-        c.fillRect(3, ly + 1, 10, 1.3);
+        louverYs.push(ly);
       }
 
-      // 3d. 关卡多层错落胡桃木搁板与黄铜角码
-      var shelves = level.shelves || [];
-      for (i = 0; i < shelves.length; i++) {
-        var sh = shelves[i];
+      var shelves = [];
+      var rawShelves = level.shelves || [];
+      for (i = 0; i < rawShelves.length; i++) {
+        var sh = rawShelves[i];
         var sw = sh.x2 - sh.x1;
-        var shGrad = c.createLinearGradient(0, sh.y + 9, 0, sh.y + 24);
+        var shGrad = ctx.createLinearGradient(0, sh.y + 9, 0, sh.y + 24);
         shGrad.addColorStop(0, 'rgba(18, 11, 7, 0.38)');
         shGrad.addColorStop(1, 'rgba(18, 11, 7, 0)');
-        c.fillStyle = shGrad;
-        c.fillRect(sh.x1 + 2, sh.y + 9, sw - 4, 15);
-        drawWoodPlank(c, sh.x1, sh.y, sw, 10, false);
-        drawBrassBracket(c, sh.x1 + 10, sh.y + 10);
-        if (sw > 64) drawBrassBracket(c, sh.x2 - 18, sh.y + 10);
+        shelves.push({ x1: sh.x1, x2: sh.x2, y: sh.y, sw: sw, grad: shGrad });
       }
 
-      // 3e. 静态交互滑轨槽烘焙进底图（每帧零 setLineDash）
+      var rails = [];
       var items = level.items || [];
       for (i = 0; i < items.length; i++) {
         var it = items[i];
         if (it.railType === 'line') {
-          drawStaticRailSlot(c, it.x0, it.y0, it.x1, it.y1);
+          rails.push(buildRailRecord(it.x0, it.y0, it.x1, it.y1));
         } else if (it.railType === 'horiz') {
-          drawStaticRailSlot(c, it.minX, it.y + (it.radius || 38), it.maxX, it.y + (it.radius || 38));
+          rails.push(buildRailRecord(it.minX, it.y + (it.radius || 38), it.maxX, it.y + (it.radius || 38)));
         } else if (it.railType === 'vert') {
-          drawStaticRailSlot(c, it.x, it.minY, it.x, it.maxY);
+          rails.push(buildRailRecord(it.x, it.minY, it.x, it.maxY));
         }
       }
 
-      // 4. 底部胡桃木老桌裙与墙裙踢脚线（在立柱之后贯通绘制，确保桌面与手机底线笔直齐平！）
-      c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+      var deskGrad = null;
       if (deskTopY < view.cssH) {
-        var dGrad = c.createLinearGradient(0, deskTopY, 0, view.cssH);
-        dGrad.addColorStop(0, '#6a4b35');
-        dGrad.addColorStop(0.06, '#503726');
-        dGrad.addColorStop(1, '#2f2017');
-        c.fillStyle = dGrad;
-        c.fillRect(0, deskTopY, view.cssW, view.cssH - deskTopY);
-        // 桌沿受光暖木高光与暗槽双线
-        c.fillStyle = 'rgba(242, 198, 134, 0.34)';
-        c.fillRect(0, deskTopY, view.cssW, 2);
-        c.fillStyle = 'rgba(26, 16, 10, 0.55)';
-        c.fillRect(0, deskTopY + 2, view.cssW, 1.5);
+        deskGrad = ctx.createLinearGradient(0, deskTopY, 0, view.cssH);
+        deskGrad.addColorStop(0, '#6a4b35');
+        deskGrad.addColorStop(0.06, '#503726');
+        deskGrad.addColorStop(1, '#2f2017');
       }
 
-      // 5. 柔和四角时段暗角（通透不压抑）
-      var vig = c.createRadialGradient(
-        view.cssW * 0.48, view.cssH * 0.45, Math.min(view.cssW, view.cssH) * 0.38,
-        view.cssW * 0.5, view.cssH * 0.5, Math.max(view.cssW, view.cssH) * 0.84
-      );
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, theme.vig);
-      c.fillStyle = vig;
-      c.fillRect(0, 0, view.cssW, view.cssH);
+      bgState = {
+        theme: theme,
+        todIdx: todIdx,
+        wallImg: wallImg,
+        deskTopY: deskTopY,
+        wainscotX: wainscotX,
+        winTop: winTop,
+        winH: winH,
+        sunSlats: sunSlats,
+        srcCones: srcCones,
+        topLogicY: topLogicY,
+        pillarH: pillarH,
+        wGlowR: wGlowR,
+        wGlowCy: wGlowCy,
+        louverYs: louverYs,
+        shelves: shelves,
+        rails: rails,
+        deskGrad: deskGrad
+      };
+      return bgState;
+    }
+
+    // Layer 1: 直接在可见主画布绘制预制不透明暖石灰壁、木纹、百叶斜阳、搁板、滑槽与桌裙（零全屏径向渐变与零冗余叠绘）
+    function drawWorkshopBg(ctx, view, level) {
+      var bg = ensureBgState(ctx, view, level);
+      var i;
+
+      // 1. 四时段老阁楼暖石灰壁（已烘焙暖壁径向光 + 石膏微肌理 + 柔和四角暗角，单次不透明 drawImage 极速直绘）
+      ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+      var wallDrawH = (bg.deskGrad && bg.deskTopY < view.cssH) ? Math.min(view.cssH, Math.ceil(bg.deskTopY) + 1) : view.cssH;
+      if (isImgReady(bg.wallImg)) {
+        var srcH = Math.max(1, Math.min(bg.wallImg.naturalHeight, Math.round(bg.wallImg.naturalHeight * (wallDrawH / Math.max(1, view.cssH)))));
+        ctx.drawImage(bg.wallImg, 0, 0, bg.wallImg.naturalWidth, srcH, 0, 0, view.cssW, wallDrawH);
+      } else {
+        ctx.fillStyle = bg.theme.wall1;
+        ctx.fillRect(0, 0, view.cssW, wallDrawH);
+      }
+
+      var lineEndY = Math.min(view.cssH, bg.deskTopY);
+      if (bg.wainscotX.length > 0 && lineEndY > 0) {
+        ctx.strokeStyle = 'rgba(24, 16, 11, 0.11)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (i = 0; i < bg.wainscotX.length; i++) {
+          ctx.moveTo(bg.wainscotX[i], 0);
+          ctx.lineTo(bg.wainscotX[i], lineEndY);
+        }
+        ctx.stroke();
+      }
+
+      // 2. 切换至逻辑核心舞台坐标系绘制斜阳百叶漫射光斑、胡桃木立柱、百叶高窗、搁板与滑槽
+      var s = view.scale * view.dpr;
+      ctx.setTransform(s, 0, 0, s, view.offsetX * view.dpr, view.offsetY * view.dpr);
+
+      for (i = 0; i < bg.sunSlats.length; i++) {
+        var sl = bg.sunSlats[i];
+        ctx.fillStyle = sl.grad;
+        ctx.beginPath();
+        ctx.moveTo(sl.x0, sl.y0);
+        ctx.lineTo(sl.x1, sl.y1);
+        ctx.lineTo(sl.x2, sl.y2);
+        ctx.lineTo(sl.x3, sl.y3);
+        ctx.closePath();
+        ctx.fill();
+      }
+      for (i = 0; i < bg.srcCones.length; i++) {
+        var sc = bg.srcCones[i];
+        ctx.fillStyle = sc.grad;
+        ctx.beginPath();
+        ctx.moveTo(sc.x0, sc.y0);
+        ctx.lineTo(sc.x1, sc.y1);
+        ctx.lineTo(sc.x2, sc.y2);
+        ctx.lineTo(sc.x3, sc.y3);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 两侧纵向老阁楼胡桃木立柱 + 底座线脚 + 顶部横梁椽木
+      drawWoodPlank(ctx, -18, bg.topLogicY, 26, bg.pillarH, true);
+      drawWoodPlank(ctx, STAGE_W - 8, bg.topLogicY, 26, bg.pillarH, true);
+      drawWoodPlank(ctx, -21, STAGE_H - 22, 32, 10, false);
+      drawWoodPlank(ctx, STAGE_W - 11, STAGE_H - 22, 32, 10, false);
+      drawWoodPlank(ctx, -20, -14, STAGE_W + 40, 22, false);
+
+      // 左上高窗采光口预烘焙径向柔光晕与斜切木百叶
+      if (isImgReady(windowGlowImg)) {
+        ctx.drawImage(windowGlowImg, bg.todIdx * 64, 0, 64, 64, 12 - bg.wGlowR, bg.wGlowCy - bg.wGlowR, bg.wGlowR * 2, bg.wGlowR * 2);
+      }
+
+      ctx.fillStyle = '#382518';
+      ctx.fillRect(0, bg.winTop - 3, 14, 4);
+      ctx.fillRect(0, bg.winTop + bg.winH, 14, 4);
+      ctx.fillStyle = '#523826';
+      ctx.beginPath();
+      for (i = 0; i < bg.louverYs.length; i++) {
+        var ly = bg.louverYs[i];
+        ctx.moveTo(2, ly);
+        ctx.lineTo(14, ly + 4);
+        ctx.lineTo(14, ly + 8);
+        ctx.lineTo(2, ly + 4);
+        ctx.closePath();
+      }
+      ctx.fill();
+      ctx.fillStyle = bg.theme.slatRim;
+      for (i = 0; i < bg.louverYs.length; i++) {
+        ctx.fillRect(3, bg.louverYs[i] + 1, 10, 1.3);
+      }
+
+      // 关卡多层错落胡桃木搁板与预烘焙黄铜角码
+      for (i = 0; i < bg.shelves.length; i++) {
+        var sh = bg.shelves[i];
+        ctx.fillStyle = sh.grad;
+        ctx.fillRect(sh.x1 + 2, sh.y + 9, sh.sw - 4, 15);
+        drawWoodPlank(ctx, sh.x1, sh.y, sh.sw, 10, false);
+        drawBrassBracket(ctx, sh.x1 + 10, sh.y + 10);
+        if (sh.sw > 64) drawBrassBracket(ctx, sh.x2 - 18, sh.y + 10);
+      }
+
+      // 静态交互滑轨槽
+      for (i = 0; i < bg.rails.length; i++) {
+        drawStaticRailSlot(ctx, bg.rails[i]);
+      }
+
+      // 3. 底部胡桃木老桌裙与墙裙踢脚线
+      ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+      if (bg.deskGrad && bg.deskTopY < view.cssH) {
+        ctx.fillStyle = bg.deskGrad;
+        ctx.fillRect(0, bg.deskTopY, view.cssW, view.cssH - bg.deskTopY);
+        ctx.fillStyle = 'rgba(242, 198, 134, 0.34)';
+        ctx.fillRect(0, bg.deskTopY, view.cssW, 2);
+        ctx.fillStyle = 'rgba(26, 16, 10, 0.55)';
+        ctx.fillRect(0, bg.deskTopY + 2, view.cssW, 1.5);
+      }
     }
 
     function drawWoodPlank(c, x, y, w, h, vertical) {
-      var g = vertical
-        ? c.createLinearGradient(x, y, x + w, y)
-        : c.createLinearGradient(x, y, x, y + h);
-      g.addColorStop(0, PAL.woodTop);
-      g.addColorStop(0.24, PAL.woodFace);
-      g.addColorStop(0.85, '#523827');
-      g.addColorStop(1, PAL.woodDark);
-      c.fillStyle = g;
-      c.fillRect(x, y, w, h);
-
-      c.save();
-      c.beginPath();
-      c.rect(x, y, w, h);
-      c.clip();
-      c.strokeStyle = 'rgba(34, 21, 12, 0.26)';
-      c.lineWidth = 0.9;
       if (!vertical) {
-        for (var gy = y + 2.5; gy < y + h - 1; gy += 2.6) {
-          c.beginPath();
-          for (var gx = x; gx <= x + w; gx += 16) {
-            var dy = Math.sin(gx * 0.055 + gy * 0.7) * 1.1;
-            if (gx === x) c.moveTo(gx, gy + dy);
-            else c.lineTo(gx, gy + dy);
-          }
-          c.stroke();
+        if (isImgReady(woodHImg)) {
+          var isThick = h > 14;
+          var sy = isThick ? 24 : 0;
+          var sh = isThick ? 44 : 20;
+          var swPx = Math.min(800, Math.max(2, Math.round(w * 2)));
+          var sx = swPx < 760 ? ((Math.abs(Math.round(x)) % 20) * 2) : 0;
+          if (sx + swPx > 800) sx = 0;
+          c.drawImage(woodHImg, sx, sy, swPx, sh, x, y, w, h);
+        } else {
+          c.fillStyle = PAL.woodFace;
+          c.fillRect(x, y, w, h);
         }
-        c.fillStyle = 'rgba(252, 216, 158, 0.28)';
-        c.fillRect(x, y, w, 1.4);
       } else {
-        for (var vx = x + 3; vx < x + w - 2; vx += 4) {
-          c.beginPath();
-          for (var vy = y; vy <= y + h; vy += 24) {
-            var dx = Math.sin(vy * 0.04 + vx) * 1.2;
-            if (vy === y) c.moveTo(vx + dx, vy);
-            else c.lineTo(vx + dx, vy);
-          }
-          c.stroke();
+        if (isImgReady(woodVImg)) {
+          var shPx = Math.min(1280, Math.max(2, Math.round(h * 2)));
+          c.drawImage(woodVImg, 0, 0, 52, shPx, x, y, w, h);
+        } else {
+          c.fillStyle = PAL.woodFace;
+          c.fillRect(x, y, w, h);
         }
       }
-      c.restore();
 
       c.strokeStyle = 'rgba(28, 17, 10, 0.52)';
       c.lineWidth = 0.8;
       c.strokeRect(x + 0.4, y + 0.4, w - 0.8, h - 0.8);
     }
 
-    // 卷草铆钉黄铜 L 形角码（带弧形斜撑与双高光铜钉）
+    // 预烘焙卷草铆钉黄铜 L 形角码（64x64 @4x PNG）
     function drawBrassBracket(c, x, y) {
-      c.save();
-      c.fillStyle = PAL.brassDark;
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(x + 11, y);
-      c.lineTo(x + 11, y + 2.8);
-      c.quadraticCurveTo(x + 4.5, y + 4.2, x + 2.8, y + 11);
-      c.lineTo(x, y + 11);
-      c.closePath();
-      c.fill();
-      c.strokeStyle = '#382410';
-      c.lineWidth = 0.7;
-      c.stroke();
-      c.strokeStyle = PAL.brassHi;
-      c.lineWidth = 0.9;
-      c.beginPath();
-      c.moveTo(x + 1.2, y + 1.2);
-      c.lineTo(x + 9.5, y + 1.2);
-      c.stroke();
-      c.fillStyle = PAL.brassHi;
-      c.beginPath();
-      c.arc(x + 7.5, y + 1.6, 1.1, 0, Math.PI * 2);
-      c.arc(x + 1.6, y + 7.5, 1.1, 0, Math.PI * 2);
-      c.fill();
-      c.restore();
+      if (isImgReady(brassBracketImg)) {
+        c.drawImage(brassBracketImg, 0, 0, 64, 64, x - 2, y - 2, 16, 16);
+      }
     }
 
     // 批量精灵贴图辅助（供外部零 save/restore 批量 lighter 绘制）
     function stampSpriteFast(ctx, sx, sy, sw, sh, cx, cy, drawSize, alpha) {
-      if (alpha <= 0.01) return;
+      if (alpha <= 0.01 || !isImgReady(spriteAtlas)) return;
       ctx.globalAlpha = alpha;
       ctx.drawImage(spriteAtlas, sx, sy, sw, sh, cx - drawSize * 0.5, cy - drawSize * 0.5, drawSize, drawSize);
     }
@@ -724,6 +568,7 @@
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      var beamReady = isImgReady(beamAtlas);
 
       for (i = 0; i < n; i++) {
         b = i * 10;
@@ -742,7 +587,12 @@
 
         ctx.globalAlpha = Math.min(1, inten * multiScale * bloomBoost);
         ctx.setTransform(s * ux, s * uy, -s * uy, s * ux, ox + x1 * s, oy + y1 * s);
-        ctx.drawImage(beamAtlas, band * 32 + 4, 0, 24, 64, -1, -beamHalfW, len + 2, beamHalfW * 2);
+        if (beamReady) {
+          ctx.drawImage(beamAtlas, band * 32 + 4, 0, 24, 64, -1, -beamHalfW, len + 2, beamHalfW * 2);
+        } else {
+          ctx.fillStyle = rgbaStr(BAND_CORE_RGB[band], 0.9);
+          ctx.fillRect(-1, -1.8, len + 2, 3.6);
+        }
       }
 
       // 恢复标准逻辑坐标系，并在同一 lighter 批内绘制交点柔光晕
@@ -998,7 +848,14 @@
 
       // 预烘焙玻璃水球贴图（零每帧径向渐变）
       var drawD = (r / 56) * 128;
-      ctx.drawImage(ballAtlas, filled ? 0 : 128, 0, 128, 128, cx - drawD * 0.5, cy - drawD * 0.5, drawD, drawD);
+      if (isImgReady(ballAtlas)) {
+        ctx.drawImage(ballAtlas, filled ? 0 : 128, 0, 128, 128, cx - drawD * 0.5, cy - drawD * 0.5, drawD, drawD);
+      } else {
+        ctx.fillStyle = filled ? PAL.waterFill : PAL.glassFill;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       if (filled) {
         ctx.strokeStyle = 'rgba(250, 228, 162, 0.25)';
@@ -2101,7 +1958,7 @@
       ctx.fillRect(1, 4, 13, 1.5);
       ctx.fillRect(1, 7.5, 10, 1.5);
 
-      if (scorch > 0.04) {
+      if (scorch > 0.04 && isImgReady(spriteAtlas)) {
         var sz = 14 + scorch * 22;
         ctx.globalAlpha = Math.min(1, scorch * 0.95);
         ctx.drawImage(spriteAtlas, 192, 64, 64, 64, -sz * 0.5, -sz * 0.5, sz, sz);
@@ -2704,6 +2561,7 @@
       var segs = trace.segData;
       var nSegs = trace.segCount;
       var stepS = nSegs > 20 ? 2 : 1;
+      var spriteReady = isImgReady(spriteAtlas);
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -2740,7 +2598,7 @@
             if (gain > lit) lit = gain;
           }
         }
-        if (lit > 0.06) {
+        if (lit > 0.06 && spriteReady) {
           var sz = dust[di + 5] * (4.2 + lit * 4.5);
           ctx.globalAlpha = lit * (0.65 + 0.35 * Math.sin(time * 3 + dust[di + 4]));
           ctx.drawImage(spriteAtlas, 128, 64, 32, 32, px - sz * 0.5, py - sz * 0.5, sz, sz);
@@ -2760,7 +2618,7 @@
           burstPool[bIdx + 3] = burstPool[bIdx + 3] * (1 - dt * 1.9) + 18 * dt;
           life -= dt;
           burstPool[bIdx + 4] = life;
-          if (life > 0) {
+          if (life > 0 && spriteReady) {
             var bSz = burstPool[bIdx + 5] * (0.65 + life * 0.7);
             ctx.globalAlpha = Math.min(1, life * 1.45);
             ctx.drawImage(spriteAtlas, 128, 64, 32, 32, burstPool[bIdx] - bSz * 0.5, burstPool[bIdx + 1] - bSz * 0.5, bSz, bSz);
@@ -2944,7 +2802,7 @@
         ctx.arc(12, 340, 2.4, 0, Math.PI * 2);
         ctx.fill();
 
-        // 轻量动态窗光柔和漫射锥（免重建 bgCache）
+        // 轻量动态窗光柔和漫射锥
         var sdxB = Math.cos(sbAngRad), sdyB = Math.sin(sbAngRad);
         var spxB = -sdyB, spyB = sdxB;
         var coneLen = 84;
@@ -3186,7 +3044,15 @@
           }
 
           ctx.rotate(ang * DEG);
-          ctx.drawImage(brassDial, -drawD * 0.5, -drawD * 0.5, drawD, drawD);
+          if (isImgReady(brassDial)) {
+            ctx.drawImage(brassDial, -drawD * 0.5, -drawD * 0.5, drawD, drawD);
+          } else {
+            ctx.strokeStyle = PAL.brassMid;
+            ctx.lineWidth = 7 * dialScale;
+            ctx.beginPath();
+            ctx.arc(0, 0, 52.5 * dialScale, 0, Math.PI * 2);
+            ctx.stroke();
+          }
 
           // 高辨识度外圈黄铜旋钮把手（拉丝铜柄 + 朱砂指针 + 暗槽高光）
           var knobR = 60 * dialScale;
@@ -3527,12 +3393,10 @@
     }
 
     function render(ctx, view, level, state, trace, anim, ui, dt, time) {
-      ensureBgBaked(view, level);
       glowCount = 0;
 
-      // Layer 1: 单次全画布贴图（午后暖石灰壁外延背景，零黑边）
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(bgCache, 0, 0);
+      // Layer 1: 直接在可见主画布绘制午后暖石灰壁外延背景、木构搁板、百叶斜阳与桌裙（零离屏画布、零黑边）
+      drawWorkshopBg(ctx, view, level);
 
       // Layer 2: 预烘焙暖金体积光带与矿石光谱（第 1 次 lighter 合批）
       drawLightBeams(ctx, view, level, trace, anim, time);
@@ -3554,6 +3418,7 @@
 
     function invalidateBg() {
       bgKey = '';
+      bgState = null;
     }
 
     return {

@@ -27,11 +27,14 @@
     return v < lo ? lo : (v > hi ? hi : v);
   }
 
-  function makeOffscreen(w, h) {
-    var c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    return c;
+  function isImgReady(img) {
+    return !!(img && img.complete && img.naturalWidth > 0);
+  }
+
+  function drawImg(ctx, img, x, y, w, h) {
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, x, y, w, h);
+    }
   }
 
   function CyberPondRender(canvas) {
@@ -42,11 +45,15 @@
     this.dpr = 1;
     this.dprCap = 2;
     this._lastMode = 'title';
+    this._lastSim = null;
     this.titleMap = { x: 0, y: 0, scale: 1 };
     this._koiCoatCache = {};
     this._bubMem = {};
+    this.stoneTile = null;
+    this.stonePattern = null;
     this.causticTile = null;
     this.causticPattern = null;
+    this._courtyardVig = null;
 
     // Layout metrics (computed strictly on resize, zero per-frame DOM reflow!)
     this.layout = {
@@ -77,1499 +84,116 @@
       moon: 0
     };
 
-    // Offscreen HighlightDirector Polaroid buffer (strictly 280x210 = 4:3)
-    this.highlightCanvas = makeOffscreen(280, 210);
-    this.highlightCtx = this.highlightCanvas.getContext('2d');
+    // Pure-JS HighlightDirector Polaroid state snapshot (zero offscreen canvas!)
+    this.highlightSnap = null;
     this.hasSnapshot = false;
 
-    this.courtyardCanvas = makeOffscreen(390, 844);
-    this.waterBaseCanvases = [];
-    this.sunsetOverlayCanvas = null;
-    this.feverOverlayCanvas = null;
+    this.waterBaseImages = [];
+    this.sunsetOverlayImg = null;
+    this.feverOverlayImg = null;
 
-    this._bakeAllTextures();
+    this._loadBakedAssets();
   }
 
-  CyberPondRender.prototype._bakeAllTextures = function () {
+  CyberPondRender.prototype._loadImg = function (src, onLoad) {
+    var img = new Image();
+    img.decoding = 'async';
+    if (onLoad) {
+      img.onload = function () {
+        if (img.naturalWidth > 0) onLoad(img);
+      };
+    }
+    img.src = src;
+    if (onLoad && img.complete && img.naturalWidth > 0) {
+      onLoad(img);
+    }
+    return img;
+  };
+
+  CyberPondRender.prototype._loadBakedAssets = function () {
+    var self = this;
+
     // 1. Jiangnan mossy bluestone courtyard tile (256x256)
-    var st = makeOffscreen(256, 256);
-    var sc = st.getContext('2d');
-    sc.fillStyle = '#d3cab6';
-    sc.fillRect(0, 0, 256, 256);
+    this.stoneTile = this._loadImg('./assets/baked/stone_tile.png', function (img) {
+      self.stonePattern = self.ctx.createPattern(img, 'repeat');
+    });
 
-    var stones = [
-      [0, 0, 128, 64, '#d9d0bd'],
-      [128, 0, 128, 64, '#ccc2ad'],
-      [0, 64, 86, 64, '#cbc1ab'],
-      [86, 64, 170, 64, '#d7cebb'],
-      [0, 128, 150, 64, '#d5ccb9'],
-      [150, 128, 106, 64, '#c8bea7'],
-      [0, 192, 112, 64, '#cfc5b0'],
-      [112, 192, 144, 64, '#dad2bf']
+    // 2. Pre-baked 6 Wave Water + Celadon Tile Composite Backdrops (720x960)
+    this.waterBaseImages = [
+      this._loadImg('./assets/baked/water_base_0.jpg'),
+      this._loadImg('./assets/baked/water_base_1.jpg'),
+      this._loadImg('./assets/baked/water_base_2.jpg'),
+      this._loadImg('./assets/baked/water_base_3.jpg'),
+      this._loadImg('./assets/baked/water_base_4.jpg'),
+      this._loadImg('./assets/baked/water_base_5.jpg')
     ];
-    for (var i = 0; i < stones.length; i++) {
-      var s = stones[i];
-      sc.fillStyle = s[4];
-      sc.fillRect(s[0] + 1.5, s[1] + 1.5, s[2] - 3, s[3] - 3);
-      // Warm top-left stone bevel highlight & bottom-right seam shadow
-      sc.fillStyle = 'rgba(255, 252, 242, 0.28)';
-      sc.fillRect(s[0] + 2, s[1] + 2, s[2] - 4, 1.5);
-      sc.fillRect(s[0] + 2, s[1] + 2, 1.5, s[3] - 4);
-      sc.fillStyle = 'rgba(54, 48, 38, 0.14)';
-      sc.fillRect(s[0] + 2, s[1] + s[3] - 3, s[2] - 4, 1.5);
-      sc.strokeStyle = 'rgba(66, 60, 48, 0.28)';
-      sc.lineWidth = 1.5;
-      sc.strokeRect(s[0] + 1, s[1] + 1, s[2] - 2, s[3] - 2);
-    }
 
-    var seed = 4219;
-    function nextRand() {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    }
-
-    // Subtle organic Jiangnan courtyard moss blooms nestled in stone mortar corners!
-    var mossSpots = [
-      [126, 62, 11], [86, 126, 10], [150, 190, 12], [2, 64, 9],
-      [252, 128, 10], [112, 192, 9], [128, 2, 8], [150, 128, 8]
-    ];
-    for (var ms = 0; ms < mossSpots.length; ms++) {
-      var mx = mossSpots[ms][0];
-      var my = mossSpots[ms][1];
-      var mr = mossSpots[ms][2];
-      var mg = sc.createRadialGradient(mx, my, 1, mx, my, mr);
-      mg.addColorStop(0, 'rgba(64, 108, 78, 0.26)');
-      mg.addColorStop(0.6, 'rgba(78, 120, 86, 0.11)');
-      mg.addColorStop(1, 'rgba(78, 120, 86, 0)');
-      sc.fillStyle = mg;
-      sc.beginPath();
-      sc.arc(mx, my, mr, 0, Math.PI * 2);
-      sc.fill();
-      for (var mp = 0; mp < 6; mp++) {
-        var pa = nextRand() * Math.PI * 2;
-        var pd = nextRand() * mr * 0.72;
-        sc.fillStyle = mp % 2 === 0 ? 'rgba(54, 98, 70, 0.24)' : 'rgba(92, 134, 94, 0.20)';
-        sc.fillRect(mx + Math.cos(pa) * pd, my + Math.sin(pa) * pd, 1.8, 1.8);
-      }
-    }
-
-    for (var n = 0; n < 1150; n++) {
-      var rx = nextRand() * 256;
-      var ry = nextRand() * 256;
-      var a = nextRand() * 0.08 + 0.02;
-      sc.fillStyle = n % 7 === 0
-        ? 'rgba(58, 104, 82, ' + (a * 1.65).toFixed(3) + ')'
-        : (n % 5 === 0 ? 'rgba(255, 251, 240, ' + (a * 0.9).toFixed(3) + ')' : 'rgba(38, 34, 28, ' + a.toFixed(3) + ')');
-      sc.fillRect(rx, ry, nextRand() < 0.7 ? 1.5 : 2.5, 1.5);
-    }
-    this.stoneTile = st;
-    this.stonePattern = this.ctx.createPattern(st, 'repeat');
-
-    // 2. Glazed Celadon Pond Tile & Kiln Grout Overlay (720x960 at 2x logical, composited into each wave water base!)
-    var pt = makeOffscreen(720, 960);
-    var pc = pt.getContext('2d');
-    pc.clearRect(0, 0, 720, 960);
-
-    pc.strokeStyle = 'rgba(220, 248, 244, 0.13)';
-    pc.lineWidth = 2;
-    for (var gx = 0; gx <= 720; gx += 120) {
-      pc.beginPath();
-      pc.moveTo(gx, 0);
-      pc.lineTo(gx, 960);
-      pc.stroke();
-    }
-    for (var gy = 0; gy <= 960; gy += 120) {
-      pc.beginPath();
-      pc.moveTo(0, gy);
-      pc.lineTo(720, gy);
-      pc.stroke();
-    }
-
-    pc.strokeStyle = 'rgba(11, 34, 42, 0.16)';
-    pc.lineWidth = 1.5;
-    for (var tx = 0; tx < 6; tx++) {
-      for (var ty = 0; ty < 8; ty++) {
-        pc.strokeRect(tx * 120 + 8, ty * 120 + 8, 104, 104);
-      }
-    }
-    // Delicate Song-dynasty celadon kiln crackle hairlines
-    pc.strokeStyle = 'rgba(235, 252, 248, 0.085)';
-    pc.lineWidth = 1;
-    for (var cr = 0; cr < 28; cr++) {
-      var cx0 = nextRand() * 720;
-      var cy0 = nextRand() * 960;
-      pc.beginPath();
-      pc.moveTo(cx0, cy0);
-      pc.lineTo(cx0 + (nextRand() - 0.5) * 56, cy0 + (nextRand() - 0.5) * 56);
-      pc.lineTo(cx0 + (nextRand() - 0.5) * 90, cy0 + (nextRand() - 0.5) * 90);
-      pc.stroke();
-    }
-
-    pc.save();
-    pc.translate(360, 480);
-    pc.strokeStyle = 'rgba(232, 250, 246, 0.11)';
-    pc.lineWidth = 3;
-    pc.beginPath();
-    pc.arc(0, 0, 128, 0, Math.PI * 2);
-    pc.stroke();
-    pc.beginPath();
-    pc.arc(0, 0, 98, 0, Math.PI * 2);
-    pc.stroke();
-    for (var m = 0; m < 8; m++) {
-      var ma = (m / 8) * Math.PI * 2;
-      pc.beginPath();
-      pc.arc(Math.cos(ma) * 112, Math.sin(ma) * 112, 16, 0, Math.PI * 2);
-      pc.stroke();
-    }
-    pc.restore();
-
-    var topSh = pc.createLinearGradient(0, 0, 0, 46);
-    topSh.addColorStop(0, 'rgba(9, 28, 34, 0.42)');
-    topSh.addColorStop(1, 'rgba(9, 28, 34, 0)');
-    pc.fillStyle = topSh;
-    pc.fillRect(0, 0, 720, 46);
-
-    var botSh = pc.createLinearGradient(0, 914, 0, 960);
-    botSh.addColorStop(0, 'rgba(9, 28, 34, 0)');
-    botSh.addColorStop(1, 'rgba(9, 28, 34, 0.34)');
-    pc.fillStyle = botSh;
-    pc.fillRect(0, 914, 720, 46);
-
-    var leftSh = pc.createLinearGradient(0, 0, 38, 0);
-    leftSh.addColorStop(0, 'rgba(9, 28, 34, 0.34)');
-    leftSh.addColorStop(1, 'rgba(9, 28, 34, 0)');
-    pc.fillStyle = leftSh;
-    pc.fillRect(0, 0, 38, 960);
-
-    var rightSh = pc.createLinearGradient(682, 0, 720, 0);
-    rightSh.addColorStop(0, 'rgba(9, 28, 34, 0)');
-    rightSh.addColorStop(1, 'rgba(9, 28, 34, 0.34)');
-    pc.fillStyle = rightSh;
-    pc.fillRect(682, 0, 38, 960);
-
-    for (var g = 0; g < 1600; g++) {
-      var rx2 = nextRand() * 720;
-      var ry2 = nextRand() * 960;
-      pc.fillStyle = g % 2 === 0 ? 'rgba(255, 253, 244, 0.045)' : 'rgba(11, 34, 42, 0.05)';
-      pc.fillRect(rx2, ry2, 2, 2);
-    }
-    this.pondTileCanvas = pt;
-
-    // 3. Pre-bake all 6 Wave Water + Tile Composite Bases ONCE at startup (1 opaque blit per frame, 720x960 for crisp desktop scaling!)
-    this.waterBaseCanvases = [];
-    for (var w = 0; w < WAVE_MOODS.length; w++) {
-      var wm = WAVE_MOODS[w];
-      var wc = makeOffscreen(720, 960);
-      var wctx = wc.getContext('2d', { alpha: false });
-      var wgrad = wctx.createLinearGradient(0, 0, 0, 960);
-      wgrad.addColorStop(0, 'rgb(' + wm.top[0] + ',' + wm.top[1] + ',' + wm.top[2] + ')');
-      wgrad.addColorStop(1, 'rgb(' + wm.bot[0] + ',' + wm.bot[1] + ',' + wm.bot[2] + ')');
-      wctx.fillStyle = wgrad;
-      wctx.fillRect(0, 0, 720, 960);
-      // Subtle ceramic glaze center luminance baked once per wave
-      var cg = wctx.createRadialGradient(360, 402, 48, 360, 480, 594);
-      cg.addColorStop(0, 'rgba(232, 255, 250, 0.09)');
-      cg.addColorStop(1, 'rgba(8, 26, 34, 0.14)');
-      wctx.fillStyle = cg;
-      wctx.fillRect(0, 0, 720, 960);
-      wctx.drawImage(pt, 0, 0, 720, 960);
-      this.waterBaseCanvases.push(wc);
-    }
-
-    // Pre-baked W4 Sunset Gold diagonal reflection overlay (zero per-frame gradient!)
-    var sunC = makeOffscreen(180, 240);
-    var sunCtx = sunC.getContext('2d');
-    var sg = sunCtx.createLinearGradient(0, 0, 180, 240);
-    sg.addColorStop(0, 'rgba(255, 166, 78, 0.28)');
-    sg.addColorStop(0.5, 'rgba(255, 206, 118, 0.10)');
-    sg.addColorStop(1, 'rgba(130, 56, 48, 0.18)');
-    sunCtx.fillStyle = sg;
-    sunCtx.fillRect(0, 0, 180, 240);
-    this.sunsetOverlayCanvas = sunC;
-
-    // Pre-baked Golden Boiling Fever luminous warm overlay (zero per-frame gradient!)
-    var fevC = makeOffscreen(180, 240);
-    var fevCtx = fevC.getContext('2d');
-    var fg = fevCtx.createLinearGradient(0, 0, 0, 240);
-    fg.addColorStop(0, 'rgba(232, 188, 66, 0.92)');
-    fg.addColorStop(0.5, 'rgba(196, 150, 48, 0.55)');
-    fg.addColorStop(1, 'rgba(154, 108, 34, 0.72)');
-    fevCtx.fillStyle = fg;
-    fevCtx.fillRect(0, 0, 180, 240);
-    this.feverOverlayCanvas = fevC;
+    // 3. Pre-baked W4 Sunset Gold & Golden Fever Overlays (180x240)
+    this.sunsetOverlayImg = this._loadImg('./assets/baked/sunset_overlay.png');
+    this.feverOverlayImg = this._loadImg('./assets/baked/fever_overlay.png');
 
     // 4. Pre-baked radial glow sprites (zero hot-loop shadowBlur!)
     this.sprites = {
-      darkHalo: this._bakeRadialSprite(64, 'rgba(11, 34, 42, 0.78)', 'rgba(11, 34, 42, 0.25)', 'rgba(11, 34, 42, 0)'),
-      goldGlow: this._bakeRadialSprite(64, 'rgba(255, 214, 82, 0.62)', 'rgba(255, 178, 48, 0.20)', 'rgba(255, 178, 48, 0)'),
-      cyanGlow: this._bakeRadialSprite(64, 'rgba(120, 245, 242, 0.62)', 'rgba(58, 180, 210, 0.20)', 'rgba(58, 180, 210, 0)'),
-      lanternGlow: this._bakeRadialSprite(96, 'rgba(255, 192, 88, 0.52)', 'rgba(255, 134, 44, 0.16)', 'rgba(255, 110, 30, 0)'),
-      redGlow: this._bakeRadialSprite(64, 'rgba(232, 68, 40, 0.58)', 'rgba(210, 50, 30, 0.18)', 'rgba(210, 50, 30, 0)'),
-      limeGlow: this._bakeRadialSprite(64, 'rgba(217, 245, 72, 0.56)', 'rgba(164, 218, 44, 0.16)', 'rgba(164, 218, 44, 0)'),
-      jadeGlow: this._bakeRadialSprite(64, 'rgba(96, 240, 212, 0.56)', 'rgba(42, 178, 162, 0.18)', 'rgba(42, 178, 162, 0)'),
-      moonGlow: this._bakeRadialSprite(96, 'rgba(235, 246, 255, 0.44)', 'rgba(186, 218, 250, 0.14)', 'rgba(186, 218, 250, 0)')
+      darkHalo: this._loadImg('./assets/baked/glow_dark_halo.png'),
+      goldGlow: this._loadImg('./assets/baked/glow_gold.png'),
+      cyanGlow: this._loadImg('./assets/baked/glow_cyan.png'),
+      lanternGlow: this._loadImg('./assets/baked/glow_lantern.png'),
+      redGlow: this._loadImg('./assets/baked/glow_red.png'),
+      limeGlow: this._loadImg('./assets/baked/glow_lime.png'),
+      jadeGlow: this._loadImg('./assets/baked/glow_jade.png'),
+      moonGlow: this._loadImg('./assets/baked/glow_moon.png')
     };
 
-    // 5. High-DPR Pre-Baked Ink-Woodblock Lotus Sprites (scalloped silhouette + dichotomous veins + dewdrops + blossoms!)
+    // 5. High-DPR Pre-Baked Ink-Woodblock Lotus Sprites
     this.lotusSprites = {
-      dayPlain: this._bakeLotusSprite(false, false),
-      dayBud: this._bakeLotusSprite(false, true),
-      nightPlain: this._bakeLotusSprite(true, false),
-      nightBud: this._bakeLotusSprite(true, true)
+      dayPlain: this._loadImg('./assets/baked/lotus_day_plain.png'),
+      dayBud: this._loadImg('./assets/baked/lotus_day_bud.png'),
+      nightPlain: this._loadImg('./assets/baked/lotus_night_plain.png'),
+      nightBud: this._loadImg('./assets/baked/lotus_night_bud.png')
     };
 
-    // 6. High-DPR Pre-Baked 2-Segment Articulated Blue/Fat Porcelain Bot Fish Sprites!
+    // 6. High-DPR Pre-Baked 2-Segment Articulated Blue/Fat Porcelain Bot Fish Sprites
     this.botSprites = {
-      blueDayBody: this._bakeBotBodySprite(false, false),
-      blueNightBody: this._bakeBotBodySprite(false, true),
-      fatDayBody: this._bakeBotBodySprite(true, false),
-      fatNightBody: this._bakeBotBodySprite(true, true),
-      blueTail: this._bakeBotTailSprite(false),
-      fatTail: this._bakeBotTailSprite(true)
+      blueDayBody: this._loadImg('./assets/baked/bot_blue_day_body.png'),
+      blueNightBody: this._loadImg('./assets/baked/bot_blue_night_body.png'),
+      fatDayBody: this._loadImg('./assets/baked/bot_fat_day_body.png'),
+      fatNightBody: this._loadImg('./assets/baked/bot_fat_night_body.png'),
+      blueTail: this._loadImg('./assets/baked/bot_blue_tail.png'),
+      fatTail: this._loadImg('./assets/baked/bot_fat_tail.png')
     };
 
-    // 6b. High-DPR Pre-Baked Ink-Woodblock Pufferfish, Paperclip Impostor, W6 Boss & W5 Lantern-Crest Influencer Sprites!
+    // 6b. High-DPR Pre-Baked Pufferfish, Paperclip Impostor, W6 Boss & W5 Influencer Sprites
     this.pufferSprites = {
-      normal: this._bakePufferSprite('normal'),
-      arming: this._bakePufferSprite('arming'),
-      sour: this._bakePufferSprite('sour'),
-      cannon: this._bakePufferSprite('cannon')
+      normal: this._loadImg('./assets/baked/puffer_normal.png'),
+      arming: this._loadImg('./assets/baked/puffer_arming.png'),
+      sour: this._loadImg('./assets/baked/puffer_sour.png'),
+      cannon: this._loadImg('./assets/baked/puffer_cannon.png')
     };
     this.impostorSprites = {
-      maskNormal: this._bakeImpostorMaskSprite('normal'),
-      maskStare: this._bakeImpostorMaskSprite('stare'),
-      maskMock: this._bakeImpostorMaskSprite('mock'),
-      paperclip: this._bakePaperclipSprite()
+      maskNormal: this._loadImg('./assets/baked/impostor_mask_normal.png'),
+      maskStare: this._loadImg('./assets/baked/impostor_mask_stare.png'),
+      maskMock: this._loadImg('./assets/baked/impostor_mask_mock.png'),
+      paperclip: this._loadImg('./assets/baked/impostor_paperclip.png')
     };
     this.bossSprites = {
-      body: this._bakeBossBodySprite(false),
-      bodyHurt: this._bakeBossBodySprite(true),
-      fluke: this._bakeBossFlukeSprite(),
-      megaphone: this._bakeBossMegaphoneSprite()
+      body: this._loadImg('./assets/baked/boss_body.png'),
+      bodyHurt: this._loadImg('./assets/baked/boss_body_hurt.png'),
+      fluke: this._loadImg('./assets/baked/boss_fluke.png'),
+      megaphone: this._loadImg('./assets/baked/boss_megaphone.png')
     };
     this.influencerSprites = {
-      body: this._bakeInfluencerBodySprite(),
-      tail: this._bakeInfluencerTailSprite()
+      body: this._loadImg('./assets/baked/influencer_body.png'),
+      tail: this._loadImg('./assets/baked/influencer_tail.png')
     };
 
-    // 7. Pre-Baked Desktop Rice Vat & Woven Bamboo Basket Shell Sprites (eliminates ~100+ path calls/frame!)
-    this.riceVatSprite = this._bakeRiceVatSprite();
-    this.basketShellSprite = this._bakeBasketShellSprite();
-
-    // 8. One-time Pre-Baked Tileable Voronoi Water Caustics Texture (220x220)
-    this.causticTile = this._bakeCausticTile();
-    this.causticPattern = this.ctx.createPattern(this.causticTile, 'repeat');
-  };
-
-  CyberPondRender.prototype._bakeCausticTile = function () {
-    var N = 220;
-    var c = makeOffscreen(N, N);
-    var g = c.getContext('2d');
-    var im = g.createImageData(N, N);
-    var pts = [];
-    var seed = 7;
-    function r() {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    }
-    var i;
-    for (i = 0; i < 15; i++) {
-      pts.push([r() * N, r() * N]);
-    }
-    for (var y = 0; y < N; y++) {
-      for (var x = 0; x < N; x++) {
-        var a = 1e9;
-        var b = 1e9;
-        var wx = x + Math.sin((y / N) * 12.566) * 7 + Math.sin((y / N) * 25.13 + 1) * 3;
-        var wy = y + Math.sin((x / N) * 12.566) * 7 + Math.sin((x / N) * 25.13 + 2) * 3;
-        for (i = 0; i < pts.length; i++) {
-          var dx = Math.abs(wx - pts[i][0]) % N;
-          var dy = Math.abs(wy - pts[i][1]) % N;
-          if (dx > N * 0.5) dx = N - dx;
-          if (dy > N * 0.5) dy = N - dy;
-          var d = Math.sqrt(dx * dx + dy * dy);
-          if (d < a) {
-            b = a;
-            a = d;
-          } else if (d < b) {
-            b = d;
-          }
-        }
-        var k = (y * N + x) * 4;
-        var v = clamp(1 - (b - a) / 7.2, 0, 1);
-        im.data[k] = 240;
-        im.data[k + 1] = 254;
-        im.data[k + 2] = 252;
-        im.data[k + 3] = Math.round(v * v * 255);
-      }
-    }
-    g.putImageData(im, 0, 0);
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeLotusSprite = function (isNight, hasBud) {
-    var sz = 128;
-    var c = makeOffscreen(sz, sz);
-    var g = c.getContext('2d');
-    var cx = sz * 0.5;
-    var cy = sz * 0.5;
-    var baseR = 46;
-
-    function traceScallopedLeaf(ox, oy, rad) {
-      g.beginPath();
-      var startA = 0.24;
-      var endA = Math.PI * 2 - 0.24;
-      var steps = 56;
-      g.moveTo(ox + Math.cos(startA) * rad, oy + Math.sin(startA) * rad);
-      for (var i = 1; i <= steps; i++) {
-        var frac = i / steps;
-        var a = startA + frac * (endA - startA);
-        var lobe = Math.sin(frac * Math.PI * 13) * 2.2 + Math.cos(frac * Math.PI * 7) * 0.9;
-        var r = rad + lobe;
-        g.lineTo(ox + Math.cos(a) * r, oy + Math.sin(a) * r);
-      }
-      // Graceful organic cleft to hub
-      g.quadraticCurveTo(ox + rad * 0.34, oy - 3.5, ox, oy);
-      g.closePath();
-    }
-
-    // Soft submerged shadow
-    g.fillStyle = 'rgba(10, 30, 38, 0.32)';
-    traceScallopedLeaf(cx + 4.5, cy + 5.5, baseR + 0.5);
-    g.fill();
-
-    // Rich celadon-jade radial gradient leaf body
-    var leafGrad = g.createRadialGradient(cx - 7, cy - 7, 4, cx, cy, baseR + 4);
-    if (isNight) {
-      leafGrad.addColorStop(0, '#4f947f');
-      leafGrad.addColorStop(0.55, '#2d6e5f');
-      leafGrad.addColorStop(1, '#1b4740');
-    } else {
-      leafGrad.addColorStop(0, '#7fc295');
-      leafGrad.addColorStop(0.55, '#4b926d');
-      leafGrad.addColorStop(1, '#2d674d');
-    }
-    g.fillStyle = leafGrad;
-    traceScallopedLeaf(cx, cy, baseR);
-    g.fill();
-
-    // Crisp woodblock sumi-ink rim + sunlit inner highlight
-    g.strokeStyle = isNight ? '#112c27' : '#193b2f';
-    g.lineWidth = 2.6;
-    g.stroke();
-
-    // Dichotomous forking radial celadon veins
-    g.lineCap = 'round';
-    for (var v = 0; v < 9; v++) {
-      var va = 0.55 + (v / 8) * (Math.PI * 2 - 1.1);
-      var vx1 = cx + Math.cos(va) * (baseR * 0.56);
-      var vy1 = cy + Math.sin(va) * (baseR * 0.56);
-      var vx2 = cx + Math.cos(va - 0.14) * (baseR * 0.86);
-      var vy2 = cy + Math.sin(va - 0.14) * (baseR * 0.86);
-      var vx3 = cx + Math.cos(va + 0.14) * (baseR * 0.86);
-      var vy3 = cy + Math.sin(va + 0.14) * (baseR * 0.86);
-
-      g.strokeStyle = isNight ? 'rgba(148, 212, 188, 0.36)' : 'rgba(196, 240, 204, 0.52)';
-      g.lineWidth = 1.7;
-      g.beginPath();
-      g.moveTo(cx, cy);
-      g.lineTo(vx1, vy1);
-      g.stroke();
-
-      g.lineWidth = 1.15;
-      g.beginPath();
-      g.moveTo(vx1, vy1);
-      g.lineTo(vx2, vy2);
-      g.moveTo(vx1, vy1);
-      g.lineTo(vx3, vy3);
-      g.stroke();
-    }
-
-    // Central stem umbilicus dot
-    g.fillStyle = isNight ? '#75b89e' : '#b7e8bd';
-    g.beginPath();
-    g.arc(cx, cy, 4.2, 0, Math.PI * 2);
-    g.fill();
-
-    // 3 Crystalline dewdrops (shadow base + translucent body + pinpoint specular!)
-    var drops = [
-      { x: cx - 16, y: cy - 12, r: 4.4 },
-      { x: cx - 8, y: cy - 22, r: 2.6 },
-      { x: cx + 10, y: cy + 16, r: 3.1 }
-    ];
-    for (var d = 0; d < drops.length; d++) {
-      var dp = drops[d];
-      g.fillStyle = 'rgba(11, 38, 34, 0.35)';
-      g.beginPath();
-      g.ellipse(dp.x + 1.1, dp.y + 1.5, dp.r * 1.05, dp.r * 0.85, 0.2, 0, Math.PI * 2);
-      g.fill();
-
-      var dg = g.createRadialGradient(dp.x - dp.r * 0.3, dp.y - dp.r * 0.3, 0.4, dp.x, dp.y, dp.r);
-      dg.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-      dg.addColorStop(0.55, 'rgba(206, 250, 252, 0.72)');
-      dg.addColorStop(1, 'rgba(72, 148, 134, 0.45)');
-      g.fillStyle = dg;
-      g.beginPath();
-      g.arc(dp.x, dp.y, dp.r, 0, Math.PI * 2);
-      g.fill();
-
-      g.fillStyle = '#ffffff';
-      g.beginPath();
-      g.arc(dp.x - dp.r * 0.32, dp.y - dp.r * 0.32, Math.max(0.9, dp.r * 0.30), 0, Math.PI * 2);
-      g.fill();
-    }
-
-    // Layered Song-dynasty pink lotus blossom on flower-bearing corner pads
-    if (hasBud) {
-      g.save();
-      g.translate(cx - 2, cy - 1);
-      // Outer crimson-blush petals
-      for (var op = 0; op < 6; op++) {
-        g.save();
-        g.rotate((op / 6) * Math.PI * 2 + 0.15);
-        g.fillStyle = isNight ? '#d68f9c' : '#f4a9b2';
-        g.strokeStyle = '#7c2f3b';
-        g.lineWidth = 1.6;
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.quadraticCurveTo(10, -7.5, 20, 0);
-        g.quadraticCurveTo(10, 7.5, 0, 0);
-        g.fill();
-        g.stroke();
-        g.restore();
-      }
-      // Inner creamy-blush petals
-      for (var ip = 0; ip < 6; ip++) {
-        g.save();
-        g.rotate((ip / 6) * Math.PI * 2 + 0.68);
-        g.fillStyle = isNight ? '#e8b8c0' : '#ffe1e4';
-        g.strokeStyle = '#8b3a44';
-        g.lineWidth = 1.3;
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.quadraticCurveTo(7.5, -5.2, 14.5, 0);
-        g.quadraticCurveTo(7.5, 5.2, 0, 0);
-        g.fill();
-        g.stroke();
-        g.restore();
-      }
-      // Golden lotus stamen crown
-      g.fillStyle = '#ffda66';
-      g.strokeStyle = '#9e5d0c';
-      g.lineWidth = 1.4;
-      g.beginPath();
-      g.arc(0, 0, 5.6, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      g.fillStyle = '#b85c0a';
-      for (var st = 0; st < 5; st++) {
-        var sa = (st / 5) * Math.PI * 2;
-        g.beginPath();
-        g.arc(Math.cos(sa) * 2.5, Math.sin(sa) * 2.5, 0.9, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.restore();
-    }
-
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeBotBodySprite = function (isFat, isNight) {
-    // High-DPR 2.5x sculpted porcelain torso & head sprite!
-    var w = isFat ? 110 : 76;
-    var h = isFat ? 80 : 52;
-    var c = makeOffscreen(w, h);
-    var g = c.getContext('2d');
-    var cx = w * 0.44;
-    var cy = h * 0.5;
-    var L = isFat ? 44 : 29;
-    var W = isFat ? 30 : 16.5;
-
-    g.save();
-    g.translate(cx, cy);
-
-    // Sculpted tapered fish torso silhouette (rounded snout, full cheeks, narrowing smoothly into waist joint)
-    function traceTorso() {
-      g.beginPath();
-      g.moveTo(L, 0);
-      g.bezierCurveTo(L * 0.85, -W * 0.96, L * 0.08, -W * 1.12, -L * 0.62, -W * 0.54);
-      g.quadraticCurveTo(-L * 0.78, 0, -L * 0.62, W * 0.54);
-      g.bezierCurveTo(L * 0.08, W * 1.12, L * 0.85, W * 0.96, L, 0);
-      g.closePath();
-    }
-
-    // Glazed cobalt-celadon porcelain gradient
-    var bodyGrad = g.createRadialGradient(L * 0.24, -W * 0.28, 2, 0, 0, L * 1.15);
-    if (isNight) {
-      bodyGrad.addColorStop(0, '#7cb8ff');
-      bodyGrad.addColorStop(0.42, '#3d86ff');
-      bodyGrad.addColorStop(1, '#1a47a8');
-    } else {
-      bodyGrad.addColorStop(0, '#6ba8ff');
-      bodyGrad.addColorStop(0.45, '#2b70f2');
-      bodyGrad.addColorStop(1, '#153f98');
-    }
-    traceTorso();
-    g.fillStyle = bodyGrad;
-    g.fill();
-
-    // Clip interior for woodblock porcelain scale arcs & glaze sheen
-    g.save();
-    g.clip();
-
-    // Subtle celadon-white dorsal porcelain reflection highlight
-    g.fillStyle = 'rgba(222, 246, 255, 0.28)';
-    g.beginPath();
-    g.ellipse(L * 0.14, -W * 0.44, L * 0.56, W * 0.28, -0.06, 0, Math.PI * 2);
-    g.fill();
-
-    // Delicate overlapping celadon porcelain scale arcs along flanks
-    g.strokeStyle = 'rgba(216, 242, 255, 0.34)';
-    g.lineWidth = isFat ? 1.8 : 1.3;
-    var rows = isFat ? [-13, 0, 13] : [-7, 0, 7];
-    var cols = isFat ? [-16, -4, 8] : [-11, -3, 5];
-    for (var r = 0; r < rows.length; r++) {
-      for (var cl = 0; cl < cols.length; cl++) {
-        g.beginPath();
-        g.arc(cols[cl] + (r % 2 === 0 ? 0 : 3), rows[r], isFat ? 6.5 : 4.2, -0.9, 0.9);
-        g.stroke();
-      }
-    }
-
-    // Gill arch etching behind cheek
-    g.strokeStyle = 'rgba(11, 34, 42, 0.45)';
-    g.lineWidth = isFat ? 2.2 : 1.6;
-    g.beginPath();
-    g.arc(L * 0.26, 0, W * 0.72, -0.68, 0.68);
-    g.stroke();
-    g.restore();
-
-    // Crisp woodblock sumi-ink body outline
-    traceTorso();
-    g.strokeStyle = '#0b222a';
-    g.lineWidth = isFat ? 3.4 : 2.8;
-    g.stroke();
-
-    // Clean dorsal white-porcelain barcode tag (signature bot identity!)
-    var bw = isFat ? 30 : 21;
-    var bh = isFat ? 12 : 7.5;
-    var bx = -bw * 0.55 - L * 0.08;
-    var by = -bh * 0.5;
-    g.fillStyle = '#f7fbff';
-    g.strokeStyle = '#0b222a';
-    g.lineWidth = 1.4;
-    g.fillRect(bx, by, bw, bh);
-    g.strokeRect(bx, by, bw, bh);
-
-    g.fillStyle = '#0b222a';
-    g.fillRect(bx + bw * 0.14, by + 1.5, isFat ? 2.8 : 2.1, bh - 3);
-    g.fillRect(bx + bw * 0.34, by + 1.5, isFat ? 4.4 : 3.2, bh - 3);
-    g.fillRect(bx + bw * 0.60, by + 1.5, isFat ? 2.2 : 1.7, bh - 3);
-    g.fillRect(bx + bw * 0.78, by + 1.5, isFat ? 3.2 : 2.3, bh - 3);
-
-    // Greedy blue-glint eyes on both sides (top-down sculpted fish head!)
-    var ex = L * 0.56;
-    var eyOff = W * 0.44;
-    var er = isFat ? 5.2 : 3.6;
-    for (var side = -1; side <= 1; side += 2) {
-      var ey = side * eyOff;
-      g.fillStyle = '#f7fbff';
-      g.strokeStyle = '#0b222a';
-      g.lineWidth = 1.6;
-      g.beginPath();
-      g.arc(ex, ey, er, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-
-      // Deep ink iris
-      g.fillStyle = '#0c1d3d';
-      g.beginPath();
-      g.arc(ex + er * 0.22, ey, er * 0.56, 0, Math.PI * 2);
-      g.fill();
-
-      // Greedy electric cyan-blue glint specular!
-      g.fillStyle = '#6cf6ff';
-      g.beginPath();
-      g.arc(ex + er * 0.42, ey - er * 0.25, er * 0.28, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeBotTailSprite = function (isFat) {
-    // High-DPR articulated rear peduncle + calligraphic forked swallowtail fin!
-    var w = isFat ? 78 : 56;
-    var h = isFat ? 76 : 52;
-    var c = makeOffscreen(w, h);
-    var g = c.getContext('2d');
-    var px = w * 0.84;
-    var py = h * 0.5;
-    var tLen = isFat ? 48 : 34;
-    var tWid = isFat ? 27 : 18;
-
-    g.save();
-    g.translate(px, py);
-
-    // Forked swallowtail fin with translucent cobalt-celadon rays
-    var tailGrad = g.createLinearGradient(0, 0, -tLen, 0);
-    tailGrad.addColorStop(0, '#1e4fb5');
-    tailGrad.addColorStop(0.55, '#3b7ef2');
-    tailGrad.addColorStop(1, '#84d4ff');
-
-    g.fillStyle = tailGrad;
-    g.strokeStyle = '#0b222a';
-    g.lineWidth = isFat ? 3.0 : 2.4;
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(4, -tWid * 0.28);
-    g.quadraticCurveTo(-tLen * 0.48, -tWid * 0.42, -tLen, -tWid);
-    g.quadraticCurveTo(-tLen * 0.72, -tWid * 0.22, -tLen * 0.56, 0);
-    g.quadraticCurveTo(-tLen * 0.72, tWid * 0.22, -tLen, tWid);
-    g.quadraticCurveTo(-tLen * 0.48, tWid * 0.42, 4, tWid * 0.28);
-    g.closePath();
-    g.fill();
-    g.stroke();
-
-    // Subtle porcelain fin rays
-    g.strokeStyle = 'rgba(220, 246, 255, 0.45)';
-    g.lineWidth = 1.2;
-    g.beginPath();
-    g.moveTo(-4, -2); g.lineTo(-tLen * 0.82, -tWid * 0.72);
-    g.moveTo(-4, 2); g.lineTo(-tLen * 0.82, tWid * 0.72);
-    g.stroke();
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakePufferSprite = function (variant) {
-    var sz = 120;
-    var c = makeOffscreen(sz, sz);
-    var g = c.getContext('2d');
-    var cx = sz * 0.5;
-    var cy = sz * 0.5;
-    var r = 34;
-    var isSour = variant === 'sour' || variant === 'cannon';
-    var isCannon = variant === 'cannon';
-    var isArming = variant === 'arming';
-
-    g.save();
-    g.translate(cx, cy);
-
-    // 1. Organic layered ink spines (12 alternating long/short tapered thorns)
-    var spineCount = 12;
-    for (var s = 0; s < spineCount; s++) {
-      var a = (s / spineCount) * Math.PI * 2 + 0.15;
-      var tipLen = (s % 2 === 0 ? 15.5 : 10.5) + (isArming ? 3.5 : 0);
-      var spread = s % 2 === 0 ? 0.17 : 0.14;
-      var bx1 = Math.cos(a - spread) * (r * 0.84);
-      var by1 = Math.sin(a - spread) * (r * 0.84);
-      var bx2 = Math.cos(a + spread) * (r * 0.84);
-      var by2 = Math.sin(a + spread) * (r * 0.84);
-      var tx = Math.cos(a) * (r + tipLen);
-      var ty = Math.sin(a) * (r + tipLen);
-
-      g.fillStyle = isCannon ? '#c43726' : (isSour ? '#4e6912' : '#2b1b19');
-      g.strokeStyle = '#0b222a';
-      g.lineWidth = 2.0;
-      g.lineJoin = 'round';
-      g.beginPath();
-      g.moveTo(bx1, by1);
-      g.quadraticCurveTo(Math.cos(a - 0.05) * (r + tipLen * 0.45), Math.sin(a - 0.05) * (r + tipLen * 0.45), tx, ty);
-      g.quadraticCurveTo(Math.cos(a + 0.05) * (r + tipLen * 0.45), Math.sin(a + 0.05) * (r + tipLen * 0.45), bx2, by2);
-      g.closePath();
-      g.fill();
-      g.stroke();
-
-      // Tiny ivory ceramic glaze tip glint on long spines
-      if (s % 2 === 0) {
-        g.fillStyle = isSour ? 'rgba(246, 255, 198, 0.72)' : 'rgba(255, 244, 224, 0.55)';
-        g.beginPath();
-        g.arc(Math.cos(a) * (r + tipLen * 0.42), Math.sin(a) * (r + tipLen * 0.42), 1.6, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-
-    // 2. Ceramic-glaze crimson-and-ivory (or sour lemon-celadon) spherical body
-    var bodyGrad = g.createRadialGradient(-r * 0.32, -r * 0.34, 4, 0, 0, r * 1.12);
-    if (isCannon) {
-      bodyGrad.addColorStop(0, '#fff29c');
-      bodyGrad.addColorStop(0.45, '#ffbb2e');
-      bodyGrad.addColorStop(0.85, '#d9481e');
-      bodyGrad.addColorStop(1, '#8c1d11');
-    } else if (isSour) {
-      bodyGrad.addColorStop(0, '#f8ffc2');
-      bodyGrad.addColorStop(0.45, '#d8f04a');
-      bodyGrad.addColorStop(0.85, '#8db824');
-      bodyGrad.addColorStop(1, '#4f7314');
-    } else if (isArming) {
-      bodyGrad.addColorStop(0, '#ffd4a3');
-      bodyGrad.addColorStop(0.42, '#ff6036');
-      bodyGrad.addColorStop(0.82, '#c82518');
-      bodyGrad.addColorStop(1, '#78110b');
-    } else {
-      bodyGrad.addColorStop(0, '#ff9c78');
-      bodyGrad.addColorStop(0.44, '#df4827');
-      bodyGrad.addColorStop(0.84, '#a62618');
-      bodyGrad.addColorStop(1, '#681611');
-    }
-    g.fillStyle = bodyGrad;
-    g.beginPath();
-    g.arc(0, 0, r, 0, Math.PI * 2);
-    g.fill();
-
-    // 3. Clip inside body for warm ivory porcelain underbelly, painted ink spots & kiln specular sheen
-    g.save();
-    g.beginPath();
-    g.arc(0, 0, r - 1.2, 0, Math.PI * 2);
-    g.clip();
-
-    // Warm ivory porcelain belly crescent
-    g.fillStyle = isSour ? '#f4f9d2' : '#f7eed9';
-    g.beginPath();
-    g.ellipse(0, r * 0.56, r * 0.88, r * 0.58, 0, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = isSour ? 'rgba(92, 126, 22, 0.35)' : 'rgba(138, 42, 24, 0.32)';
-    g.lineWidth = 2.0;
-    g.stroke();
-
-    // Delicate woodblock ceramic spots on upper dome
-    g.fillStyle = isSour ? 'rgba(255, 255, 232, 0.44)' : 'rgba(255, 240, 212, 0.36)';
-    var spots = [[-16, -18, 4.2], [-6, -24, 3.0], [15, -19, 3.8], [22, -9, 2.6], [-23, -8, 2.8]];
-    for (var sp = 0; sp < spots.length; sp++) {
-      g.beginPath();
-      g.arc(spots[sp][0], spots[sp][1], spots[sp][2], 0, Math.PI * 2);
-      g.fill();
-    }
-
-    // Porcelain kiln specular glaze reflection arc
-    g.fillStyle = 'rgba(255, 255, 252, 0.32)';
-    g.beginPath();
-    g.ellipse(-11, -15, 13, 6.5, -0.52, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-
-    // Crisp woodblock sumi-ink rim
-    g.strokeStyle = isCannon ? '#8a1c11' : '#0b222a';
-    g.lineWidth = 3.2;
-    g.beginPath();
-    g.arc(0, 0, r, 0, Math.PI * 2);
-    g.stroke();
-
-    // 4. Expressive face: cute furrowed brows (normal/arming) vs sour-lemon puckered >_< (sour/cannon)!
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    if (isSour) {
-      // Rosy tart-lemon puffed cheeks
-      g.fillStyle = isCannon ? 'rgba(232, 62, 34, 0.45)' : 'rgba(164, 206, 36, 0.55)';
-      g.beginPath();
-      g.ellipse(-16, 6, 5.5, 3.6, 0, 0, Math.PI * 2);
-      g.ellipse(16, 6, 5.5, 3.6, 0, 0, Math.PI * 2);
-      g.fill();
-
-      // Puckered >_< sour-lemon squinted eyes
-      g.strokeStyle = '#1b2224';
-      g.lineWidth = 3.4;
-      g.beginPath();
-      g.moveTo(-16, -8); g.lineTo(-5, -2); g.lineTo(-16, 4);
-      g.moveTo(16, -8); g.lineTo(5, -2); g.lineTo(16, 4);
-      g.stroke();
-
-      // Crinkled puckered sour '*' / 'w' mouth
-      g.lineWidth = 2.6;
-      g.beginPath();
-      g.moveTo(-6, 11);
-      g.quadraticCurveTo(-3, 7, 0, 11);
-      g.quadraticCurveTo(3, 7, 6, 11);
-      g.stroke();
-      g.beginPath();
-      g.moveTo(0, 8.5);
-      g.lineTo(0, 13.5);
-      g.stroke();
-    } else {
-      // Porcelain sclera eyes with angry-cute ink irises & glint
-      var eyeY = -4;
-      for (var side = -1; side <= 1; side += 2) {
-        var ex = side * 11;
-        g.fillStyle = '#fffdf6';
-        g.strokeStyle = '#0b222a';
-        g.lineWidth = 2.2;
-        g.beginPath();
-        g.arc(ex, eyeY, 6.2, 0, Math.PI * 2);
-        g.fill();
-        g.stroke();
-
-        g.fillStyle = '#141a1d';
-        g.beginPath();
-        g.arc(ex - side * 1.1, eyeY + 0.5, 3.0, 0, Math.PI * 2);
-        g.fill();
-
-        g.fillStyle = '#ffffff';
-        g.beginPath();
-        g.arc(ex - side * 2.2, eyeY - 1.6, 1.4, 0, Math.PI * 2);
-        g.fill();
-      }
-
-      // Cute furrowed brows
-      g.strokeStyle = '#141a1d';
-      g.lineWidth = 3.2;
-      g.beginPath();
-      g.moveTo(-18, -12.5); g.lineTo(-4.5, -8.5);
-      g.moveTo(18, -12.5); g.lineTo(4.5, -8.5);
-      g.stroke();
-
-      // Puffed pouting cheek mouth
-      g.strokeStyle = '#681611';
-      g.lineWidth = 2.4;
-      if (isArming) {
-        g.fillStyle = '#681611';
-        g.beginPath();
-        g.ellipse(0, 10.5, 6.2, 4.4, 0, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = '#fffdf6';
-        g.lineWidth = 1.4;
-        g.beginPath();
-        g.moveTo(-4, 9); g.lineTo(4, 9);
-        g.stroke();
-      } else {
-        g.beginPath();
-        g.arc(0, 11.5, 4.5, Math.PI * 1.15, Math.PI * 1.85);
-        g.stroke();
-      }
-    }
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeImpostorMaskSprite = function (expr) {
-    var sz = 68;
-    var c = makeOffscreen(sz, sz);
-    var g = c.getContext('2d');
-    var cx = sz * 0.5;
-    var cy = sz * 0.5;
-
-    g.save();
-    g.translate(cx, cy);
-
-    // Flaky gold-foil hand-cut oval koi mask
-    var foil = g.createLinearGradient(-16, -20, 18, 20);
-    foil.addColorStop(0, '#f5e6a4');
-    foil.addColorStop(0.45, '#dbc168');
-    foil.addColorStop(0.75, '#b8963c');
-    foil.addColorStop(1, '#e8d586');
-
-    g.fillStyle = foil;
-    g.strokeStyle = '#4a3a18';
-    g.lineWidth = 2.4;
-    g.beginPath();
-    g.ellipse(0, 0, 16.5, 22, 0, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-
-    // Gold-foil crinkle facets & painted orange faux-koi cheek daubs
-    g.save();
-    g.beginPath();
-    g.ellipse(0, 0, 15.2, 20.6, 0, 0, Math.PI * 2);
-    g.clip();
-    g.strokeStyle = 'rgba(255, 250, 220, 0.52)';
-    g.lineWidth = 1.5;
-    g.beginPath();
-    g.moveTo(-12, -16); g.lineTo(8, -2); g.lineTo(-4, 18);
-    g.moveTo(4, -20); g.lineTo(14, 10);
-    g.stroke();
-    g.fillStyle = 'rgba(230, 104, 34, 0.34)';
-    g.beginPath();
-    g.ellipse(-3, -12, 7.5, 4.2, 0.25, 0, Math.PI * 2);
-    g.ellipse(-3, 12, 7.5, 4.2, -0.25, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-
-    // Crooked cream masking-tape strip holding the mask on!
-    g.save();
-    g.translate(-11, -13);
-    g.rotate(-0.42);
-    g.fillStyle = 'rgba(248, 241, 224, 0.94)';
-    g.strokeStyle = '#75684c';
-    g.lineWidth = 1.4;
-    g.fillRect(-8, -4, 16, 8);
-    g.strokeRect(-8, -4, 16, 8);
-    g.restore();
-
-    // Facial expression drawn directly onto mask
-    if (expr === 'stare') {
-      g.fillStyle = '#ffffff';
-      g.strokeStyle = '#141a1d';
-      g.lineWidth = 2.4;
-      g.beginPath();
-      g.arc(4, -10.5, 8.8, 0, Math.PI * 2);
-      g.arc(4, 10.5, 8.8, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      g.fillStyle = '#141a1d';
-      g.beginPath();
-      g.arc(7.2, -10.5, 3.0, 0, Math.PI * 2);
-      g.arc(7.2, 10.5, 3.0, 0, Math.PI * 2);
-      g.fill();
-    } else if (expr === 'mock') {
-      g.strokeStyle = '#141a1d';
-      g.lineWidth = 3.0;
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      g.beginPath();
-      g.moveTo(1, -13); g.lineTo(8, -8.5); g.lineTo(1, -4);
-      g.moveTo(1, 4); g.lineTo(8, 8.5); g.lineTo(1, 13);
-      g.stroke();
-    } else {
-      // Slightly uneven hand-drawn faux koi ink eyes
-      g.fillStyle = '#fffdf4';
-      g.strokeStyle = '#141a1d';
-      g.lineWidth = 1.8;
-      g.beginPath();
-      g.arc(4.2, -9.2, 4.4, 0, Math.PI * 2);
-      g.arc(4.2, 9.2, 4.4, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      g.fillStyle = '#141a1d';
-      g.beginPath();
-      g.arc(5.4, -9.2, 2.3, 0, Math.PI * 2);
-      g.arc(5.4, 9.2, 2.3, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakePaperclipSprite = function () {
-    var w = 64;
-    var h = 40;
-    var c = makeOffscreen(w, h);
-    var g = c.getContext('2d');
-    g.save();
-    g.translate(w * 0.5, h * 0.5);
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-
-    function traceClip() {
-      g.beginPath();
-      g.moveTo(-18, -8.5);
-      g.lineTo(16, -8.5);
-      g.arc(16, 0, 8.5, -Math.PI * 0.5, Math.PI * 0.5);
-      g.lineTo(-14, 8.5);
-      g.arc(-14, 1.5, 7.0, Math.PI * 0.5, Math.PI * 1.5);
-      g.lineTo(11, -3.0);
-    }
-
-    // Metallic dark-iron outer contour
-    traceClip();
-    g.strokeStyle = '#25313d';
-    g.lineWidth = 8.4;
-    g.stroke();
-
-    // Brushed steel body
-    traceClip();
-    g.strokeStyle = '#b9c9d8';
-    g.lineWidth = 5.4;
-    g.stroke();
-
-    // Gleaming specular silver highlight ridge
-    traceClip();
-    g.strokeStyle = '#f6fbff';
-    g.lineWidth = 2.2;
-    g.stroke();
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeBossBodySprite = function (isHurt) {
-    var w = 240;
-    var h = 176;
-    var c = makeOffscreen(w, h);
-    var g = c.getContext('2d');
-    var cx = w * 0.48;
-    var cy = h * 0.5;
-    var L = 96;
-    var W = 62;
-
-    g.save();
-    g.translate(cx, cy);
-
-    // Swept porcelain pectoral fins flanking giant whale-koi torso
-    for (var side = -1; side <= 1; side += 2) {
-      g.save();
-      g.translate(16, side * 52);
-      g.rotate(side * 0.42);
-      var finGrad = g.createLinearGradient(-14, 0, 24, side * 18);
-      finGrad.addColorStop(0, '#eef6fc');
-      finGrad.addColorStop(0.55, '#4c88ef');
-      finGrad.addColorStop(1, '#1d4da8');
-      g.fillStyle = finGrad;
-      g.strokeStyle = '#11294f';
-      g.lineWidth = 3.2;
-      g.beginPath();
-      g.moveTo(18, 0);
-      g.quadraticCurveTo(2, side * 26, -24, side * 22);
-      g.quadraticCurveTo(-10, side * 6, -12, 0);
-      g.closePath();
-      g.fill();
-      g.stroke();
-      g.restore();
-    }
-
-    function traceBossHull() {
-      g.beginPath();
-      g.moveTo(L, 0);
-      g.bezierCurveTo(L * 0.92, -W * 0.94, L * 0.14, -W * 1.10, -L * 0.72, -W * 0.52);
-      g.quadraticCurveTo(-L * 0.92, 0, -L * 0.72, W * 0.52);
-      g.bezierCurveTo(L * 0.14, W * 1.10, L * 0.92, W * 0.94, L, 0);
-      g.closePath();
-    }
-
-    // Monumental Jingdezhen blue-and-white porcelain glaze body
-    var pGrad = g.createRadialGradient(L * 0.18, -W * 0.25, 10, 0, 0, L * 1.12);
-    if (isHurt) {
-      pGrad.addColorStop(0, '#fff7ed');
-      pGrad.addColorStop(0.5, '#ffd7bc');
-      pGrad.addColorStop(1, '#d48d72');
-    } else {
-      pGrad.addColorStop(0, '#ffffff');
-      pGrad.addColorStop(0.45, '#edf4fc');
-      pGrad.addColorStop(0.82, '#c8ddf2');
-      pGrad.addColorStop(1, '#8db1db');
-    }
-    traceBossHull();
-    g.fillStyle = pGrad;
-    g.fill();
-
-    // Clip interior for hand-painted Jingdezhen cobalt cloud/wave medallions & kiln crackle
-    g.save();
-    g.clip();
-
-    // Cobalt dorsal saddle band
-    g.fillStyle = 'rgba(32, 86, 194, 0.16)';
-    g.beginPath();
-    g.ellipse(-10, 0, 56, 36, 0, 0, Math.PI * 2);
-    g.fill();
-
-    // Painted Jingdezhen cobalt swirling wave/cloud scrolls (青花海水云龙纹)
-    g.strokeStyle = '#2056c2';
-    g.lineWidth = 4.2;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.arc(-28, -22, 18, 0.25, Math.PI * 1.48);
-    g.stroke();
-    g.beginPath();
-    g.arc(-28, 22, 18, -Math.PI * 1.48, -0.25);
-    g.stroke();
-    g.beginPath();
-    g.arc(14, 0, 22, -1.05, 1.05);
-    g.stroke();
-
-    // Secondary fine cobalt scroll flourishes & dorsal lotus medallion
-    g.strokeStyle = '#3876e8';
-    g.lineWidth = 2.4;
-    g.beginPath();
-    g.arc(-28, -22, 11, 0.5, Math.PI * 1.6);
-    g.stroke();
-    g.beginPath();
-    g.arc(-28, 22, 11, -Math.PI * 1.6, -0.5);
-    g.stroke();
-    g.beginPath();
-    g.arc(-52, 0, 14, -1.2, 1.2);
-    g.stroke();
-
-    // Cobalt scale scallops along flanks
-    g.strokeStyle = 'rgba(32, 86, 194, 0.42)';
-    g.lineWidth = 2.2;
-    for (var sy = -36; sy <= 36; sy += 24) {
-      for (var sx = -44; sx <= 20; sx += 22) {
-        g.beginPath();
-        g.arc(sx + (sy === 0 ? 10 : 0), sy, 9.5, -0.85, 0.85);
-        g.stroke();
-      }
-    }
-
-    // Porcelain kiln specular highlight ribbon
-    g.fillStyle = 'rgba(255, 255, 255, 0.48)';
-    g.beginPath();
-    g.ellipse(10, -28, 48, 12, -0.06, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-
-    // Outer deep-cobalt ceramic sumi-ink rim
-    traceBossHull();
-    g.strokeStyle = '#122c56';
-    g.lineWidth = 4.6;
-    g.stroke();
-
-    // Regal gilded porcelain brow whiskers
-    g.strokeStyle = '#d49d2a';
-    g.lineWidth = 3.0;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(L * 0.78, -22);
-    g.quadraticCurveTo(L * 1.02, -40, L * 0.90, -52);
-    g.moveTo(L * 0.78, 22);
-    g.quadraticCurveTo(L * 1.02, 40, L * 0.90, 52);
-    g.stroke();
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeBossFlukeSprite = function () {
-    var sz = 120;
-    var c = makeOffscreen(sz, sz);
-    var g = c.getContext('2d');
-    g.save();
-    g.translate(sz * 0.82, sz * 0.5);
-
-    var flGrad = g.createLinearGradient(0, 0, -76, 0);
-    flGrad.addColorStop(0, '#19459e');
-    flGrad.addColorStop(0.55, '#2e6de0');
-    flGrad.addColorStop(1, '#a9d8ff');
-    g.fillStyle = flGrad;
-    g.strokeStyle = '#0e2446';
-    g.lineWidth = 3.8;
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(10, 0);
-    g.quadraticCurveTo(-30, -52, -62, -40);
-    g.quadraticCurveTo(-36, -12, -26, 0);
-    g.quadraticCurveTo(-36, 12, -62, 40);
-    g.quadraticCurveTo(-30, 52, 10, 0);
-    g.closePath();
-    g.fill();
-    g.stroke();
-
-    // Porcelain white wave-tip trim
-    g.strokeStyle = 'rgba(244, 251, 255, 0.72)';
-    g.lineWidth = 2.4;
-    g.beginPath();
-    g.moveTo(-6, -4); g.quadraticCurveTo(-34, -26, -54, -32);
-    g.moveTo(-6, 4); g.quadraticCurveTo(-34, 26, -54, 32);
-    g.stroke();
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeBossMegaphoneSprite = function () {
-    var w = 104;
-    var h = 88;
-    var c = makeOffscreen(w, h);
-    var g = c.getContext('2d');
-    g.save();
-    g.translate(w * 0.42, h * 0.5);
-
-    // Hammered antique-brass flared cone
-    var brGrad = g.createLinearGradient(-16, -28, -16, 28);
-    brGrad.addColorStop(0, '#fff2ad');
-    brGrad.addColorStop(0.28, '#e3ad36');
-    brGrad.addColorStop(0.68, '#b57b16');
-    brGrad.addColorStop(1, '#784c08');
-
-    g.fillStyle = brGrad;
-    g.strokeStyle = '#382104';
-    g.lineWidth = 3.2;
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(-18, -10);
-    g.lineTo(30, -30);
-    g.quadraticCurveTo(38, 0, 30, 30);
-    g.lineTo(-18, 10);
-    g.closePath();
-    g.fill();
-    g.stroke();
-
-    // Acoustic brass rib rings & rivets
-    g.strokeStyle = 'rgba(72, 42, 6, 0.55)';
-    g.lineWidth = 2.0;
-    g.beginPath();
-    g.moveTo(4, -19); g.lineTo(4, 19);
-    g.moveTo(18, -25); g.lineTo(18, 25);
-    g.stroke();
-
-    // Dark recessed brass horn mouth
-    g.fillStyle = '#3b2408';
-    g.strokeStyle = '#ffe588';
-    g.lineWidth = 2.4;
-    g.beginPath();
-    g.ellipse(30, 0, 6.5, 27, 0, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-
-    // Vermilion lacquer grip & collar
-    g.fillStyle = '#c43726';
-    g.strokeStyle = '#382104';
-    g.lineWidth = 2.8;
-    g.fillRect(-31, -10.5, 14, 21);
-    g.strokeRect(-31, -10.5, 14, 21);
-
-    // Brass specular gleam strip
-    g.fillStyle = 'rgba(255, 253, 232, 0.55)';
-    g.beginPath();
-    g.moveTo(-14, -7);
-    g.lineTo(22, -22);
-    g.lineTo(24, -16);
-    g.lineTo(-14, -2);
-    g.closePath();
-    g.fill();
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeInfluencerBodySprite = function () {
-    var w = 120;
-    var h = 88;
-    var c = makeOffscreen(w, h);
-    var g = c.getContext('2d');
-    var cx = w * 0.44;
-    var cy = h * 0.5;
-    var L = 46;
-    var W = 31;
-
-    g.save();
-    g.translate(cx, cy);
-
-    function traceBody() {
-      g.beginPath();
-      g.moveTo(L, 0);
-      g.bezierCurveTo(L * 0.85, -W * 0.98, L * 0.08, -W * 1.12, -L * 0.62, -W * 0.54);
-      g.quadraticCurveTo(-L * 0.80, 0, -L * 0.62, W * 0.54);
-      g.bezierCurveTo(L * 0.08, W * 1.12, L * 0.85, W * 0.98, L, 0);
-      g.closePath();
-    }
-
-    // Royal night-market indigo-to-gold gilded porcelain glaze!
-    var bGrad = g.createRadialGradient(L * 0.22, -W * 0.25, 3, 0, 0, L * 1.15);
-    bGrad.addColorStop(0, '#ffe89c');
-    bGrad.addColorStop(0.32, '#e89d28');
-    bGrad.addColorStop(0.68, '#2852a8');
-    bGrad.addColorStop(1, '#132a64');
-    traceBody();
-    g.fillStyle = bGrad;
-    g.fill();
-
-    g.save();
-    g.clip();
-    // Gilded brocade scale arcs
-    g.strokeStyle = 'rgba(255, 224, 128, 0.56)';
-    g.lineWidth = 2.0;
-    var rows = [-13, 0, 13];
-    var cols = [-16, -2, 12];
-    for (var r = 0; r < rows.length; r++) {
-      for (var cl = 0; cl < cols.length; cl++) {
-        g.beginPath();
-        g.arc(cols[cl] + (r % 2 === 0 ? 0 : 4), rows[r], 7.0, -0.9, 0.9);
-        g.stroke();
-      }
-    }
-    // Warm gilded dorsal sash
-    g.fillStyle = 'rgba(255, 238, 168, 0.42)';
-    g.beginPath();
-    g.ellipse(0, 0, 22, 8.5, 0, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-
-    traceBody();
-    g.strokeStyle = '#1b2224';
-    g.lineWidth = 3.4;
-    g.stroke();
-
-    // Vermilion-gold "带货" VIP crest plaque on back
-    g.fillStyle = '#c43726';
-    g.strokeStyle = '#ffe27a';
-    g.lineWidth = 2.0;
-    g.fillRect(-16, -10, 26, 20);
-    g.strokeRect(-16, -10, 26, 20);
-    g.fillStyle = '#fff8dc';
-    g.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('头目', -3, 0.5);
-
-    // Sparkling amber-gold eyes
-    var ex = L * 0.56;
-    var eyOff = W * 0.45;
-    for (var side = -1; side <= 1; side += 2) {
-      var ey = side * eyOff;
-      g.fillStyle = '#fffdf4';
-      g.strokeStyle = '#1b2224';
-      g.lineWidth = 1.8;
-      g.beginPath();
-      g.arc(ex, ey, 5.2, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      g.fillStyle = '#1b2224';
-      g.beginPath();
-      g.arc(ex + 1.2, ey, 2.7, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#ffe56b';
-      g.beginPath();
-      g.arc(ex + 2.2, ey - 1.3, 1.5, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeInfluencerTailSprite = function () {
-    var w = 84;
-    var h = 80;
-    var c = makeOffscreen(w, h);
-    var g = c.getContext('2d');
-    g.save();
-    g.translate(w * 0.84, h * 0.5);
-    var tGrad = g.createLinearGradient(0, 0, -52, 0);
-    tGrad.addColorStop(0, '#1e4296');
-    tGrad.addColorStop(0.55, '#d98c24');
-    tGrad.addColorStop(1, '#ffe585');
-    g.fillStyle = tGrad;
-    g.strokeStyle = '#1b2224';
-    g.lineWidth = 3.0;
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(4, -8);
-    g.quadraticCurveTo(-24, -14, -52, -30);
-    g.quadraticCurveTo(-36, -6, -28, 0);
-    g.quadraticCurveTo(-36, 6, -52, 30);
-    g.quadraticCurveTo(-24, 14, 4, 8);
-    g.closePath();
-    g.fill();
-    g.stroke();
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeRiceVatSprite = function () {
-    var sz = 220;
-    var c = makeOffscreen(sz, sz);
-    var g = c.getContext('2d');
-    var cx = sz * 0.5;
-    var cy = sz * 0.5;
-    var vatR = 96;
-
-    g.save();
-    g.translate(cx, cy);
-
-    // Drop shadow
-    g.fillStyle = 'rgba(20, 28, 30, 0.22)';
-    g.beginPath();
-    g.arc(4.5, 6.5, vatR + 4, 0, Math.PI * 2);
-    g.fill();
-
-    // Outer porcelain rim
-    g.fillStyle = '#f5f9fc';
-    g.strokeStyle = '#1b3668';
-    g.lineWidth = 3.2;
-    g.beginPath();
-    g.arc(0, 0, vatR, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-
-    // Cobalt decorative band & beads
-    g.strokeStyle = '#245fd1';
-    g.lineWidth = 3.8;
-    g.beginPath();
-    g.arc(0, 0, vatR - 7.5, 0, Math.PI * 2);
-    g.stroke();
-    g.fillStyle = '#245fd1';
-    for (var pd = 0; pd < 16; pd++) {
-      var pda = (pd / 16) * Math.PI * 2;
-      g.beginPath();
-      g.arc(Math.cos(pda) * (vatR - 3.8), Math.sin(pda) * (vatR - 3.8), 2.0, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    // Creamy rice mound interior
-    g.fillStyle = '#fffdf4';
-    g.beginPath();
-    g.arc(0, 0, vatR - 14, 0, Math.PI * 2);
-    g.fill();
-
-    var innerR = vatR - 20;
-    for (var gr = 0; gr < 44; gr++) {
-      var frac = Math.sqrt((gr + 0.5) / 44);
-      var ga = gr * 2.39996;
-      var gx = Math.cos(ga) * frac * innerR;
-      var gy = Math.sin(ga) * frac * innerR;
-      g.fillStyle = gr % 3 === 0 ? '#ede3cc' : '#f7f1e0';
-      g.strokeStyle = 'rgba(138, 124, 98, 0.35)';
-      g.lineWidth = 0.9;
-      g.beginPath();
-      g.ellipse(gx, gy, 4.3, 2.3, ga + 0.8, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-    }
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeBasketShellSprite = function () {
-    var sz = 220;
-    var c = makeOffscreen(sz, sz);
-    var g = c.getContext('2d');
-    var cx = sz * 0.5;
-    var cy = sz * 0.5;
-    var basketR = 96;
-
-    g.save();
-    g.translate(cx, cy);
-
-    g.fillStyle = 'rgba(20, 28, 30, 0.24)';
-    g.beginPath();
-    g.arc(4.5, 6.5, basketR + 4, 0, Math.PI * 2);
-    g.fill();
-
-    g.fillStyle = '#d8b778';
-    g.strokeStyle = '#4f3615';
-    g.lineWidth = 3.2;
-    g.beginPath();
-    g.arc(0, 0, basketR, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-
-    g.strokeStyle = 'rgba(92, 62, 22, 0.45)';
-    g.lineWidth = 1.7;
-    for (var bw = 0; bw < 20; bw++) {
-      var ba = (bw / 20) * Math.PI * 2;
-      g.beginPath();
-      g.moveTo(Math.cos(ba) * (basketR - 9.5), Math.sin(ba) * (basketR - 9.5));
-      g.lineTo(Math.cos(ba + 0.14) * basketR, Math.sin(ba + 0.14) * basketR);
-      g.stroke();
-    }
-
-    g.fillStyle = '#2d7076';
-    g.strokeStyle = '#d8ece8';
-    g.lineWidth = 2.2;
-    g.beginPath();
-    g.arc(0, 0, basketR - 9.5, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-
-    g.restore();
-    return c;
-  };
-
-  CyberPondRender.prototype._bakeRadialSprite = function (size, c0, c1, c2) {
-    var c = makeOffscreen(size, size);
-    var gctx = c.getContext('2d');
-    var half = size * 0.5;
-    var grad = gctx.createRadialGradient(half, half, 1, half, half, half);
-    grad.addColorStop(0, c0);
-    grad.addColorStop(0.55, c1);
-    grad.addColorStop(1, c2);
-    gctx.fillStyle = grad;
-    gctx.fillRect(0, 0, size, size);
-    return c;
+    // 7. Pre-Baked Desktop Rice Vat & Woven Bamboo Basket Shell Sprites
+    this.riceVatSprite = this._loadImg('./assets/baked/rice_vat.png');
+    this.basketShellSprite = this._loadImg('./assets/baked/basket_shell.png');
+
+    // 8. Pre-Baked Tileable Voronoi Water Caustics Texture (220x220)
+    this.causticTile = this._loadImg('./assets/baked/caustic_tile.png', function (img) {
+      self.causticPattern = self.ctx.createPattern(img, 'repeat');
+    });
   };
 
   // Exact 2-pass curb-aware layout solver: guarantees top gauge >= hudBottom + 10px & bottom tray >= 90px clear!
@@ -1580,7 +204,7 @@
 
     var newW = Math.round(this.vw * this.dpr);
     var newH = Math.round(this.vh * this.dpr);
-    var sizeChanged = (this.canvas.width !== newW || this.canvas.height !== newH || !this._courtyardBaked);
+    var sizeChanged = (this.canvas.width !== newW || this.canvas.height !== newH || !this._courtyardVig);
     if (sizeChanged) {
       this.canvas.width = newW;
       this.canvas.height = newH;
@@ -1728,29 +352,15 @@
       trayY: trayY
     };
 
-    // Bake static bluestone courtyard background ONLY when viewport pixel dimensions actually change!
+    // Cache museum courtyard radial vignette gradient ONCE per resize (zero offscreen canvas, zero per-frame allocation!)
     if (sizeChanged) {
-      this.courtyardCanvas.width = newW;
-      this.courtyardCanvas.height = newH;
-      var cctx = this.courtyardCanvas.getContext('2d');
-      cctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      if (this.stonePattern) {
-        cctx.fillStyle = this.stonePattern;
-        cctx.fillRect(0, 0, this.vw, this.vh);
-      } else {
-        cctx.fillStyle = '#d3cab6';
-        cctx.fillRect(0, 0, this.vw, this.vh);
-      }
-      // Subtle museum courtyard radial vignette baked once per resize
-      var vig = cctx.createRadialGradient(
+      var vig = this.ctx.createRadialGradient(
         this.vw * 0.5, this.vh * 0.48, Math.min(this.vw, this.vh) * 0.25,
         this.vw * 0.5, this.vh * 0.5, Math.max(this.vw, this.vh) * 0.78
       );
       vig.addColorStop(0, 'rgba(255, 250, 236, 0.08)');
       vig.addColorStop(1, 'rgba(34, 30, 24, 0.16)');
-      cctx.fillStyle = vig;
-      cctx.fillRect(0, 0, this.vw, this.vh);
-      this._courtyardBaked = true;
+      this._courtyardVig = vig;
     }
   };
 
@@ -1800,13 +410,17 @@
   };
 
   CyberPondRender.prototype._drawCausticLayers = function (ctx, W, H, t, alpha, scaleBoost) {
-    if (!this.causticPattern || alpha <= 0.005) return;
+    if (alpha <= 0.005) return;
+    var pat = (ctx === this.ctx)
+      ? this.causticPattern
+      : (isImgReady(this.causticTile) ? ctx.createPattern(this.causticTile, 'repeat') : null);
+    if (!pat) return;
     var sb = scaleBoost || 1;
     var layers = [
       [1.15 * sb, 4.8, 3.2, alpha],
       [1.72 * sb, -3.6, 2.1, alpha * 0.68]
     ];
-    ctx.fillStyle = this.causticPattern;
+    ctx.fillStyle = pat;
     for (var i = 0; i < 2; i++) {
       var m = layers[i];
       var period = 220 * m[0];
@@ -2032,6 +646,7 @@
 
   CyberPondRender.prototype.render = function (sim, dt) {
     this._lastMode = sim.mode;
+    this._lastSim = sim;
     if (sim.mode === 'title') {
       this._renderTitleScene(sim, dt || 0.016);
       return;
@@ -2041,10 +656,19 @@
     var L = this.layout;
     var dpr = this.dpr;
 
-    // 1. Full-bleed pre-baked bluestone courtyard background
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.courtyardCanvas, 0, 0);
+    // 1. Full-bleed bluestone courtyard drawn directly onto visible main canvas (zero offscreen canvas!)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.stonePattern) {
+      ctx.fillStyle = this.stonePattern;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    } else {
+      ctx.fillStyle = '#d3cab6';
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
+    if (this._courtyardVig) {
+      ctx.fillStyle = this._courtyardVig;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
 
     var nightAmt = Math.max(this.curMood.lanterns * 0.34, this.curMood.moon * 0.42);
     if (nightAmt > 0.01) {
@@ -2100,13 +724,12 @@
     this._drawParticlesAndFlyingProps(ctx, sim);
     this._drawStampsOnly(ctx, sim);
 
-    // Layer-Separated Clean Polaroid Capture: snapshots ONLY the pure pond scene + action props + impact stamp
-    // strictly BEFORE wave banners, onboarding guides, floating tips, or warning bars!
+    // Layer-Separated Clean Polaroid Capture: captures pure-JS scene snapshot (zero offscreen canvas!)
     if (sim.pendingSnapshot) {
       if (sim.pendingSnapshot.delay > 0) {
         sim.pendingSnapshot.delay -= (dt || 0.016);
       } else {
-        this._capturePolaroid(sim.pendingSnapshot, shX, shY);
+        this._capturePolaroid(sim, sim.pendingSnapshot);
         sim.pendingSnapshot = null;
       }
     }
@@ -2147,23 +770,37 @@
     var t = sim.time;
 
     // Pre-baked composite Celadon Water + Tile base (1 ultra-fast opaque blit, ZERO per-frame gradients!)
+    var tgtImg = this.waterBaseImages[this.targetMoodIdx];
+    var prevImg = this.waterBaseImages[this.prevMoodIdx];
     if (this.moodBlend >= 0.99 || this.targetMoodIdx === this.prevMoodIdx) {
-      ctx.drawImage(this.waterBaseCanvases[this.targetMoodIdx], 0, 0, POND_W, POND_H);
+      if (isImgReady(tgtImg)) {
+        ctx.drawImage(tgtImg, 0, 0, POND_W, POND_H);
+      } else {
+        var wmFallback = WAVE_MOODS[this.targetMoodIdx] || WAVE_MOODS[0];
+        ctx.fillStyle = 'rgb(' + wmFallback.top[0] + ',' + wmFallback.top[1] + ',' + wmFallback.top[2] + ')';
+        ctx.fillRect(0, 0, POND_W, POND_H);
+      }
     } else {
-      ctx.drawImage(this.waterBaseCanvases[this.prevMoodIdx], 0, 0, POND_W, POND_H);
+      if (isImgReady(prevImg)) {
+        ctx.drawImage(prevImg, 0, 0, POND_W, POND_H);
+      } else {
+        var wmPrev = WAVE_MOODS[this.prevMoodIdx] || WAVE_MOODS[0];
+        ctx.fillStyle = 'rgb(' + wmPrev.top[0] + ',' + wmPrev.top[1] + ',' + wmPrev.top[2] + ')';
+        ctx.fillRect(0, 0, POND_W, POND_H);
+      }
       ctx.globalAlpha = this.moodBlend;
-      ctx.drawImage(this.waterBaseCanvases[this.targetMoodIdx], 0, 0, POND_W, POND_H);
+      drawImg(ctx, tgtImg, 0, 0, POND_W, POND_H);
       ctx.globalAlpha = 1;
     }
 
     // Pre-baked Golden Boiling Fever or Wave-Finish Climax luminous water shimmer!
     if (sim.feverTimer > 0) {
       ctx.globalAlpha = 0.28 + 0.11 * Math.sin(t * 9);
-      ctx.drawImage(this.feverOverlayCanvas, 0, 0, POND_W, POND_H);
+      drawImg(ctx, this.feverOverlayImg, 0, 0, POND_W, POND_H);
       ctx.globalAlpha = 1;
     } else if (sim.waveFinishTimer > 0 && sim.mode === 'playing') {
       ctx.globalAlpha = 0.13 + 0.06 * Math.sin(t * 12);
-      ctx.drawImage(this.feverOverlayCanvas, 0, 0, POND_W, POND_H);
+      drawImg(ctx, this.feverOverlayImg, 0, 0, POND_W, POND_H);
       ctx.globalAlpha = 1;
     }
 
@@ -2188,7 +825,7 @@
     if (m.sunset > 0.03) {
       ctx.save();
       ctx.globalAlpha = m.sunset;
-      ctx.drawImage(this.sunsetOverlayCanvas, 0, 0, POND_W, POND_H);
+      drawImg(ctx, this.sunsetOverlayImg, 0, 0, POND_W, POND_H);
       ctx.restore();
     }
 
@@ -2202,7 +839,7 @@
       for (var li = 0; li < corners.length; li++) {
         var lx = corners[li][0] + Math.sin(t * 1.9 + li * 1.5) * 5;
         var ly = corners[li][1] + Math.cos(t * 1.4 + li) * 4;
-        ctx.drawImage(this.sprites.lanternGlow, lx - lSize * 0.5, ly - lSize * 0.5, lSize, lSize);
+        drawImg(ctx, this.sprites.lanternGlow, lx - lSize * 0.5, ly - lSize * 0.5, lSize, lSize);
         ctx.fillStyle = 'rgba(255, 224, 138, ' + (0.52 + beat * 0.14).toFixed(3) + ')';
         ctx.beginPath();
         ctx.ellipse(lx, ly, 12, 8 + Math.sin(t * 4 + li) * 1.5, 0, 0, Math.PI * 2);
@@ -2314,7 +951,7 @@
       var my = 148;
       var mR = 54;
       var mHalo = 166 + beat * 14;
-      ctx.drawImage(this.sprites.moonGlow, mx - mHalo * 0.5, my - mHalo * 0.5, mHalo, mHalo);
+      drawImg(ctx, this.sprites.moonGlow, mx - mHalo * 0.5, my - mHalo * 0.5, mHalo, mHalo);
 
       ctx.fillStyle = '#f3e2ae';
       ctx.globalAlpha = m.moon * 0.52;
@@ -2490,7 +1127,7 @@
 
       ctx.save();
       ctx.globalAlpha = Math.min(1, p * 1.65);
-      ctx.drawImage(glow, v.x - gs * 0.5, v.y - gs * 0.5, gs, gs);
+      drawImg(ctx, glow, v.x - gs * 0.5, v.y - gs * 0.5, gs, gs);
 
       ctx.translate(v.x, v.y);
       ctx.scale(pop, pop);
@@ -2643,14 +1280,14 @@
       ctx.stroke();
 
       var haloSize = b.level >= 2 ? 70 : 54;
-      ctx.drawImage(this.sprites.darkHalo, b.x - haloSize * 0.5, b.y - haloSize * 0.5, haloSize, haloSize);
+      drawImg(ctx, this.sprites.darkHalo, b.x - haloSize * 0.5, b.y - haloSize * 0.5, haloSize, haloSize);
 
       if (isEcho) {
         var es = (hasEchoRes ? 86 : 68) + beatLift * 8;
-        ctx.drawImage(this.sprites.jadeGlow, b.x - es * 0.5, b.y - es * 0.5, es, es);
+        drawImg(ctx, this.sprites.jadeGlow, b.x - es * 0.5, b.y - es * 0.5, es, es);
       } else if (b.boiling || b.isGold) {
         var gs = (b.level >= 2 ? 82 : 66) + beatLift * 14;
-        ctx.drawImage(this.sprites.goldGlow, b.x - gs * 0.5, b.y - gs * 0.5, gs, gs);
+        drawImg(ctx, this.sprites.goldGlow, b.x - gs * 0.5, b.y - gs * 0.5, gs, gs);
       }
 
       if (b.level >= 2) {
@@ -2782,10 +1419,10 @@
       // Soft warm night-market lantern aura beneath influencer (brightened when >=8 bots rallied!)
       var denseSwarm = ralliedCount >= 8;
       var aura = (denseSwarm ? 96 : 74) + Math.sin(t * (denseSwarm ? 8.5 : 5) + e.phase) * (denseSwarm ? 9 : 6);
-      ctx.drawImage(this.sprites.lanternGlow, e.x - aura * 0.5, e.y - aura * 0.5, aura, aura);
+      drawImg(ctx, this.sprites.lanternGlow, e.x - aura * 0.5, e.y - aura * 0.5, aura, aura);
       if (denseSwarm) {
         var gAura = 88 + Math.sin(t * 9.5 + e.phase) * 8;
-        ctx.drawImage(this.sprites.goldGlow, e.x - gAura * 0.5, e.y - gAura * 0.5, gAura, gAura);
+        drawImg(ctx, this.sprites.goldGlow, e.x - gAura * 0.5, e.y - gAura * 0.5, gAura, gAura);
       }
       ctx.restore();
     }
@@ -2808,13 +1445,13 @@
     ctx.save();
     ctx.translate(-10, 0);
     ctx.rotate(swish);
-    ctx.drawImage(this.influencerSprites.tail, -31 * 0.84, -30 * 0.5, 31, 30);
+    drawImg(ctx, this.influencerSprites.tail, -31 * 0.84, -30 * 0.5, 31, 30);
     ctx.restore();
 
     // High-DPR porcelain-gold influencer torso
     ctx.save();
     ctx.rotate(-swish * 0.22);
-    ctx.drawImage(this.influencerSprites.body, -46 * 0.44, -34 * 0.5, 46, 34);
+    drawImg(ctx, this.influencerSprites.body, -46 * 0.44, -34 * 0.5, 46, 34);
     ctx.restore();
 
     // Glowing warm-gold mini paper lantern crest dangling off forehead!
@@ -2943,7 +1580,7 @@
     ctx.save();
     ctx.translate(-len * 0.42, 0);
     ctx.rotate(swish);
-    ctx.drawImage(tailSpr, -tDrawW * 0.84, -tDrawH * 0.5, tDrawW, tDrawH);
+    drawImg(ctx, tailSpr, -tDrawW * 0.84, -tDrawH * 0.5, tDrawW, tDrawH);
     ctx.restore();
 
     // Segment 1: Pre-baked Sculpted Porcelain Head & Torso with subtle counter-yaw!
@@ -2954,7 +1591,7 @@
     var bDrawH = isFat ? 31 : 20.5;
     ctx.save();
     ctx.rotate(-swish * 0.24);
-    ctx.drawImage(bodySpr, -bDrawW * 0.44, -bDrawH * 0.5, bDrawW, bDrawH);
+    drawImg(ctx, bodySpr, -bDrawW * 0.44, -bDrawH * 0.5, bDrawW, bDrawH);
     ctx.restore();
 
     // Tiny greedy frenzy bubbles shimmering off snout when swarming bait (zero-GC deterministic phase!)
@@ -3139,7 +1776,7 @@
 
     if (!isTitle && e.diveTimer <= 0) {
       if (e.shieldTimer > 0) {
-        ctx.drawImage(this.sprites.goldGlow, e.x - 40, e.y - 40, 80, 80);
+        drawImg(ctx, this.sprites.goldGlow, e.x - 40, e.y - 40, 80, 80);
         ctx.save();
         ctx.translate(e.x, e.y);
         ctx.rotate(t * 2.2);
@@ -3156,7 +1793,7 @@
         // State 1 (Safe Scoopable Lone Koi): Radiant Blooming Golden Lotus Ring + Subtle Upward Shimmering Arrow/Glint!
         var bloom = 1 + Math.sin(t * 4.8 + e.phase) * 0.065;
         var glowSz = (e.isDragonKoi ? 84 : 74) * bloom;
-        ctx.drawImage(this.sprites.goldGlow, e.x - glowSz * 0.5, e.y - glowSz * 0.5, glowSz, glowSz);
+        drawImg(ctx, this.sprites.goldGlow, e.x - glowSz * 0.5, e.y - glowSz * 0.5, glowSz, glowSz);
         ctx.save();
         ctx.translate(e.x, e.y);
         ctx.rotate(t * 1.35);
@@ -3476,9 +2113,9 @@
     ctx.translate(e.x, e.y);
 
     if (arming) {
-      ctx.drawImage(this.sprites.redGlow, -46, -46, 92, 92);
+      drawImg(ctx, this.sprites.redGlow, -46, -46, 92, 92);
     } else if (e.sourMode && e.pinballTimer > 0) {
-      ctx.drawImage(hasCannon ? this.sprites.redGlow : this.sprites.limeGlow, -44, -44, 88, 88);
+      drawImg(ctx, hasCannon ? this.sprites.redGlow : this.sprites.limeGlow, -44, -44, 88, 88);
       if (hasPerpPinball) {
         ctx.strokeStyle = '#d9f04d';
         ctx.lineWidth = 2.0;
@@ -3530,7 +2167,7 @@
       ? (hasCannon ? this.pufferSprites.cannon : this.pufferSprites.sour)
       : (arming && Math.floor(e.armTimer * 18) % 2 === 0 ? this.pufferSprites.arming : this.pufferSprites.normal);
     var drawSz = (r / 34) * 120;
-    ctx.drawImage(spr, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
+    drawImg(ctx, spr, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
     ctx.restore();
 
     if (arming) {
@@ -3612,11 +2249,11 @@
     ctx.save();
     ctx.translate(-5.8, 0);
     ctx.rotate(stiffWag);
-    ctx.drawImage(this.botSprites.blueTail, -22 * 0.84, -20.5 * 0.5, 22, 20.5);
+    drawImg(ctx, this.botSprites.blueTail, -22 * 0.84, -20.5 * 0.5, 22, 20.5);
     ctx.restore();
 
     var baseBodySpr = darkNight ? this.botSprites.blueNightBody : this.botSprites.blueDayBody;
-    ctx.drawImage(baseBodySpr, -31.5 * 0.44, -22 * 0.5, 31.5, 22);
+    drawImg(ctx, baseBodySpr, -31.5 * 0.44, -22 * 0.5, 31.5, 22);
 
     // Sloppy gold-foil paper cape wrapped halfway over the blue porcelain back (leaving blue tail & barcode peeking!)
     ctx.fillStyle = 'rgba(220, 196, 114, 0.88)';
@@ -3640,14 +2277,14 @@
     ctx.save();
     ctx.translate(6.8, 0);
     ctx.rotate(maskWobble);
-    ctx.drawImage(maskSpr, -13, -13, 26, 26);
+    drawImg(ctx, maskSpr, -13, -13, 26, 26);
     ctx.restore();
 
     // 3. Pre-Baked High-DPR Gleaming Metallic Silver Paperclip + Periodic Star Specular Glint!
     ctx.save();
     ctx.translate(12.2, -3.5);
     ctx.rotate(-0.42);
-    ctx.drawImage(this.impostorSprites.paperclip, -11.5, -7.2, 23, 14.4);
+    drawImg(ctx, this.impostorSprites.paperclip, -11.5, -7.2, 23, 14.4);
     var glint = Math.max(0, Math.sin(t * 4.8 + e.phase) - 0.62) * 2.6;
     if (glint > 0.05) {
       ctx.fillStyle = '#ffffff';
@@ -3741,12 +2378,12 @@
     ctx.save();
     ctx.translate(-34, 0);
     ctx.rotate(flukeWag);
-    ctx.drawImage(this.bossSprites.fluke, -54 * 0.82, -54 * 0.5, 54, 54);
+    drawImg(ctx, this.bossSprites.fluke, -54 * 0.82, -54 * 0.5, 54, 54);
     ctx.restore();
 
     // 2. Pre-Baked Monumental Jingdezhen Porcelain Whale-Koi Body!
     var bossBody = e.hurtFlash > 0 ? this.bossSprites.bodyHurt : this.bossSprites.body;
-    ctx.drawImage(bossBody, -104 * 0.48, -76 * 0.5, 104, 76);
+    drawImg(ctx, bossBody, -104 * 0.48, -76 * 0.5, 104, 76);
 
     // 3. Expressive Eyes (X_X when cracked/stunned vs fierce cobalt-gold gaze when armored)
     if (e.armor <= 0 || e.stunTimer > 0.4) {
@@ -3782,7 +2419,7 @@
     ctx.translate(10, 0);
     var megaScale = e.telegraphTimer > 0 ? 1 + Math.sin(t * 28) * 0.14 : 1;
     ctx.scale(megaScale, megaScale);
-    ctx.drawImage(this.bossSprites.megaphone, -44 * 0.42, -37 * 0.5, 44, 37);
+    drawImg(ctx, this.bossSprites.megaphone, -44 * 0.42, -37 * 0.5, 44, 37);
     ctx.restore();
 
     // 4b. Endless W12+ «伪装大塘王» oversized crooked gold-foil mask + gleaming giant silver paperclip!
@@ -3805,14 +2442,14 @@
       ctx.save();
       ctx.translate(22, 2);
       ctx.rotate(0.22 + Math.sin(t * 9.5 + e.phase) * 0.09);
-      ctx.drawImage(this.impostorSprites.maskNormal, -31, -31, 62, 62);
+      drawImg(ctx, this.impostorSprites.maskNormal, -31, -31, 62, 62);
       ctx.restore();
 
       // Gleaming giant silver paperclip clipped crookedly atop forehead + rotating specular glint!
       ctx.save();
       ctx.translate(32, -12);
       ctx.rotate(-0.46);
-      ctx.drawImage(this.impostorSprites.paperclip, -28, -17.5, 56, 35);
+      drawImg(ctx, this.impostorSprites.paperclip, -28, -17.5, 56, 35);
       var bGlint = Math.max(0, Math.sin(t * 5.2 + e.phase) - 0.52) * 2.1;
       if (bGlint > 0.05) {
         ctx.fillStyle = '#ffffff';
@@ -3992,7 +2629,7 @@
       ctx.translate(bx, by);
       ctx.rotate(p.phase + sway + shudderRot);
       ctx.scale(shudderScale, shudderScale);
-      ctx.drawImage(spr, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+      drawImg(ctx, spr, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
       ctx.restore();
     }
   };
@@ -4121,7 +2758,7 @@
           var spotSize = 86 + (1 - spotFrac) * 44;
           ctx.save();
           ctx.globalAlpha = 0.55 + spotFrac * 0.45;
-          ctx.drawImage(this.sprites.goldGlow, targetFake.x - spotSize * 0.5, targetFake.y - spotSize * 0.5, spotSize, spotSize);
+          drawImg(ctx, this.sprites.goldGlow, targetFake.x - spotSize * 0.5, targetFake.y - spotSize * 0.5, spotSize, spotSize);
           ctx.strokeStyle = '#ffd147';
           ctx.lineWidth = 3.2;
           ctx.beginPath();
@@ -4717,13 +3354,13 @@
       ctx.scale(sc, sc);
 
       if (fp.kind === 'mask') {
-        ctx.drawImage(this.impostorSprites.maskNormal, -15, -15, 30, 30);
+        drawImg(ctx, this.impostorSprites.maskNormal, -15, -15, 30, 30);
       } else if (fp.kind === 'paperclip') {
-        ctx.drawImage(this.impostorSprites.paperclip, -15, -9.5, 30, 19);
+        drawImg(ctx, this.impostorSprites.paperclip, -15, -9.5, 30, 19);
       } else if (fp.kind === 'giantMask') {
-        ctx.drawImage(this.impostorSprites.maskNormal, -29, -29, 58, 58);
+        drawImg(ctx, this.impostorSprites.maskNormal, -29, -29, 58, 58);
       } else if (fp.kind === 'giantPaperclip') {
-        ctx.drawImage(this.impostorSprites.paperclip, -27, -17, 54, 34);
+        drawImg(ctx, this.impostorSprites.paperclip, -27, -17, 54, 34);
       } else {
         ctx.fillStyle = fp.color;
         ctx.strokeStyle = '#1b3668';
@@ -5478,7 +4115,7 @@
 
     // Pre-baked high-DPR Blue-and-White Porcelain Rice Vat (1 blit instead of ~65 path calls!)
     var vatDrawSize = (vatR / 96) * 220;
-    ctx.drawImage(this.riceVatSprite, -vatDrawSize * 0.5, -vatDrawSize * 0.5, vatDrawSize, vatDrawSize);
+    drawImg(ctx, this.riceVatSprite, -vatDrawSize * 0.5, -vatDrawSize * 0.5, vatDrawSize, vatDrawSize);
 
     // Rising steamed-rice aroma wisps
     ctx.strokeStyle = isFever ? 'rgba(255, 224, 118, 0.7)' : 'rgba(255, 253, 246, 0.62)';
@@ -5679,7 +4316,7 @@
 
     // Pre-baked Woven Bamboo Basket Shell (1 blit instead of ~25 path calls!)
     var bDrawSize = (basketR / 96) * 220;
-    ctx.drawImage(this.basketShellSprite, -bDrawSize * 0.5, -bDrawSize * 0.5, bDrawSize, bDrawSize);
+    drawImg(ctx, this.basketShellSprite, -bDrawSize * 0.5, -bDrawSize * 0.5, bDrawSize, bDrawSize);
 
     // Expanding living water ripples + fresh rescue golden splash
     ctx.strokeStyle = 'rgba(224, 252, 248, 0.34)';
@@ -5911,7 +4548,7 @@
     ctx.translate(cx + shakeX, cy);
 
     var vatDrawW = (vatR / 96) * 220;
-    ctx.drawImage(this.riceVatSprite, -vatDrawW * 0.5, -vatDrawW * 0.5, vatDrawW, vatDrawW);
+    drawImg(ctx, this.riceVatSprite, -vatDrawW * 0.5, -vatDrawW * 0.5, vatDrawW, vatDrawW);
 
     // Delicate rising steamed-rice aroma wisps!
     var isFever = sim.feverTimer > 0;
@@ -5971,7 +4608,7 @@
     ctx.translate(cx, cy);
 
     var bDrawW = (basketR / 96) * 220;
-    ctx.drawImage(this.basketShellSprite, -bDrawW * 0.5, -bDrawW * 0.5, bDrawW, bDrawW);
+    drawImg(ctx, this.basketShellSprite, -bDrawW * 0.5, -bDrawW * 0.5, bDrawW, bDrawW);
 
     // Expanding living water ripples + fresh rescue golden celebration splash!
     ctx.strokeStyle = 'rgba(224, 252, 248, 0.32)';
@@ -6075,66 +4712,279 @@
     ctx.restore();
   };
 
-  // ==================== OFF-SCREEN 280x210 POLAROID HIGHLIGHT DIRECTOR ====================
+  // ==================== PURE-JS POLAROID HIGHLIGHT DIRECTOR (ZERO OFFSCREEN CANVAS) ====================
 
-  CyberPondRender.prototype._capturePolaroid = function (snap, shX, shY) {
-    var L = this.layout;
-    var dpr = this.dpr;
-    var hctx = this.highlightCtx;
-    var offX = typeof shX === 'number' ? shX : 0;
-    var offY = typeof shY === 'number' ? shY : 0;
-
+  CyberPondRender.prototype._capturePolaroid = function (sim, snap) {
+    if (!sim) return;
     var cropLogW = 240;
     var cropLogH = 180;
-    var cx = clamp(snap.x, cropLogW * 0.5, POND_W - cropLogW * 0.5);
-    var cy = clamp(snap.y, cropLogH * 0.5, POND_H - cropLogH * 0.5);
+    var cx = clamp(snap && typeof snap.x === 'number' ? snap.x : POND_W * 0.5, cropLogW * 0.5, POND_W - cropLogW * 0.5);
+    var cy = clamp(snap && typeof snap.y === 'number' ? snap.y : POND_H * 0.5, cropLogH * 0.5, POND_H - cropLogH * 0.5);
 
-    var sx = Math.round((L.pondX + offX + (cx - cropLogW * 0.5) * L.pondScale) * dpr);
-    var sy = Math.round((L.pondY + offY + (cy - cropLogH * 0.5) * L.pondScale) * dpr);
-    var sw = Math.max(16, Math.round(cropLogW * L.pondScale * dpr));
-    var sh = Math.max(12, Math.round(cropLogH * L.pondScale * dpr));
+    var resCopy = (sim.activeResonances || []).slice();
+    var hasCur = typeof sim.hasCurrent === 'function' && !!sim.hasCurrent();
 
-    sx = clamp(sx, 0, Math.max(0, this.canvas.width - sw));
-    sy = clamp(sy, 0, Math.max(0, this.canvas.height - sh));
-
-    hctx.setTransform(1, 0, 0, 1, 0, 0);
-    hctx.fillStyle = '#245c63';
-    hctx.fillRect(0, 0, 280, 210);
-    try {
-      hctx.drawImage(this.canvas, sx, sy, sw, sh, 0, 0, 280, 210);
-    } catch (_) {
-      return;
+    var ripples = [];
+    if (sim.ripples) {
+      for (var r = 0; r < sim.ripples.length; r++) {
+        var rp = sim.ripples[r];
+        if (!rp.active) continue;
+        ripples.push({ active: true, x: rp.x, y: rp.y, r: rp.r, life: rp.life, maxLife: rp.maxLife, color: rp.color, width: rp.width });
+      }
     }
 
-    hctx.strokeStyle = 'rgba(27, 34, 36, 0.30)';
-    hctx.lineWidth = 6;
-    hctx.strokeRect(3, 3, 274, 204);
+    var bossSonicRings = [];
+    if (sim.bossSonicRings) {
+      for (var sr = 0; sr < sim.bossSonicRings.length; sr++) {
+        var ring = sim.bossSonicRings[sr];
+        if (!ring.alive) continue;
+        bossSonicRings.push({ alive: true, x: ring.x, y: ring.y, r: ring.r, maxR: ring.maxR, phase: ring.phase });
+      }
+    }
 
-    // Polaroid viewfinder corner brackets (┌ └ ┘)
-    hctx.strokeStyle = 'rgba(255, 253, 244, 0.78)';
-    hctx.lineWidth = 1.6;
-    hctx.beginPath();
-    hctx.moveTo(12, 22); hctx.lineTo(12, 12); hctx.lineTo(22, 12);
-    hctx.moveTo(12, 188); hctx.lineTo(12, 198); hctx.lineTo(22, 198);
-    hctx.moveTo(258, 198); hctx.lineTo(268, 198); hctx.lineTo(268, 188);
-    hctx.stroke();
+    var shockwaves = [];
+    if (sim.shockwaves) {
+      for (var swi = 0; swi < sim.shockwaves.length; swi++) {
+        var sw = sim.shockwaves[swi];
+        shockwaves.push({ x: sw.x, y: sw.y, r: sw.r, maxR: sw.maxR, isLimeWave: sw.isLimeWave, isGold: sw.isGold, chainTier: sw.chainTier });
+      }
+    }
 
-    hctx.save();
-    hctx.translate(242, 26);
-    hctx.rotate(-0.12);
-    hctx.fillStyle = 'rgba(246, 239, 224, 0.9)';
-    hctx.fillRect(-24, -12, 48, 24);
-    hctx.strokeStyle = '#c43726';
-    hctx.lineWidth = 2;
-    hctx.strokeRect(-24, -12, 48, 24);
-    hctx.fillStyle = '#c43726';
-    hctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    hctx.textAlign = 'center';
-    hctx.textBaseline = 'middle';
-    hctx.fillText('实拍', 0, 1);
-    hctx.restore();
+    var waterBlades = [];
+    if (sim.waterBlades) {
+      for (var wbi = 0; wbi < sim.waterBlades.length; wbi++) {
+        var wb = sim.waterBlades[wbi];
+        waterBlades.push({ x: wb.x, y: wb.y, vx: wb.vx, vy: wb.vy, isGold: wb.isGold, isTsunami: wb.isTsunami });
+      }
+    }
 
+    var vortices = [];
+    if (sim.vortices) {
+      for (var vi = 0; vi < sim.vortices.length; vi++) {
+        var v = sim.vortices[vi];
+        vortices.push({
+          x: v.x, y: v.y, radius: v.radius, life: v.life, maxLife: v.maxLife, rot: v.rot,
+          isGold: v.isGold, swallowCount: v.swallowCount, chainTier: v.chainTier,
+          hasTsunami: v.hasTsunami, hasCyclone: v.hasCyclone
+        });
+      }
+    }
+
+    var baits = [];
+    if (sim.baits) {
+      for (var bi = 0; bi < sim.baits.length; bi++) {
+        var b = sim.baits[bi];
+        var bubs = [];
+        if (b.bubbles) {
+          for (var bj = 0; bj < b.bubbles.length; bj++) {
+            var bub = b.bubbles[bj];
+            bubs.push({ ox: bub.ox, oy: bub.oy, life: bub.life, maxLife: bub.maxLife, text: bub.text });
+          }
+        }
+        baits.push({
+          id: b.id, x: b.x, y: b.y, radius: b.radius, life: b.life, maxLife: b.maxLife,
+          level: b.level, isGold: b.isGold, echoGen: b.echoGen, boiling: b.boiling, bubbles: bubs
+        });
+      }
+    }
+
+    var entities = [];
+    if (sim.entities) {
+      for (var ei = 0; ei < sim.entities.length; ei++) {
+        var e = sim.entities[ei];
+        if (!e.alive) continue;
+        var spClone = null;
+        if (e.spine && e.spine.length) {
+          spClone = [];
+          for (var si = 0; si < e.spine.length; si++) {
+            spClone.push({ x: e.spine[si].x, y: e.spine[si].y });
+          }
+        }
+        var trClone = null;
+        if (e.trail && e.trail.length) {
+          trClone = [];
+          for (var ti = 0; ti < e.trail.length; ti++) {
+            trClone.push({ x: e.trail[ti].x, y: e.trail[ti].y, t: e.trail[ti].t });
+          }
+        }
+        entities.push({
+          id: e.id, type: e.type, alive: true, x: e.x, y: e.y, vx: e.vx || 0, vy: e.vy || 0,
+          angle: e.angle, phase: e.phase, radius: e.radius,
+          isSwarming: !!e.isSwarming, swallowBy: e.swallowBy, vortexPull: e.vortexPull || 0,
+          ralliedBy: e.ralliedBy,
+          armTimer: e.armTimer || 0, armMax: e.armMax || 1, sourMode: !!e.sourMode,
+          pinballTimer: e.pinballTimer || 0, puffSquash: e.puffSquash || 0,
+          fakeState: e.fakeState, hurtFlash: e.hurtFlash || 0,
+          isDragonKoi: !!e.isDragonKoi, koiCoat: e.koiCoat || 0, koiSeed: e.koiSeed || 17,
+          diveTimer: e.diveTimer || 0, shieldTimer: e.shieldTimer || 0, cleanSolo: !!e.cleanSolo,
+          suspect: !!e.suspect, sub: e.sub || 0,
+          armor: e.armor || 0, maxArmor: e.maxArmor || 0, stunTimer: e.stunTimer || 0,
+          telegraphTimer: e.telegraphTimer || 0, disguised: !!e.disguised,
+          spine: spClone, trail: trClone
+        });
+      }
+    }
+
+    var particles = [];
+    if (sim.particles) {
+      for (var pi = 0; pi < sim.particles.length; pi++) {
+        var p = sim.particles[pi];
+        if (!p.active) continue;
+        particles.push({ active: true, x: p.x, y: p.y, rot: p.rot, color: p.color, kind: p.kind, size: p.size, life: p.life, maxLife: p.maxLife });
+      }
+    }
+
+    var flyingProps = [];
+    if (sim.flyingProps) {
+      for (var fi = 0; fi < sim.flyingProps.length; fi++) {
+        var fp = sim.flyingProps[fi];
+        if (!fp.active) continue;
+        flyingProps.push({ active: true, x: fp.x, y: fp.y, z: fp.z, rot: fp.rot, kind: fp.kind, color: fp.color, life: fp.life, maxLife: fp.maxLife });
+      }
+    }
+
+    var stamps = [];
+    if (sim.stamps) {
+      for (var sti = 0; sti < sim.stamps.length; sti++) {
+        var st = sim.stamps[sti];
+        stamps.push({ x: st.x, y: st.y, rot: st.rot, text: st.text, color: st.color, life: st.life, maxLife: st.maxLife });
+      }
+    }
+
+    this.highlightSnap = {
+      cx: cx,
+      cy: cy,
+      prevMoodIdx: this.prevMoodIdx,
+      targetMoodIdx: this.targetMoodIdx,
+      moodBlend: this.moodBlend,
+      curMood: {
+        caustics: this.curMood.caustics,
+        mist: this.curMood.mist,
+        rain: this.curMood.rain,
+        sunset: this.curMood.sunset,
+        lanterns: this.curMood.lanterns,
+        moon: this.curMood.moon
+      },
+      simSnap: {
+        mode: 'playing',
+        wave: sim.wave,
+        time: sim.time,
+        feverTimer: sim.feverTimer,
+        waveFinishTimer: sim.waveFinishTimer,
+        beatPulse: sim.beatPulse || 0,
+        moonRippleTimer: sim.moonRippleTimer || 0,
+        moonRippleMax: sim.moonRippleMax || 0.56,
+        moonRippleX: sim.moonRippleX || 0,
+        moonRippleY: sim.moonRippleY || 0,
+        lotusShudderTimer: sim.lotusShudderTimer || 0,
+        lotusShudderMax: sim.lotusShudderMax || 0.65,
+        LOTUS_CORNERS: sim.LOTUS_CORNERS || [],
+        tur: sim.tur ? { trailLife: sim.tur.trailLife } : null,
+        hasCurrent: function () { return hasCur; },
+        hasResonance: function (id) { return resCopy.indexOf(id) !== -1; },
+        hoverPond: { active: false },
+        bossArcCue: null,
+        ripples: ripples,
+        bossSonicRings: bossSonicRings,
+        shockwaves: shockwaves,
+        waterBlades: waterBlades,
+        vortices: vortices,
+        baits: baits,
+        entities: entities,
+        particles: particles,
+        flyingProps: flyingProps,
+        stamps: stamps
+      }
+    };
     this.hasSnapshot = true;
+  };
+
+  CyberPondRender.prototype._drawPolaroidScene = function (ctx, x, y, w, h) {
+    if (!this.hasSnapshot || !this.highlightSnap) {
+      if (this._lastSim) {
+        this._capturePolaroid(this._lastSim, { x: POND_W * 0.5, y: POND_H * 0.5 });
+      }
+    }
+    var snap = this.highlightSnap;
+    ctx.save();
+    ctx.fillStyle = '#245c63';
+    ctx.fillRect(x, y, w, h);
+
+    if (snap && snap.simSnap) {
+      var savedPrev = this.prevMoodIdx;
+      var savedTarget = this.targetMoodIdx;
+      var savedBlend = this.moodBlend;
+      var savedMood = this.curMood;
+      this.prevMoodIdx = snap.prevMoodIdx;
+      this.targetMoodIdx = snap.targetMoodIdx;
+      this.moodBlend = snap.moodBlend;
+      this.curMood = snap.curMood;
+      try {
+        var cropLogW = 240;
+        var cropLogH = 180;
+        var s = Math.min(w / cropLogW, h / cropLogH);
+        var ox = x + (w - cropLogW * s) * 0.5;
+        var oy = y + (h - cropLogH * s) * 0.5;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        ctx.translate(ox, oy);
+        ctx.scale(s, s);
+        ctx.translate(-(snap.cx - cropLogW * 0.5), -(snap.cy - cropLogH * 0.5));
+        this._drawPondWaterAndMoods(ctx, snap.simSnap);
+        this._drawRipples(ctx, snap.simSnap);
+        this._drawBossSonicRings(ctx, snap.simSnap);
+        this._drawShockwavesAndBlades(ctx, snap.simSnap);
+        this._drawVortices(ctx, snap.simSnap);
+        this._drawBaits(ctx, snap.simSnap);
+        this._drawEntities(ctx, snap.simSnap);
+        this._drawCornerLotusPads(ctx, snap.simSnap);
+        this._drawParticlesAndFlyingProps(ctx, snap.simSnap);
+        this._drawStampsOnly(ctx, snap.simSnap);
+        ctx.restore();
+      } finally {
+        this.prevMoodIdx = savedPrev;
+        this.targetMoodIdx = savedTarget;
+        this.moodBlend = savedBlend;
+        this.curMood = savedMood;
+      }
+    }
+
+    // Polaroid frame vignette border, viewfinder corner brackets (┌ └ ┘) & rotated vermilion 「实拍」 chop
+    var uiScale = w / 280;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(uiScale, uiScale);
+    ctx.strokeStyle = 'rgba(27, 34, 36, 0.30)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 274, 204);
+
+    ctx.strokeStyle = 'rgba(255, 253, 244, 0.78)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(12, 22); ctx.lineTo(12, 12); ctx.lineTo(22, 12);
+    ctx.moveTo(12, 188); ctx.lineTo(12, 198); ctx.lineTo(22, 198);
+    ctx.moveTo(258, 198); ctx.lineTo(268, 198); ctx.lineTo(268, 188);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(242, 26);
+    ctx.rotate(-0.12);
+    ctx.fillStyle = 'rgba(246, 239, 224, 0.9)';
+    ctx.fillRect(-24, -12, 48, 24);
+    ctx.strokeStyle = '#c43726';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-24, -12, 48, 24);
+    ctx.fillStyle = '#c43726';
+    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('实拍', 0, 1);
+    ctx.restore();
+    ctx.restore();
+
+    ctx.restore();
   };
 
   CyberPondRender.prototype.paintPolaroidTo = function (destCanvas) {
@@ -6142,24 +4992,23 @@
     var dctx = destCanvas.getContext('2d');
     dctx.setTransform(1, 0, 0, 1, 0, 0);
     dctx.clearRect(0, 0, destCanvas.width, destCanvas.height);
-    if (this.hasSnapshot) {
-      dctx.drawImage(this.highlightCanvas, 0, 0, destCanvas.width, destCanvas.height);
-    } else {
-      this._capturePolaroid({ x: POND_W * 0.5, y: POND_H * 0.5 }, 0, 0);
-      dctx.drawImage(this.highlightCanvas, 0, 0, destCanvas.width, destCanvas.height);
-    }
+    this._drawPolaroidScene(dctx, 0, 0, destCanvas.width, destCanvas.height);
   };
 
-  // ==================== OFFLINE CELADON KEEPSAKE RECEIPT GENERATOR ====================
+  // ==================== OFFLINE CELADON KEEPSAKE RECEIPT RENDERER (MOUNTED VISIBLE CANVAS) ====================
 
-  CyberPondRender.prototype.renderKeepsakeDataUrl = function (sim, payload) {
+  CyberPondRender.prototype.renderKeepsakeTo = function (destCanvas, sim, payload) {
+    if (!destCanvas) return '';
     var personas = (payload && payload.rescuedPersonas) ? payload.rescuedPersonas : (sim.rescuedPersonas || []);
     var shownPersonas = personas.slice(-5);
     var extraH = shownPersonas.length > 0 ? (36 + shownPersonas.length * 26) : 0;
     var W = 520;
     var H = 688 + extraH;
-    var c = makeOffscreen(W, H);
-    var g = c.getContext('2d');
+    destCanvas.width = W;
+    destCanvas.height = H;
+    destCanvas.style.aspectRatio = W + ' / ' + H;
+    var g = destCanvas.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
     var win = payload && payload.outcome === 'victory';
     var bounty = (payload && payload.bounty) ? payload.bounty : sim.evaluateBounties(win ? 'victory' : 'gameover');
     var honor = (payload && payload.honorTitle) ? payload.honorTitle : (sim.evaluateRunTitle ? sim.evaluateRunTitle(win ? 'victory' : 'gameover', bounty.stars) : { title: '清塘能手', sub: '青瓷水产存证' });
@@ -6255,12 +5104,7 @@
     g.fillRect(pX - 8, pY - 8, pW + 16, pH + 38);
     g.strokeRect(pX - 8, pY - 8, pW + 16, pH + 38);
 
-    if (this.hasSnapshot) {
-      g.drawImage(this.highlightCanvas, pX, pY, pW, pH);
-    } else {
-      g.fillStyle = '#245c63';
-      g.fillRect(pX, pY, pW, pH);
-    }
+    this._drawPolaroidScene(g, pX, pY, pW, pH);
     g.strokeStyle = '#d4c8b0';
     g.lineWidth = 1.5;
     g.strokeRect(pX, pY, pW, pH);
@@ -6467,7 +5311,11 @@
     var footRight = '纯离线留影 · W' + wave + (mut && mut.id !== 'standard' ? (' · ' + mut.name) : '');
     g.fillText(footRight, W - 34, fY);
 
-    return c.toDataURL('image/png');
+    try {
+      return destCanvas.toDataURL('image/png');
+    } catch (_) {
+      return '';
+    }
   };
 
   root.CyberPondRender = CyberPondRender;

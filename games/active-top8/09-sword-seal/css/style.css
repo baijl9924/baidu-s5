@@ -13,6 +13,23 @@
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), 88px);
 }
 
+/* C端 Android 全屏 WebView 顶部安全区兜底（env=0 时避开 44px 状态栏与 44..100px 胶囊区） */
+@media (max-width: 719px) and (orientation: portrait) {
+  :root {
+    --safe-top: max(46px, env(safe-area-inset-top, 0px));
+  }
+  .hud-top {
+    top: calc(var(--safe-top) + 6px);
+  }
+  .overlay {
+    padding-top: calc(var(--safe-top) + 6px);
+  }
+  .title-top-bar {
+    padding-right: 122px;
+    margin-bottom: 22px;
+  }
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }
@@ -614,7 +631,7 @@ body.has-pip .bounty-pill {
   top: calc(var(--safe-top) + 92px);
   left: 17px;
   z-index: 18;
-  width: 108px;
+  width: 109px;
   padding: 3px;
   background: rgba(8, 24, 34, 0.88);
   border: 1.5px solid rgba(94, 240, 218, 0.68);
@@ -628,12 +645,30 @@ body.has-boss-hud .pip-wrap {
   top: calc(var(--safe-top) + 134px);
 }
 
+.pip-stage {
+  position: relative;
+  width: 100%;
+  height: 75px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #07131C;
+}
+
+#pip-gl-canvas,
 #pip-canvas {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: block;
   width: 100%;
-  height: 76px;
+  height: 100%;
   border-radius: 2px;
-  background: #07131C;
+}
+
+#pip-canvas {
+  background: transparent;
 }
 
 .pip-tag {

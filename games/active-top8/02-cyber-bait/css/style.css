@@ -26,6 +26,17 @@
   --capsule-w: 116px;
 }
 
+/* C端 Android 全屏 WebView 顶部安全区兜底（env=0 时避开 44px 状态栏与 44..100px 胶囊区） */
+@media (max-width: 719px) and (orientation: portrait) {
+  :root {
+    --safe-top: max(46px, env(safe-area-inset-top, 0px));
+  }
+  .hud-top {
+    top: calc(var(--safe-top) + 6px);
+    left: 17px;
+  }
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }
@@ -1423,7 +1434,7 @@ html, body {
   padding: 4px;
 }
 
-#keepsake-img {
+#keepsake-canvas {
   display: block;
   width: auto;
   height: auto;
@@ -1657,7 +1668,7 @@ html, body {
     font-size: 10px;
   }
 
-  #keepsake-img {
+  #keepsake-canvas {
     max-height: 49vh;
     max-height: calc(100dvh - 224px);
   }
@@ -2277,7 +2288,7 @@ html, body {
     gap: 12px;
   }
 
-  #keepsake-img {
+  #keepsake-canvas {
     max-height: 66vh;
     max-height: calc(100dvh - 176px);
   }
@@ -2500,14 +2511,19 @@ html, body {
 
 .sr-only {
   position: absolute;
+  top: 120px;
+  left: 20px;
   width: 1px;
   height: 1px;
-  margin: -1px;
+  margin: 0;
   padding: 0;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  opacity: 0;
   white-space: nowrap;
   border: 0;
+  pointer-events: none;
 }
 
 .card-title,
@@ -2533,8 +2549,8 @@ html, body {
   justify-content: center;
   padding-top: 58px;
   padding-top: max(calc(var(--safe-top) + 16px), 58px);
-  padding-right: 16px;
-  padding-left: 16px;
+  padding-right: 18px;
+  padding-left: 18px;
   padding-bottom: 92px;
   padding-bottom: max(calc(env(safe-area-inset-bottom, 0px) + 12px), 92px);
   pointer-events: none;

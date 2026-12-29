@@ -1,18 +1,23 @@
 {
  "schema": 3,
- "checked_at": "2026-12-28T10:34:51-0600",
+ "checked_at": "2026-12-29T01:30:35-0600",
  "tool": {
   "name": "aiapp-package-check",
-  "fingerprint": "1b0e2a1d86d1"
+  "fingerprint": "79be6c8ca9fb"
  },
- "result": "pass",
+ "result": "soft",
  "hard": 0,
- "soft": 0,
- "issues": [],
+ "soft": 1,
+ "issues": [
+  {
+   "level": "soft",
+   "title": "GPU 渲染压力或覆盖范围待复核"
+  }
+ ],
  "package": {
-  "files": 8,
-  "bytes": 500466,
-  "digest": "c4fabe0ac92083255378de36a24166df"
+  "files": 18,
+  "bytes": 709926,
+  "digest": "34f0715f55de614851973ece5e49e40e"
  },
  "orientation": {
   "value": "portrait",
@@ -22,24 +27,55 @@
     "signal": "canvas-size",
     "file": "index.html",
     "snippet": "<canvas id=\"hoop-canvas\" width=\"124\" height=\"124"
+   },
+   {
+    "signal": "media-portrait",
+    "file": "css/style.css",
+    "snippet": "@media (max-width: 719px) and (orientation: portrait"
    }
   ]
  },
  "audio": 1,
+ "gpu_preflight": {
+  "status": "pass",
+  "blockers": [],
+  "gaps": 0,
+  "foreground_seconds": 223.1,
+  "warnings": 4,
+  "gameplay": {
+   "status": "observed",
+   "game": true,
+   "active_seconds": 222.532,
+   "rounds": 1,
+   "finished": 0,
+   "draws": 5914865,
+   "ready": null,
+   "visible_canvas": true,
+   "interacted": true,
+   "inputs": 249,
+   "responses": 249,
+   "peak_draws": 16735,
+   "inferred": [],
+   "scenes": [
+    "api:bezierCurveTo"
+   ],
+   "readbacks": {},
+   "missing_scenes": []
+  },
+  "viewport": [
+   360,
+   780
+  ],
+  "devices": {
+   "status": "skipped",
+   "reason": "无在线授权真机"
+  }
+ },
  "permission_preflight": {
   "candidate_rights": [
    4
   ],
   "findings": [
-   {
-    "api": "caches",
-    "file": "js/game.js",
-    "line": 3515,
-    "kind": "storage",
-    "rights": [
-     4
-    ]
-   },
    {
     "api": "localStorage",
     "file": "js/storage.js",
@@ -161,8 +197,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 406605,
-   "md5": "21403d7243358ea7058e9bc81866c958",
+   "bytes": 414783,
+   "md5": "c8ec9440e113f55aa483ed29ce94b3d8",
    "source": "screenshot",
    "status": "ok"
   },
@@ -172,8 +208,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 296853,
-   "md5": "4005e7bf9fbc58422739cda8c63621fa",
+   "bytes": 318711,
+   "md5": "c1defee9b9ec27cd94d3ee0edcb3361c",
    "source": "screenshot",
    "status": "ok"
   }
