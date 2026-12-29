@@ -1,6 +1,6 @@
 {
  "schema": 3,
- "checked_at": "2026-12-28T10:31:15-0600",
+ "checked_at": "2026-12-28T20:59:31-0600",
  "tool": {
   "name": "aiapp-package-check",
   "fingerprint": "1b0e2a1d86d1"
@@ -11,7 +11,7 @@
  "issues": [],
  "package": {
   "files": 21,
-  "bytes": 28826945,
+  "bytes": 28828288,
   "digest": "fda61331d0b1f05f9d15a5086aac561c"
  },
  "orientation": {
@@ -115,8 +115,8 @@
    "mime": "image/png",
    "width": 828,
    "height": 1792,
-   "bytes": 1254393,
-   "md5": "4394ca1285960225e92e2a0a6aa0039a",
+   "bytes": 1271211,
+   "md5": "471f7897d60187f5a3464e6a4c2ae16d",
    "source": "screenshot",
    "status": "ok"
   },
@@ -126,8 +126,8 @@
    "mime": "image/png",
    "width": 1792,
    "height": 828,
-   "bytes": 25090,
-   "md5": "f5c63b82aa6f583e69a113ae4463d9c1",
+   "bytes": 24313,
+   "md5": "dec9960daa28579903b6320d943e4465",
    "source": "screenshot",
    "status": "ok"
   }
