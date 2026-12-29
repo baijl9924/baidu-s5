@@ -1,0 +1,100 @@
+{
+ "schema": 3,
+ "checked_at": "2026-12-28T10:12:32-0600",
+ "tool": {
+  "name": "aiapp-package-check",
+  "fingerprint": "1b0e2a1d86d1"
+ },
+ "result": "pass",
+ "hard": 0,
+ "soft": 0,
+ "issues": [],
+ "package": {
+  "files": 7,
+  "bytes": 191836,
+  "digest": "b2934f02be528cd8f20b1b30d910e7de"
+ },
+ "orientation": {
+  "value": "portrait",
+  "source": "declared",
+  "evidence": []
+ },
+ "audio": 1,
+ "permission_preflight": {
+  "candidate_rights": [
+   4
+  ],
+  "findings": [
+   {
+    "api": "localStorage",
+    "file": "js/main.js",
+    "line": 20,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/main.js",
+    "line": 21,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   },
+   {
+    "api": "localStorage",
+    "file": "js/main.js",
+    "line": 22,
+    "kind": "storage",
+    "rights": [
+     4
+    ]
+   }
+  ]
+ },
+ "external_network": {
+  "hit": false,
+  "files": []
+ },
+ "custom_input": {
+  "hit": false,
+  "files": []
+ },
+ "meta": {
+  "title": null,
+  "intro": null,
+  "source_mode": "existing",
+  "confirmed_by_author": false
+ },
+ "assets": {
+  "icon": {
+   "path": null,
+   "ratio": "1:1",
+   "status": "missing"
+  },
+  "cover_9_16": {
+   "path": null,
+   "ratio": "9:16",
+   "status": "missing",
+   "safe_zone": "3:4_center"
+  },
+  "cover_16_9": {
+   "path": null,
+   "ratio": "16:9",
+   "status": "missing",
+   "safe_zone": "4:3_center"
+  },
+  "first_frame_portrait": {
+   "path": null,
+   "ratio": "portrait_xr",
+   "status": "missing"
+  },
+  "first_frame_landscape": {
+   "path": null,
+   "ratio": "landscape_xr",
+   "status": "missing"
+  }
+ }
+}

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>稍微改一下</title>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" aria-label="稍微改一下 3D游戏主画布"></canvas>
+    <div id="impact-flash" aria-hidden="true"></div>
+    <div id="float-layer" aria-hidden="true"></div>
+
+    <!-- Top Gameplay HUD: strictly avoids top-right 116x56 capsule -->
+    <header class="hud-top is-hidden" id="hud-top">
+      <div class="hud-row">
+        <div class="hud-pct-block">
+          <div class="hud-pct-val"><span id="hud-pct">100.0</span><span class="hud-pct-unit">%</span></div>
+          <div class="hud-pct-bar"><div class="hud-pct-fill" id="hud-pct-fill"></div></div>
+        </div>
+        <div class="hud-meta-right">
+          <div class="hud-dist">
+            <span class="hud-dist-label" id="hud-mode-tag">距答辩台</span>
+            <span class="hud-dist-num" id="hud-cm">300</span><span class="hud-dist-unit">cm</span>
+          </div>
+          <button type="button" class="hud-icon-btn" id="btn-mute" aria-label="切换声音">声</button>
+          <button type="button" class="hud-icon-btn" id="btn-pause" aria-label="暂停游戏">停</button>
+        </div>
+      </div>
+      <div class="hud-track" aria-label="300厘米答辩进度">
+        <div class="hud-track-fill" id="hud-track-fill"></div>
+        <span class="hud-tick" style="left:16.666%"></span>
+        <span class="hud-tick" style="left:33.333%"></span>
+        <span class="hud-tick" style="left:50%"></span>
+        <span class="hud-tick" style="left:66.666%"></span>
+        <span class="hud-tick" style="left:83.333%"></span>
+      </div>
+    </header>
+
+    <!-- In-game transient stage cue -->
+    <div class="stage-banner is-hidden" id="stage-banner" aria-live="polite"></div>
+
+    <!-- In-game bottom side-stand dodge button & drag hint (above 88px safe zone) -->
+    <div class="hud-bottom is-hidden" id="hud-bottom">
+      <div class="control-tip" id="control-tip">左右拖动滑行 · 轻点或空格「侧立闪避」</div>
+      <button type="button" class="fold-btn" id="btn-fold" aria-label="侧立书脊闪避红线">
+        <span class="fold-btn-label">侧立</span>
+        <span class="fold-btn-sub" id="fold-cd-text">就绪</span>
+      </button>
+    </div>
+
+    <!-- Title Screen Overlay -->
+    <section class="title-overlay" id="overlay-title">
+      <div class="title-top-bar">
+        <div class="title-brand">
+          <div class="title-seal">答辩 304</div>
+          <h1 class="title-vertical" aria-label="稍微改一下">
+            <span class="title-col">稍微</span>
+            <span class="title-col title-col-accent">改一下</span>
+          </h1>
+          <p class="title-sub">精装论文 · 三米长桌 · 保住正文</p>
+        </div>
+        <button type="button" class="hud-icon-btn title-mute-btn" id="btn-title-mute" aria-label="切换声音">声</button>
+      </div>
+
+      <div class="title-dock">
+        <div class="mode-tabs" role="tablist" aria-label="导师模式选择">
+          <button type="button" class="mode-tab is-active" data-mode="normal" role="tab" aria-selected="true">
+            <span class="mode-tab-name">常任导师</span>
+            <span class="mode-tab-diff">普通</span>
+          </button>
+          <button type="button" class="mode-tab" data-mode="iaido" role="tab" aria-selected="false">
+            <span class="mode-tab-name">批注居合</span>
+            <span class="mode-tab-diff">困难</span>
+          </button>
+          <button type="button" class="mode-tab" data-mode="triple" role="tab" aria-selected="false">
+            <span class="mode-tab-name">三审联批</span>
+            <span class="mode-tab-diff">极难</span>
+          </button>
+        </div>
+
+        <p class="mode-tagline" id="mode-tagline">三米冲到答辩台。你的论文还能剩几成？</p>
+        <button type="button" class="cta-btn" id="btn-start">开始答辩</button>
+
+        <div class="title-links">
+          <button type="button" class="link-btn" id="btn-records">分段特训与记录</button>
+          <span class="best-readout" id="title-best">最佳：尚未提交</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section class="modal-overlay is-hidden" id="overlay-pause">
+      <div class="editorial-card">
+        <div class="card-kicker">答辩暂休</div>
+        <h2 class="card-title">导师去泡枸杞了</h2>
+        <p class="card-desc" id="pause-desc">当前正文剩余 100.0%，距答辩台 300 cm。</p>
+        <div class="card-actions">
+          <button type="button" class="cta-btn" id="btn-resume">继续冲台</button>
+          <div class="card-actions-row">
+            <button type="button" class="ghost-btn" id="btn-pause-restart">重开一稿</button>
+            <button type="button" class="ghost-btn" id="btn-pause-home">返回主页</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Records & 50cm Section Practice Modal -->
+    <section class="modal-overlay is-hidden" id="overlay-records">
+      <div class="editorial-card records-card">
+        <div class="records-head">
+          <div>
+            <div class="card-kicker" id="records-mode-kicker">常任导师 · 审稿记录</div>
+            <h2 class="card-title">分段受刀统计与特训</h2>
+          </div>
+          <button type="button" class="hud-icon-btn" id="btn-records-close" aria-label="关闭记录">关</button>
+        </div>
+        <p class="card-desc records-note">点击任意 50 cm 段落可直接空降练招（特训模式不计入正式最佳纪录）。</p>
+        <div class="records-list" id="records-list"></div>
+      </div>
+    </section>
+
+    <!-- Result Overlay (3D Shredder Still-life on Fail / 3D Stamped Surviving Block on Win) -->
+    <section class="result-overlay is-hidden" id="overlay-result">
+      <div class="result-spacer">
+        <div class="win-stamp-badge is-hidden" id="win-stamp-badge">准予答辩</div>
+      </div>
+      <div class="result-panel">
+        <div class="result-kicker" id="res-kicker">答辩评审意见</div>
+        <h2 class="result-headline" id="res-headline">您的论文已成功优化为 0 字。</h2>
+        <div class="result-big-metric">
+          <span class="result-big-num" id="res-big-num">137</span>
+          <span class="result-big-unit" id="res-big-unit">cm</span>
+        </div>
+        <p class="result-subline" id="res-subline">距离答辩定稿还差 163 cm</p>
+        <p class="result-detail" id="res-detail">本次已被删：关键创新点、致谢导师</p>
+        <p class="result-best" id="res-best">首次记录</p>
+
+        <button type="button" class="cta-btn" id="btn-retry">再来一稿</button>
+        <div class="result-links">
+          <button type="button" class="link-btn" id="btn-res-practice">分段特训</button>
+          <button type="button" class="link-btn" id="btn-res-home">返回主页</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="./js/mesh3d.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/director.js"></script>
+  <script src="./js/gl_renderer.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>
