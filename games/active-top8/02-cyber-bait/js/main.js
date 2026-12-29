@@ -96,6 +96,7 @@
   var statSwallow = document.getElementById('stat-swallow');
   var statFake = document.getElementById('stat-fake');
   var resultSlips = document.getElementById('result-slips');
+  var resultPersonas = document.getElementById('result-personas');
 
   // Buttons
   var btnStart = document.getElementById('btn-start');
@@ -165,6 +166,7 @@
   var PLAY_RESUME_LOCK_MS = 180;
   var rafId = 0;
   var lastTs = 0;
+  var slowFrames = 0;
   var isBackgrounded = false;
   var activePointerId = null;
   var pickLocked = false;
@@ -573,6 +575,12 @@
       audio.playFakeExpose();
     } else if (name === 'fakeMisscoop') {
       audio.playFakeMisscoop();
+    } else if (name === 'fakeChatter') {
+      audio.playFakeChatter();
+    } else if (name === 'turTalk') {
+      audio.playTurTalk();
+    } else if (name === 'titleBait') {
+      audio.playBaitDrop(1);
     } else if (name === 'pufferArm') {
       audio.playPufferArm();
     } else if (name === 'pufferBoom') {
@@ -782,7 +790,8 @@
     if (count === 0) {
       var ph = document.createElement('span');
       ph.className = 'tray-chip-empty';
-      ph.textContent = '过波赠签 · 双签可激共振';
+      var curDef = sim.getWaveDef ? sim.getWaveDef(sim.wave) : null;
+      ph.textContent = (sim.tur && curDef && curDef.tip) ? curDef.tip : '过波赠签 · 双签可激共振';
       traySlipChips.appendChild(ph);
     }
   }
@@ -801,10 +810,10 @@
       if (pickSeal) pickSeal.textContent = '精粹';
       pickTip.textContent = '任选一枚精粹即时强化，为后程沸塘积蓄势能！' + keySuffix;
     } else if (isFinalRes) {
-      pickEyebrow.textContent = '第 ' + payload.waveCompleted + ' 波通关 · 决战满月塘王';
+      pickEyebrow.textContent = '第 ' + payload.waveCompleted + ' 塘通关 · 决战第五塘满月终试';
       if (pickTitle) pickTitle.textContent = '决战竹签 · 三选一';
       if (pickSeal) pickSeal.textContent = '决战';
-      pickTip.textContent = '塘王将至！择「★ 可成共振」激活双签奇效迎战满月！' + keySuffix;
+      pickTip.textContent = '终试将至！择「★ 可成共振」强化清蓝鱼火力迎战满月！' + keySuffix;
     } else {
       pickEyebrow.textContent = allOwned
         ? ('第 ' + payload.waveCompleted + ' 波通关 · 精粹升阶')
@@ -907,11 +916,15 @@
     var bounty = payload.bounty || sim.evaluateBounties(payload.outcome);
     var honor = payload.honorTitle || sim.evaluateRunTitle(payload.outcome, bounty.stars);
     var mut = payload.mutator || sim.getMutator();
-    resultEyebrow.textContent = (win ? '满月塘王已破' : ('第 ' + payload.wave + ' 波沸溢'))
-      + (mut && mut.id !== 'standard' ? (' · ' + mut.name) : '') + ' · 今日清塘水产战报';
-    resultTitle.textContent = win ? '满月封王 · 清塘大吉' : '鱼灾溢塘 · 惜败收竿';
+    var acc = (typeof payload.turAccuracy === 'number') ? payload.turAccuracy : (sim.turAccuracy ? sim.turAccuracy() : 0);
+    var lostEyes = !!(sim.tur && sim.tur.lives <= 0);
+    resultEyebrow.textContent = (win ? '五塘鉴真圆满' : (lostEyes ? ('第 ' + payload.wave + ' 塘看走眼出局') : ('第 ' + payload.wave + ' 塘蓝鱼沸溢')))
+      + (mut && mut.id !== 'standard' ? (' · ' + mut.name) : '') + ' · 活人鉴定战报';
+    resultTitle.textContent = sim.tur
+      ? ('活人辨别率 ' + acc + '%')
+      : (win ? '满月封王 · 清塘大吉' : '鱼灾溢塘 · 惜败收竿');
     if (resultHonor) resultHonor.textContent = '「' + honor.title + '」';
-    resultSeal.textContent = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : '溢塘';
+    resultSeal.textContent = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : (lostEyes ? '看花眼' : '溢塘');
     polaroidCaption.textContent = sim.snapshotCaption || '沸塘实拍 · 现场存证';
 
     applyBountyStamp(starCrown, bounty.items[0]);
@@ -939,17 +952,40 @@
     }
 
     statScore.textContent = payload.score.toLocaleString('zh-CN');
-    statKoi.textContent = payload.stats.koiRescued + ' 条';
-    statSwallow.textContent = payload.stats.maxSwallow + ' 条';
-    statFake.textContent = payload.stats.fakesExposed + ' 次';
+    statKoi.textContent = payload.stats.koiRescued + ' 位';
+    statSwallow.textContent = (sim.tur ? (sim.tur.oneLook || 0) + ' 次' : (payload.stats.maxSwallow + ' 条'));
+    statFake.textContent = (sim.tur ? (sim.tur.wrong || 0) + ' 次' : (payload.stats.fakesExposed + ' 次'));
 
     renderOwnedChips(resultSlips);
+    if (resultPersonas) {
+      var pList = (payload && payload.rescuedPersonas) ? payload.rescuedPersonas : (sim.rescuedPersonas || []);
+      resultPersonas.innerHTML = '';
+      if (pList.length > 0) {
+        resultPersonas.classList.remove('is-hidden');
+        for (var pi = pList.length - 1; pi >= 0; pi--) {
+          var row = document.createElement('div');
+          row.className = 'result-persona-row';
+          var rTag = document.createElement('span');
+          rTag.className = 'result-persona-role';
+          rTag.textContent = pList[pi][0];
+          var rLine = document.createElement('span');
+          rLine.className = 'result-persona-line';
+          rLine.textContent = '「' + pList[pi][1] + '」';
+          row.appendChild(rTag);
+          row.appendChild(rLine);
+          resultPersonas.appendChild(row);
+        }
+        resultPersonas.scrollTop = 0;
+      } else {
+        resultPersonas.classList.add('is-hidden');
+      }
+    }
     renderer.paintPolaroidTo(polaroidCanvas);
 
     if (resultActions) {
-      resultActions.classList.toggle('is-victory', win);
+      resultActions.classList.toggle('is-victory', win && !sim.tur);
     }
-    if (win) {
+    if (win && !sim.tur) {
       btnEndless.classList.remove('is-hidden');
     } else {
       btnEndless.classList.add('is-hidden');
@@ -960,11 +996,16 @@
     if (sim.mode !== 'playing') return;
     var def = sim.getWaveDef(sim.wave);
     var mut = sim.getMutator();
-    var wText = 'W' + sim.wave + ' · ' + def.shortName + (mut && mut.id !== 'standard' ? ('·' + mut.short) : '');
+    var wText = sim.tur
+      ? (def.shortName + (mut && mut.id !== 'standard' ? ('·' + mut.short) : ''))
+      : ('W' + sim.wave + ' · ' + def.shortName + (mut && mut.id !== 'standard' ? ('·' + mut.short) : ''));
     var sText = sim.score + '分 · ×' + sim.multiplier;
+    var eyeDots = sim.tur
+      ? (' · 眼力 ' + '●●●'.slice(0, sim.tur.lives) + '○○○'.slice(0, Math.max(0, sim.tur.maxLives - sim.tur.lives)))
+      : '';
     var kText = def.hasBoss && !sim.endlessMode
       ? '塘王战'
-      : ('活人 ' + sim.waveKoiRescued + '/' + def.koiQuota);
+      : ('活人 ' + sim.waveKoiRescued + '/' + def.koiQuota + eyeDots);
     var rbText = sim.flood >= 72 ? ('险沸×' + sim.getRiskBoilMult().toFixed(1)) : '';
 
     if (hudCache.wave !== wText) {
@@ -1161,9 +1202,20 @@
     rafId = 0;
     if (isBackgrounded || document.hidden) return;
 
+    var rawGap = lastTs ? (ts - lastTs) : 16;
     if (!lastTs) lastTs = ts;
     var dt = Math.min((ts - lastTs) / 1000, 0.05);
     lastTs = ts;
+
+    // 连续掉帧自适应降 DPR（2 -> 1.5 -> 1.25），保障中低端移动 WebView 稳帧不发烫
+    if (sim.mode === 'playing' && rawGap < 120) {
+      slowFrames = rawGap > 28 ? (slowFrames + 1) : Math.max(0, slowFrames - 0.5);
+      if (slowFrames > 45 && renderer.dprCap > 1.25) {
+        renderer.dprCap = renderer.dprCap > 1.5 ? 1.5 : 1.25;
+        slowFrames = 0;
+        updateStageLayout();
+      }
+    }
 
     // Strictly freeze simulation, water-level rise & timers while paused, choosing slips, inspecting drawer or codex!
     var isFrozen = sim.mode === 'paused' || sim.mode === 'pick' || trayPaused || codexOpen;
@@ -1219,6 +1271,12 @@
       return;
     }
     if (codexOpen || trayPaused) return;
+    if (sim.mode === 'title') {
+      audio.unlock();
+      var tpt = eventToPondCoords(e);
+      sim.titleTap(tpt.x, tpt.y);
+      return;
+    }
     if (sim.mode !== 'playing' || isPlayInputLocked()) return;
     audio.unlock();
     if (activePointerId !== null) return;
@@ -1550,6 +1608,13 @@
     ensureLoopRunning();
   });
 
+  function wakeFromWebview() {
+    if (!isBackgrounded || document.hidden) return;
+    isBackgrounded = false;
+    audio.resumeFromForeground(sim.mode === 'playing');
+    ensureLoopRunning();
+  }
+
   window.addEventListener('focus', function () {
     if (!document.hidden) {
       isBackgrounded = false;
@@ -1557,6 +1622,11 @@
       ensureLoopRunning();
     }
   });
+
+  // 兜底：部分移动端内嵌 WebView 弹窗返回后只补发触摸而不补 focus，任意触碰/按键即刻唤醒
+  window.addEventListener('pointerdown', wakeFromWebview, true);
+  window.addEventListener('touchstart', wakeFromWebview, { capture: true, passive: true });
+  window.addEventListener('keydown', wakeFromWebview, true);
 
   window.addEventListener('resize', updateStageLayout);
   window.addEventListener('orientationchange', updateStageLayout);
@@ -1570,5 +1640,10 @@
   updateStageLayout();
   syncAllUI();
   renderer.render(sim, 0.016);
+  if (document.fonts && document.fonts.load) {
+    document.fonts.load('900 40px PondSong', '全塘捞活人').then(function () {
+      renderer.render(sim, 0);
+    }).catch(function () {});
+  }
   ensureLoopRunning();
 })();

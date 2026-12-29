@@ -4,6 +4,9 @@
 
   var POND_W = 360;
   var POND_H = 480;
+  var FONT_SERIF = '"PondSong", "Songti SC", "Noto Serif SC", "STSong", serif';
+  var FONT_SANS = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+  var KOI_WIDTH = [2.9, 5.8, 7.3, 7.6, 7.0, 5.9, 4.6, 3.3, 2.2];
 
   var WAVE_MOODS = [
     { top: [58, 134, 134], bot: [37, 94, 102], caustics: 0.14, mist: 0.18, rain: 0, sunset: 0, lanterns: 0, moon: 0, darkNight: false },
@@ -37,6 +40,13 @@
     this.vw = 390;
     this.vh = 844;
     this.dpr = 1;
+    this.dprCap = 2;
+    this._lastMode = 'title';
+    this.titleMap = { x: 0, y: 0, scale: 1 };
+    this._koiCoatCache = {};
+    this._bubMem = {};
+    this.causticTile = null;
+    this.causticPattern = null;
 
     // Layout metrics (computed strictly on resize, zero per-frame DOM reflow!)
     this.layout = {
@@ -345,6 +355,56 @@
     // 7. Pre-Baked Desktop Rice Vat & Woven Bamboo Basket Shell Sprites (eliminates ~100+ path calls/frame!)
     this.riceVatSprite = this._bakeRiceVatSprite();
     this.basketShellSprite = this._bakeBasketShellSprite();
+
+    // 8. One-time Pre-Baked Tileable Voronoi Water Caustics Texture (220x220)
+    this.causticTile = this._bakeCausticTile();
+    this.causticPattern = this.ctx.createPattern(this.causticTile, 'repeat');
+  };
+
+  CyberPondRender.prototype._bakeCausticTile = function () {
+    var N = 220;
+    var c = makeOffscreen(N, N);
+    var g = c.getContext('2d');
+    var im = g.createImageData(N, N);
+    var pts = [];
+    var seed = 7;
+    function r() {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    }
+    var i;
+    for (i = 0; i < 15; i++) {
+      pts.push([r() * N, r() * N]);
+    }
+    for (var y = 0; y < N; y++) {
+      for (var x = 0; x < N; x++) {
+        var a = 1e9;
+        var b = 1e9;
+        var wx = x + Math.sin((y / N) * 12.566) * 7 + Math.sin((y / N) * 25.13 + 1) * 3;
+        var wy = y + Math.sin((x / N) * 12.566) * 7 + Math.sin((x / N) * 25.13 + 2) * 3;
+        for (i = 0; i < pts.length; i++) {
+          var dx = Math.abs(wx - pts[i][0]) % N;
+          var dy = Math.abs(wy - pts[i][1]) % N;
+          if (dx > N * 0.5) dx = N - dx;
+          if (dy > N * 0.5) dy = N - dy;
+          var d = Math.sqrt(dx * dx + dy * dy);
+          if (d < a) {
+            b = a;
+            a = d;
+          } else if (d < b) {
+            b = d;
+          }
+        }
+        var k = (y * N + x) * 4;
+        var v = clamp(1 - (b - a) / 7.2, 0, 1);
+        im.data[k] = 240;
+        im.data[k + 1] = 254;
+        im.data[k + 2] = 252;
+        im.data[k + 3] = Math.round(v * v * 255);
+      }
+    }
+    g.putImageData(im, 0, 0);
+    return c;
   };
 
   CyberPondRender.prototype._bakeLotusSprite = function (isNight, hasBud) {
@@ -1516,7 +1576,7 @@
   CyberPondRender.prototype.resize = function (vw, vh, dpr, hudBottomPx) {
     this.vw = Math.max(240, Math.round(vw));
     this.vh = Math.max(240, Math.round(vh));
-    this.dpr = Math.min(dpr || 1, 2);
+    this.dpr = Math.min(dpr || 1, this.dprCap || 2);
 
     var newW = Math.round(this.vw * this.dpr);
     var newH = Math.round(this.vh * this.dpr);
@@ -1574,7 +1634,7 @@
       topClearY = Math.max(measuredHud, capsuleClear);
 
       var bottomSafe = 90;
-      var sideReserve = isWide ? Math.min(260, Math.round(this.vw * 0.22)) : 16;
+      var sideReserve = isWide ? Math.min(260, Math.round(this.vw * 0.22)) : 10;
       var availWMob = Math.max(180, this.vw - sideReserve * 2);
 
       // 2-pass curb convergence so thick tablet curbs (e.g. 15px on 768x1024) NEVER push gauge into .hud-top!
@@ -1696,6 +1756,14 @@
 
   // Returns pond coordinates + strict inPond flag (<=12px stone curb tolerance) so clicks outside pond never waste rice!
   CyberPondRender.prototype.clientToPond = function (clientX, clientY) {
+    if (this._lastMode === 'title' && this.titleMap) {
+      var tm = this.titleMap;
+      return {
+        x: (clientX - tm.x) / tm.scale,
+        y: (clientY - tm.y) / tm.scale,
+        inPond: true
+      };
+    }
     var L = this.layout;
     var tolPx = Math.min(12, Math.max(6, L.curb || 8));
     var inPond =
@@ -1731,7 +1799,243 @@
     m.moon = lerp(m.moon, target.moon, k);
   };
 
+  CyberPondRender.prototype._drawCausticLayers = function (ctx, W, H, t, alpha, scaleBoost) {
+    if (!this.causticPattern || alpha <= 0.005) return;
+    var sb = scaleBoost || 1;
+    var layers = [
+      [1.15 * sb, 4.8, 3.2, alpha],
+      [1.72 * sb, -3.6, 2.1, alpha * 0.68]
+    ];
+    ctx.fillStyle = this.causticPattern;
+    for (var i = 0; i < 2; i++) {
+      var m = layers[i];
+      var period = 220 * m[0];
+      var ox = (t * m[1] + Math.sin(t * 0.4 + i) * 8) % period;
+      var oy = (t * m[2] + Math.cos(t * 0.33 + i) * 8) % period;
+      ctx.save();
+      ctx.globalAlpha = m[3];
+      ctx.translate(ox, oy);
+      ctx.scale(m[0], m[0]);
+      ctx.fillRect(-ox / m[0] - 4, -oy / m[0] - 4, W / m[0] + 8, H / m[0] + 8);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  CyberPondRender.prototype._renderTitleScene = function (sim, dt) {
+    var ctx = this.ctx;
+    var vw = this.vw;
+    var vh = this.vh;
+    var dpr = this.dpr;
+    var t = sim.time || 0;
+
+    // 1. Full-bleed luminous celadon pond water + subtle bathymetric contours
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0f7986';
+    ctx.fillRect(0, 0, vw + 2, vh + 2);
+
+    var blobs = [
+      [0.78, 0.28, 0.58, '#0a636f', 0.58],
+      [0.16, 0.72, 0.50, '#0a636f', 0.56],
+      [0.28, 0.24, 0.24, '#3fa6ab', 0.16],
+      [0.74, 0.78, 0.22, '#3fa6ab', 0.14]
+    ];
+    for (var b = 0; b < blobs.length; b++) {
+      var bl = blobs[b];
+      var R = bl[2] * Math.min(vw, vh * 0.66);
+      ctx.globalAlpha = bl[4];
+      ctx.fillStyle = bl[3];
+      ctx.beginPath();
+      for (var i = 0; i <= 54; i++) {
+        var a = (i / 54) * Math.PI * 2;
+        var rad = R * (1 + 0.15 * Math.sin(a * 3 + t * 0.24 + b) + 0.08 * Math.sin(a * 5 - t * 0.32 + b * 2));
+        var px = bl[0] * vw + Math.cos(a) * rad;
+        var py = bl[1] * vh + Math.sin(a) * rad * 0.86;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 2. Tileable Voronoi water caustics shimmering across the entire viewport
+    this._drawCausticLayers(ctx, vw, vh, t, 0.15, Math.max(0.85, Math.min(1.5, Math.min(vw, vh) / 420)));
+
+    // 3. Calligraphic sunken water typography ("全塘捞活人" + "赛博打窝" + vermilion chop) — fish swim OVER the lettering!
+    var wide = vw >= vh && vw >= 600;
+    var titleChars = '全塘捞活人';
+    var subChars = '赛博打窝';
+    ctx.save();
+    ctx.fillStyle = '#fdf6ea';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (wide) {
+      var isShortW = vh <= 520;
+      var fsW = Math.round(Math.min(isShortW ? 88 : 132, vw * 0.112, vh * (isShortW ? 0.21 : 0.20)));
+      var baseY = isShortW ? vh * 0.27 : vh * 0.34;
+      ctx.font = '900 ' + fsW + 'px ' + FONT_SERIF;
+      ctx.globalAlpha = 0.94;
+      for (var wi = 0; wi < 5; wi++) {
+        ctx.fillText(titleChars[wi], vw * 0.5 + (wi - 2) * fsW * 1.07, baseY);
+      }
+      var subFs = Math.max(18, Math.round(fsW * 0.21));
+      ctx.font = '900 ' + subFs + 'px ' + FONT_SERIF;
+      ctx.textAlign = 'left';
+      ctx.globalAlpha = 0.90;
+      ctx.fillText(subChars, vw * 0.5 - fsW * 2.52, baseY - fsW * 0.72);
+
+      // Small vermilion chop seal on top-right of title
+      var sealX = vw * 0.5 + fsW * 2.46;
+      var sealY = baseY - fsW * 0.72;
+      var sealSz = Math.max(24, Math.round(subFs * 1.3));
+      ctx.save();
+      ctx.translate(sealX, sealY);
+      ctx.rotate(-0.08);
+      ctx.fillStyle = 'rgba(220, 61, 27, 0.88)';
+      ctx.fillRect(-sealSz * 0.5, -sealSz * 0.5, sealSz, sealSz);
+      ctx.strokeStyle = 'rgba(253, 246, 234, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-sealSz * 0.5 + 2.5, -sealSz * 0.5 + 2.5, sealSz - 5, sealSz - 5);
+      ctx.fillStyle = '#fdf6ea';
+      ctx.font = '900 ' + Math.round(sealSz * 0.44) + 'px ' + FONT_SERIF;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('清塘', 0, 1);
+      ctx.restore();
+    } else {
+      // Portrait / Tablet poster vertical calligraphy
+      var dockReserve = vh <= 700 ? 286 : 318;
+      var topPad = vh <= 700 ? 52 : 66;
+      var availTitleH = Math.max(200, vh - dockReserve - topPad);
+      var fsP = Math.round(Math.min(104, availTitleH / 5.15, vw * 0.24));
+      var colX = vw * 0.43;
+      var startY = topPad + fsP * 0.52;
+      ctx.font = '900 ' + fsP + 'px ' + FONT_SERIF;
+      ctx.globalAlpha = 0.95;
+      for (var pi = 0; pi < 5; pi++) {
+        ctx.fillText(titleChars[pi], colX, startY + pi * fsP * 1.02);
+      }
+      var subFsP = Math.max(17, Math.round(fsP * 0.24));
+      var subX = colX + fsP * 0.5 + subFsP * 1.05;
+      ctx.font = '900 ' + subFsP + 'px ' + FONT_SERIF;
+      ctx.globalAlpha = 0.92;
+      for (var si = 0; si < 4; si++) {
+        ctx.fillText(subChars[si], subX, startY - fsP * 0.26 + si * (subFsP * 1.18));
+      }
+      // Small vermilion chop seal below "赛博打窝"
+      var sSzP = Math.max(24, Math.round(subFsP * 1.24));
+      var sYP = startY - fsP * 0.26 + 4 * (subFsP * 1.18) + sSzP * 0.35;
+      ctx.save();
+      ctx.translate(subX, sYP);
+      ctx.rotate(-0.07);
+      ctx.fillStyle = 'rgba(220, 61, 27, 0.90)';
+      ctx.fillRect(-sSzP * 0.5, -sSzP * 0.5, sSzP, sSzP);
+      ctx.strokeStyle = 'rgba(253, 246, 234, 0.85)';
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(-sSzP * 0.5 + 2.2, -sSzP * 0.5 + 2.2, sSzP - 4.4, sSzP - 4.4);
+      ctx.fillStyle = '#fdf6ea';
+      ctx.font = '900 ' + Math.round(sSzP * 0.42) + 'px ' + FONT_SERIF;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('清塘', 0, 1);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 4. Map 360x480 live attract pond uniformly across the open water canvas so koi glide right over the title!
+    var mapScale = wide
+      ? Math.min((vw * 0.88) / POND_W, (vh * 0.82) / POND_H)
+      : Math.min((vw * 0.96) / POND_W, (vh * 0.72) / POND_H);
+    var mapX = (vw - POND_W * mapScale) * 0.5;
+    var mapY = wide
+      ? Math.max(8, (vh - POND_H * mapScale) * 0.22)
+      : Math.max(18, (vh - POND_H * mapScale) * 0.16);
+    this.titleMap = { x: mapX, y: mapY, scale: mapScale };
+
+    ctx.save();
+    ctx.setTransform(dpr * mapScale, 0, 0, dpr * mapScale, dpr * mapX, dpr * mapY);
+    this._drawRipples(ctx, sim);
+    this._drawVortices(ctx, sim);
+    this._drawBaits(ctx, sim);
+    this._drawEntities(ctx, sim);
+    this._drawSwipeStroke(ctx, sim);
+    this._drawParticlesAndFlyingProps(ctx, sim);
+    ctx.restore();
+
+    // 5. Framing floating lotus pads & blossoms gently swaying along viewport edges (never blocking top-right capsule!)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var pads = wide
+      ? [
+        [-14, vh * 0.36, 62, 0.4, false],
+        [vw + 12, vh * 0.36, 74, 2.3, true],
+        [vw * 0.08, vh - 16, 76, 1.1, true],
+        [vw * 0.92, vh - 18, 68, 3.8, true],
+        [vw * 0.64, -18, 42, 4.9, false]
+      ]
+      : [
+        [-16, vh * 0.28, 48, 0.6, false],
+        [vw + 8, vh * 0.24, 56, 2.5, true],
+        [vw + 18, vh * 0.58, 44, 4.1, false],
+        [-12, vh - 26, 68, 1.3, true],
+        [vw - 22, vh - 14, 58, 3.6, false]
+      ];
+    for (var lp = 0; lp < pads.length; lp++) {
+      var pd = pads[lp];
+      var lx = pd[0] + Math.sin(t * 0.35 + lp) * 3.5;
+      var ly = pd[1] + Math.cos(t * 0.28 + lp * 1.7) * 3.5;
+      var lr = pd[2];
+      var la = pd[3] + Math.sin(t * 0.22 + lp) * 0.05;
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = '#052b32';
+      ctx.beginPath();
+      ctx.arc(lx + 6, ly + 11, lr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = lp % 2 === 0 ? '#1f6b46' : '#2c7e52';
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.arc(lx, ly, lr, la + 0.2, la + 6.08);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = lp % 2 === 0 ? '#2f8656' : '#1f6b46';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (var vk = 1; vk < 9; vk++) {
+        var va = la + 0.2 + vk * 0.653;
+        ctx.moveTo(lx + Math.cos(va) * 6, ly + Math.sin(va) * 6);
+        ctx.lineTo(lx + Math.cos(va) * lr * 0.85, ly + Math.sin(va) * lr * 0.85);
+      }
+      ctx.stroke();
+      if (pd[4]) {
+        var fx = lx - lr * 0.32;
+        var fy = ly - lr * 0.08;
+        for (var pk = 0; pk < 8; pk++) {
+          var pa = pk * 0.785 + 0.2;
+          ctx.fillStyle = pk % 2 === 0 ? '#fbd9d2' : '#f5b2af';
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.rotate(pa);
+          ctx.beginPath();
+          ctx.ellipse(lr * 0.19, 0, lr * 0.19, lr * 0.085, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = '#f2b63c';
+        ctx.beginPath();
+        ctx.arc(fx, fy, lr * 0.085, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
+
   CyberPondRender.prototype.render = function (sim, dt) {
+    this._lastMode = sim.mode;
+    if (sim.mode === 'title') {
+      this._renderTitleScene(sim, dt || 0.016);
+      return;
+    }
     this._updateMood(sim.wave, dt || 0.016);
     var ctx = this.ctx;
     var L = this.layout;
@@ -1808,7 +2112,9 @@
     }
 
     // UI/Overlay Pond Layer (strictly AFTER Polaroid capture!)
+    this._drawSpeechBubbles(ctx, sim, dt || 0.016);
     this._drawFloatingTexts(ctx, sim);
+    this._drawLivePersonaBanner(ctx, sim);
     this._drawOnboardingGuide(ctx, sim);
     this._drawHoverAndCursor(ctx, sim);
     this._drawWaveClimaxOverlay(ctx, sim);
@@ -1861,19 +2167,10 @@
       ctx.globalAlpha = 1;
     }
 
-    // Shimmering dancing caustic rings
+    // Tileable Voronoi water caustics (replaces old ellipse rings with realistic dual-layer refraction mesh!)
     if (m.caustics > 0.02 || sim.feverTimer > 0) {
-      var ca = sim.feverTimer > 0 ? 0.28 : m.caustics;
-      ctx.strokeStyle = sim.feverTimer > 0 ? 'rgba(255, 224, 118, ' + ca.toFixed(3) + ')' : 'rgba(220, 252, 248, ' + ca.toFixed(3) + ')';
-      ctx.lineWidth = 1.4;
-      for (var c = 0; c < 6; c++) {
-        var cx = ((c * 73 + t * (9 + c * 2)) % (POND_W + 60)) - 30;
-        var cy = ((c * 97 + Math.sin(t * 0.7 + c) * 28) % POND_H);
-        var cr = 20 + Math.sin(t * 1.4 + c * 1.7) * 8;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, cr, cr * 0.68, t * 0.2 + c, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      var ca = sim.feverTimer > 0 ? 0.22 : Math.min(0.18, m.caustics * 0.68);
+      this._drawCausticLayers(ctx, POND_W, POND_H, t, ca, 0.72);
     }
 
     // W1 Morning Mist soft veil
@@ -2009,27 +2306,45 @@
       ctx.restore();
     }
 
-    // W6 Serene Silver Full-Moon Reflection
+    // W6 Serene Silver-Gold Shattered Full-Moon Reflection (upper intact orb, lower ripples sliced into shimmering strips!)
     if (m.moon > 0.04) {
       ctx.save();
       ctx.globalAlpha = m.moon;
       var mx = POND_W * 0.5;
-      var my = 128;
-      var mHalo = 148 + beat * 12;
+      var my = 148;
+      var mR = 54;
+      var mHalo = 166 + beat * 14;
       ctx.drawImage(this.sprites.moonGlow, mx - mHalo * 0.5, my - mHalo * 0.5, mHalo, mHalo);
-      ctx.fillStyle = 'rgba(244, 250, 255, 0.36)';
+
+      ctx.fillStyle = '#f3e2ae';
+      ctx.globalAlpha = m.moon * 0.52;
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(mx, my, 33, 0, Math.PI * 2);
+      ctx.rect(0, my - mR - 6, POND_W, mR * 1.15 + 6);
+      ctx.clip();
+      ctx.beginPath();
+      for (var mi = 0; mi <= 64; mi++) {
+        var mq = (mi / 64) * Math.PI * 2;
+        var mpx = mx + Math.cos(mq) * mR + Math.sin(mq * 9 + t * 1.6) * 1.2;
+        var mpy = my + Math.sin(mq) * mR;
+        if (mi === 0) ctx.moveTo(mpx, mpy);
+        else ctx.lineTo(mpx, mpy);
+      }
+      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(240, 249, 255, 0.38)';
-      ctx.lineWidth = 1.6;
-      for (var s = 0; s < 5; s++) {
-        var sy = my - 18 + s * 11;
-        var sw = 24 - Math.abs(s - 2) * 5 + Math.sin(t * 3 + s) * 4;
+      ctx.restore();
+
+      var strips = 16;
+      for (var ms = 0; ms < strips; ms++) {
+        var u = 0.16 + ((ms + 0.5) / strips) * 0.92;
+        var half = Math.sqrt(Math.max(0.02, 1 - u * u)) * mR;
+        var off = Math.sin(t * 1.4 + ms * 1.65) * (u - 0.1) * 14;
+        var sh = (mR * 0.92) / strips;
+        var th = sh * (1.02 - u * 0.62);
+        half *= 1 - (u - 0.13) * 0.28 * (1 + Math.sin(t * 0.95 + ms * 2.2));
         ctx.beginPath();
-        ctx.moveTo(mx - sw, sy);
-        ctx.lineTo(mx + sw, sy);
-        ctx.stroke();
+        ctx.ellipse(mx + off, my + u * mR, Math.max(2, half), Math.max(0.8, th * 0.5 + 0.5), 0, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -2663,12 +2978,141 @@
     ctx.restore();
   };
 
+  CyberPondRender.prototype._getKoiCoat = function (seed, coatType, isDragon) {
+    var key = (isDragon ? 'D_' : ('C' + (coatType % 5) + '_')) + (seed || 17);
+    if (this._koiCoatCache[key]) return this._koiCoatCache[key];
+    var s = ((seed || 17) * 9301 + 49297) % 2147483647;
+    function r() {
+      s = (s * 16807 + 11) % 2147483647;
+      return (s & 0xfffffff) / 0x10000000;
+    }
+    var WHITE = '#fdf6ea';
+    var RED = '#e0401d';
+    var INK = '#1d2029';
+    var GOLD = '#f2a62c';
+    var c = { base: WHITE, fin: WHITE, blobs: [] };
+    function addBlob(col, idx, side, w, h) {
+      var pts = [];
+      for (var j = 0; j < 10; j++) {
+        var a = (j / 10) * Math.PI * 2;
+        var m = 0.78 + r() * 0.42;
+        pts.push([idx + Math.cos(a) * w * m, side + Math.sin(a) * h * m]);
+      }
+      c.blobs.push({ col: col, pts: pts });
+    }
+    if (isDragon) {
+      c.base = '#ffd447';
+      c.fin = '#fff3b5';
+      addBlob('#ff7b1a', 1.1, 0, 1.0, 0.72);
+      addBlob('#ff6b1a', 3.7, 0, 1.45, 0.78);
+      addBlob('#ff8f1a', 6.3, 0, 1.1, 0.65);
+      addBlob('#fff4bd', 2.4, 0, 0.7, 0.45);
+    } else {
+      var kind = coatType % 5;
+      if (kind === 0) { // 红白 Kohaku
+        addBlob(RED, 0.9 + r() * 0.5, r() * 0.4 - 0.2, 1.15, 0.92);
+        addBlob(RED, 3.4 + r() * 0.6, r() * 0.7 - 0.35, 1.35 + r() * 0.4, 1.05);
+        addBlob(RED, 6.3 + r() * 0.5, r() * 0.6 - 0.3, 0.85 + r() * 0.35, 0.88);
+      } else if (kind === 1) { // 大正三色 Sanke
+        addBlob(RED, 1.0 + r() * 0.4, 0, 1.0, 0.9);
+        addBlob(RED, 4.1 + r() * 0.8, r() * 0.7 - 0.35, 1.35, 1.0);
+        for (var i = 0; i < 4; i++) {
+          addBlob(INK, 2.0 + i * 1.45 + r() * 0.5, r() * 1.2 - 0.6, 0.3 + r() * 0.22, 0.34);
+        }
+      } else if (kind === 2) { // 丹顶 Tancho
+        addBlob(RED, 1.15, 0, 0.76, 0.66);
+      } else if (kind === 3) { // 昭和 Showa
+        c.base = INK;
+        c.fin = '#5a6072';
+        addBlob(RED, 1.1 + r() * 0.4, r() * 0.5 - 0.25, 1.05, 0.84);
+        addBlob(WHITE, 2.9 + r() * 0.4, r() * 0.9 - 0.45, 0.82, 0.82);
+        addBlob(RED, 4.6 + r() * 0.4, r() * 0.9 - 0.45, 1.02, 0.84);
+        addBlob(WHITE, 6.4, r() * 0.8 - 0.4, 0.72, 0.8);
+      } else { // 山吹黄金 Yamabuki
+        c.base = GOLD;
+        c.fin = '#ffe299';
+        addBlob('#ffc857', 2.6, 0, 1.9, 0.52);
+        addBlob('#ffc857', 5.3, 0, 1.3, 0.42);
+      }
+    }
+    this._koiCoatCache[key] = c;
+    return c;
+  };
+
+  CyberPondRender.prototype._drawSmoothPoly = function (ctx, pts) {
+    var n = pts.length;
+    if (n < 3) return;
+    var m0 = (pts[n - 1][0] + pts[0][0]) * 0.5;
+    var m1 = (pts[n - 1][1] + pts[0][1]) * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(m0, m1);
+    for (var i = 0; i < n; i++) {
+      var q = pts[(i + 1) % n];
+      ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + q[0]) * 0.5, (pts[i][1] + q[1]) * 0.5);
+    }
+    ctx.closePath();
+  };
+
+  CyberPondRender.prototype._drawKoiBodyPath = function (ctx, sp, scale) {
+    var L = [];
+    var R = [];
+    var h = sp[0];
+    L.push([h.x + h.tx * 4.5 * scale, h.y + h.ty * 4.5 * scale]);
+    for (var i = 0; i < 9; i++) {
+      var w = KOI_WIDTH[i] * scale;
+      L.push([sp[i].x + sp[i].nx * w, sp[i].y + sp[i].ny * w]);
+      R.push([sp[i].x - sp[i].nx * w, sp[i].y - sp[i].ny * w]);
+    }
+    for (var j = R.length - 1; j >= 0; j--) L.push(R[j]);
+    this._drawSmoothPoly(ctx, L);
+  };
+
+  CyberPondRender.prototype._drawKoiTail = function (ctx, sp, phase, len, scale) {
+    var a = sp[8];
+    var e = sp[10];
+    var sway = Math.sin(phase - 6.4) * 4.4 * scale;
+    var bx = -e.tx;
+    var by = -e.ty;
+    var L = len * scale;
+    for (var s = -1; s <= 1; s += 2) {
+      var ex = e.x + bx * L + e.nx * (s * 7.6 * scale + sway);
+      var ey = e.y + by * L + e.ny * (s * 7.6 * scale + sway);
+      ctx.beginPath();
+      ctx.moveTo(a.x + a.nx * s * 1.9 * scale, a.y + a.ny * s * 1.9 * scale);
+      ctx.quadraticCurveTo(e.x + e.nx * s * 9.5 * scale, e.y + e.ny * s * 9.5 * scale, ex, ey);
+      ctx.quadraticCurveTo(
+        e.x + bx * L * 0.55 + e.nx * (s * 1.3 * scale + sway * 0.6),
+        e.y + by * L * 0.55 + e.ny * (s * 1.3 * scale + sway * 0.6),
+        e.x + bx * 3.2 * scale,
+        e.y + by * 3.2 * scale
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+
+  CyberPondRender.prototype._drawKoiFinFan = function (ctx, q, side, off, len, spread, w, scale) {
+    var x = q.x + q.nx * side * off * scale;
+    var y = q.y + q.ny * side * off * scale;
+    var ax = -q.tx * Math.cos(spread) + q.nx * side * Math.sin(spread);
+    var ay = -q.ty * Math.cos(spread) + q.ny * side * Math.sin(spread);
+    var L = len * scale;
+    var W = w * scale;
+    ctx.beginPath();
+    ctx.moveTo(x + q.tx * 2 * scale, y + q.ty * 2 * scale);
+    ctx.quadraticCurveTo(x + ax * L * 0.6 + ay * W * side, y + ay * L * 0.6 - ax * W * side, x + ax * L, y + ay * L);
+    ctx.quadraticCurveTo(x + ax * L * 0.55 - ay * W * side, y + ay * L * 0.55 + ax * W * side, x - q.tx * 2.5 * scale, y - q.ty * 2.5 * scale);
+    ctx.closePath();
+    ctx.fill();
+  };
+
   CyberPondRender.prototype._drawRealKoi = function (ctx, e, t, lotusCorners, sim) {
+    var isTitle = !!(sim && sim.mode === 'title');
     var alpha = e.diveTimer > 0 ? 0.34 : 1.0;
 
     // Check if desktop mouse cursor is inside this Koi's generous magnetic scoop hitbox
     var isMagnetHovered = false;
-    if (sim && sim.mode === 'playing' && sim.hoverPond && sim.hoverPond.active && e.diveTimer <= 0 && (e.cleanSolo || e.shieldTimer > 0)) {
+    if (!isTitle && sim && sim.mode === 'playing' && sim.hoverPond && sim.hoverPond.active && e.diveTimer <= 0 && (e.cleanSolo || e.shieldTimer > 0)) {
       var magR = (e.isDragonKoi || sim.hasResonance('R_S1_S6')) ? 66 : 56;
       var hdx = sim.hoverPond.x - e.x;
       var hdy = sim.hoverPond.y - e.y;
@@ -2679,7 +3123,7 @@
 
     // Check if peacefully peeking near a corner lotus pad!
     var nearLotus = false;
-    if (e.cleanSolo && e.diveTimer <= 0 && lotusCorners) {
+    if (!isTitle && e.cleanSolo && e.diveTimer <= 0 && lotusCorners) {
       for (var lc = 0; lc < lotusCorners.length; lc++) {
         var dxL = e.x - lotusCorners[lc].x;
         var dyL = e.y - lotusCorners[lc].y;
@@ -2693,7 +3137,7 @@
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    if (e.diveTimer <= 0) {
+    if (!isTitle && e.diveTimer <= 0) {
       if (e.shieldTimer > 0) {
         ctx.drawImage(this.sprites.goldGlow, e.x - 40, e.y - 40, 80, 80);
         ctx.save();
@@ -2815,100 +3259,151 @@
       }
     }
 
-    ctx.fillStyle = 'rgba(11, 34, 42, 0.32)';
-    ctx.beginPath();
-    ctx.ellipse(e.x + 2, e.y + 5, 16, 8, e.angle, 0, Math.PI * 2);
-    ctx.fill();
-
-    var tailPt = e.spine.length >= 5 ? e.spine[4] : { x: e.x - Math.cos(e.angle) * 20, y: e.y - Math.sin(e.angle) * 20 };
-    var tailPrev = e.spine.length >= 4 ? e.spine[3] : { x: e.x, y: e.y };
-    var tailAng = Math.atan2(tailPt.y - tailPrev.y, tailPt.x - tailPrev.x);
-    var flutter = Math.sin(t * 10 + e.phase) * 0.22;
-
-    ctx.save();
-    ctx.translate(tailPt.x, tailPt.y);
-    ctx.rotate(tailAng + flutter);
-    ctx.fillStyle = e.isDragonKoi ? 'rgba(255, 240, 152, 0.78)' : 'rgba(255, 224, 132, 0.72)';
-    ctx.strokeStyle = '#ff6b1a';
-    ctx.lineWidth = 1.1;
-    var forks = [-0.52, 0, 0.52];
-    for (var fk = 0; fk < 3; fk++) {
-      ctx.save();
-      ctx.rotate(forks[fk]);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(9, -3.6, 17, 0);
-      ctx.quadraticCurveTo(9, 3.6, 0, 0);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+    // 11-segment flexible organic spine Koi renderer (Kohaku / Sanke / Tancho / Showa / Yamabuki / Imperial Dragon)
+    var kScale = e.isDragonKoi ? 1.24 : (isTitle ? 1.22 : 1.0);
+    var srcPts = e.spine;
+    var sp = [];
+    var spd = Math.hypot(e.vx || 0, e.vy || 0);
+    var swPhase = (e.phase || 0) * 0.72;
+    var amp = (1.45 + Math.min(3.8, spd * 0.032)) * kScale;
+    var pi;
+    for (pi = 0; pi < 11; pi++) {
+      var curP = (srcPts && srcPts.length > pi)
+        ? srcPts[pi]
+        : { x: e.x - Math.cos(e.angle) * pi * 4.2, y: e.y - Math.sin(e.angle) * pi * 4.2 };
+      var prevP = (srcPts && srcPts.length > Math.max(0, pi - 1))
+        ? srcPts[Math.max(0, pi - 1)]
+        : { x: e.x - Math.cos(e.angle) * Math.max(0, pi - 1) * 4.2, y: e.y - Math.sin(e.angle) * Math.max(0, pi - 1) * 4.2 };
+      var nextP = (srcPts && srcPts.length > Math.min(10, pi + 1))
+        ? srcPts[Math.min(10, pi + 1)]
+        : { x: e.x - Math.cos(e.angle) * Math.min(10, pi + 1) * 4.2, y: e.y - Math.sin(e.angle) * Math.min(10, pi + 1) * 4.2 };
+      var tdx = prevP.x - nextP.x;
+      var tdy = prevP.y - nextP.y;
+      var td = Math.hypot(tdx, tdy) || 1;
+      tdx /= td;
+      tdy /= td;
+      var u = pi / 10;
+      var off = Math.sin(swPhase - pi * 0.62) * amp * (0.10 + u * u * 1.48);
+      sp.push({ x: curP.x - tdy * off, y: curP.y + tdx * off, tx: tdx, ty: tdy, nx: -tdy, ny: tdx });
     }
+
+    function bodyAt(idx, side) {
+      var k = clamp(idx, 0, 9.99);
+      var n = Math.floor(k);
+      var fr = k - n;
+      var a0 = sp[n];
+      var b0 = sp[n + 1] || a0;
+      var w0 = KOI_WIDTH[Math.min(8, n)];
+      var w1 = KOI_WIDTH[Math.min(8, n + 1)];
+      var w = (w0 + (w1 - w0) * fr) * side * kScale;
+      return [
+        a0.x + (b0.x - a0.x) * fr + (a0.nx + (b0.nx - a0.nx) * fr) * w,
+        a0.y + (b0.y - a0.y) * fr + (a0.ny + (b0.ny - a0.ny) * fr) * w
+      ];
+    }
+
+    // Offset deep water shadow
+    ctx.save();
+    ctx.translate(4.8 * kScale, 9.2 * kScale);
+    ctx.globalAlpha = alpha * 0.25;
+    ctx.fillStyle = '#052a32';
+    this._drawKoiBodyPath(ctx, sp, kScale);
+    ctx.fill();
+    this._drawKoiTail(ctx, sp, swPhase, 17, kScale);
     ctx.restore();
 
-    var radii = [7.8, 7.2, 5.8, 4.2, 2.6];
-    for (var s = e.spine.length - 1; s >= 0; s--) {
-      var pt = e.spine[s];
-      var r = radii[s] * (e.isDragonKoi ? 1.22 : 1.0);
-      ctx.fillStyle = e.isDragonKoi
-        ? (s % 2 === 0 ? '#ffd84d' : '#ff8c1a')
-        : (s === 0 || s === 2 ? '#ff6b1a' : '#ffd147');
-      ctx.strokeStyle = '#6b2009';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      if (s === 0) ctx.stroke();
-      if (s <= 2) {
-        ctx.fillStyle = 'rgba(255, 253, 238, 0.45)';
-        ctx.beginPath();
-        ctx.arc(pt.x - 1.5, pt.y - 1.5, r * 0.34, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    var coat = this._getKoiCoat(e.koiSeed || e.id || 17, e.koiCoat || 0, !!e.isDragonKoi);
+
+    // Translucent pectoral/pelvic fins & dual-layered forked tail
+    var flap = Math.sin(swPhase * 0.55) * 0.16;
+    ctx.fillStyle = coat.fin;
+    ctx.globalAlpha = alpha * 0.64;
+    for (var side = -1; side <= 1; side += 2) {
+      this._drawKoiFinFan(ctx, sp[2], side, 5.8, 14.5, 0.94 + flap * side, 5.6, kScale);
+      this._drawKoiFinFan(ctx, sp[5], side, 5.0, 7.8, 0.72 - flap * side, 3.2, kScale);
     }
+    ctx.globalAlpha = alpha * 0.74;
+    this._drawKoiTail(ctx, sp, swPhase, 19.5, kScale);
+    ctx.globalAlpha = alpha * 0.50;
+    this._drawKoiTail(ctx, sp, swPhase, 11.2, kScale);
+    ctx.globalAlpha = alpha;
 
+    // Clipped organic body silhouette + traditional patterned blobs + dorsal water sheen
     ctx.save();
-    ctx.translate(e.x, e.y);
-    ctx.rotate(e.angle);
-
-    var finWag = Math.sin(t * (e.cleanSolo ? 7 : 18) + e.phase) * 0.28;
-    ctx.fillStyle = 'rgba(255, 234, 162, 0.80)';
-    ctx.beginPath();
-    ctx.ellipse(-2, -9, 6.8, 3.2, -0.7 + finWag, 0, Math.PI * 2);
+    this._drawKoiBodyPath(ctx, sp, kScale);
+    ctx.fillStyle = coat.base;
     ctx.fill();
+    ctx.clip();
+    for (var bi = 0; bi < coat.blobs.length; bi++) {
+      var bl = coat.blobs[bi];
+      var mapped = [];
+      for (var bj = 0; bj < bl.pts.length; bj++) {
+        mapped.push(bodyAt(bl.pts[bj][0], bl.pts[bj][1]));
+      }
+      this._drawSmoothPoly(ctx, mapped);
+      ctx.fillStyle = bl.col;
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+    ctx.lineWidth = 1.6 * kScale;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.ellipse(-2, 9, 6.8, 3.2, 0.7 - finWag, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = e.isDragonKoi ? '#fff4b0' : '#ffd147';
-    ctx.lineWidth = e.isDragonKoi ? 1.8 : 1.2;
-    var wLen = e.isDragonKoi ? 14 : 7;
-    ctx.beginPath();
-    ctx.moveTo(6, -3);
-    ctx.quadraticCurveTo(6 + wLen * 0.6, -7, 6 + wLen, -4 - Math.sin(t * 8) * 2);
-    ctx.moveTo(6, 3);
-    ctx.quadraticCurveTo(6 + wLen * 0.6, 7, 6 + wLen, 4 + Math.sin(t * 8) * 2);
+    for (var hi = 2; hi < 8; hi++) {
+      var hp = bodyAt(hi, 0.34);
+      if (hi === 2) ctx.moveTo(hp[0], hp[1]);
+      else ctx.lineTo(hp[0], hp[1]);
+    }
     ctx.stroke();
+    ctx.restore();
 
-    var eyeR = (!e.cleanSolo && e.diveTimer <= 0) ? 2.8 : 2.2;
-    ctx.fillStyle = '#fffdf4';
-    ctx.beginPath();
-    ctx.arc(4.5, -3.5, eyeR, 0, Math.PI * 2);
-    ctx.arc(4.5, 3.5, eyeR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#1b2224';
-    ctx.beginPath();
-    ctx.arc(5.1, -3.5, (!e.cleanSolo && e.diveTimer <= 0) ? 0.95 : 1.15, 0, Math.PI * 2);
-    ctx.arc(5.1, 3.5, (!e.cleanSolo && e.diveTimer <= 0) ? 0.95 : 1.15, 0, Math.PI * 2);
-    ctx.fill();
+    // Subtle crisp outline on body for high legibility over celadon water
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.34;
+    ctx.strokeStyle = coat.base === '#1d2029' ? '#fdf6ea' : '#3a1b0e';
+    ctx.lineWidth = 0.85;
+    this._drawKoiBodyPath(ctx, sp, kScale);
+    ctx.stroke();
+    ctx.restore();
+
+    // Eyes & whiskers anchored to spine head
+    var darkCoat = coat.base === '#1d2029';
+    var eRad = (!isTitle && !e.cleanSolo && e.diveTimer <= 0) ? 1.85 * kScale : 1.4 * kScale;
+    ctx.fillStyle = darkCoat ? '#fdf6ea' : '#1b2224';
+    for (var es = -1; es <= 1; es += 2) {
+      var ep = bodyAt(0.55, es * 0.86);
+      ctx.beginPath();
+      ctx.arc(ep[0], ep[1], eRad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    var headSp = sp[0];
+    ctx.strokeStyle = e.isDragonKoi ? '#fff6bd' : coat.fin;
+    ctx.lineWidth = (e.isDragonKoi ? 1.45 : 1.0) * kScale;
+    ctx.lineCap = 'round';
+    var wMul = e.isDragonKoi ? 1.45 : 1.0;
+    for (var ws = -1; ws <= 1; ws += 2) {
+      var ww = Math.sin(swPhase * 0.65 + ws) * 1.4 * kScale;
+      var mxw = headSp.x + headSp.tx * 3.1 * kScale + headSp.nx * ws * 2.0 * kScale;
+      var myw = headSp.y + headSp.ty * 3.1 * kScale + headSp.ny * ws * 2.0 * kScale;
+      ctx.beginPath();
+      ctx.moveTo(mxw, myw);
+      ctx.quadraticCurveTo(
+        mxw + headSp.tx * 3.8 * wMul * kScale + headSp.nx * ws * 3.4 * wMul * kScale,
+        myw + headSp.ty * 3.8 * wMul * kScale + headSp.ny * ws * 3.4 * wMul * kScale,
+        mxw + headSp.tx * 4.2 * wMul * kScale + headSp.nx * (ws * 6.0 * wMul * kScale + ww),
+        myw + headSp.ty * 4.2 * wMul * kScale + headSp.ny * (ws * 6.0 * wMul * kScale + ww)
+      );
+      ctx.stroke();
+    }
 
     if (nearLotus) {
       ctx.fillStyle = 'rgba(255, 130, 148, 0.56)';
-      ctx.beginPath();
-      ctx.arc(2.5, -5.2, 1.8, 0, Math.PI * 2);
-      ctx.arc(2.5, 5.2, 1.8, 0, Math.PI * 2);
-      ctx.fill();
+      for (var bs = -1; bs <= 1; bs += 2) {
+        var bp = bodyAt(1.1, bs * 0.72);
+        ctx.beginPath();
+        ctx.arc(bp[0], bp[1], 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    ctx.restore();
 
     // Shy peaceful twinkle sparkle when peeking near corner lotus!
     if (nearLotus) {
@@ -2933,7 +3428,7 @@
     }
 
     // Rhythmic bouncing cartoon sweat-drop with specular gleam when crowded!
-    if (!e.cleanSolo && e.diveTimer <= 0) {
+    if (!isTitle && !e.cleanSolo && e.diveTimer <= 0) {
       var dripCycle = (e.sweatPhase * 0.35) % 1;
       var swY = e.y - 21 + dripCycle * 9;
       var swAlpha = dripCycle > 0.75 ? (1 - dripCycle) * 4 : 1;
@@ -3183,7 +3678,7 @@
       ctx.restore();
     }
 
-    if (e.fakeState === 'disguised') {
+    if (e.fakeState === 'disguised' && !(e.sayTimer > 0 && e.say)) {
       ctx.save();
       var tagY = e.y - 23;
       ctx.fillStyle = 'rgba(246, 239, 224, 0.92)';
@@ -3192,7 +3687,7 @@
       ctx.fillRect(e.x - 11, tagY - 7, 22, 13);
       ctx.strokeRect(e.x - 11, tagY - 7, 22, 13);
       ctx.fillStyle = '#c43726';
-      ctx.font = '900 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = '900 9.5px ' + FONT_SANS;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('伪?', e.x, tagY);
@@ -3202,17 +3697,17 @@
       ctx.fillStyle = '#fffdf4';
       ctx.strokeStyle = '#c43726';
       ctx.lineWidth = 2.6;
-      ctx.font = '900 14px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = '900 14px ' + FONT_SANS;
       ctx.textAlign = 'center';
       ctx.strokeText('O_O 米?!', e.x, e.y - 23);
       ctx.fillText('O_O 米?!', e.x, e.y - 23);
       ctx.restore();
-    } else if (e.fakeState === 'mocking') {
+    } else if (e.fakeState === 'mocking' && !(e.sayTimer > 0 && e.say)) {
       ctx.save();
       ctx.fillStyle = '#ffe585';
       ctx.strokeStyle = '#1b2224';
       ctx.lineWidth = 2.4;
-      ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = '900 12px ' + FONT_SANS;
       ctx.textAlign = 'center';
       ctx.strokeText('略略略~', e.x, e.y - 21);
       ctx.fillText('略略略~', e.x, e.y - 21);
@@ -4279,6 +4774,182 @@
     }
   };
 
+  // 防重叠防抖 AI 味伪人聊天气泡（逗号优先折行 + 5 轮 AABB 排重 + 平滑跟随 + 鱼嘴尖尾）
+  CyberPondRender.prototype._drawSpeechBubbles = function (ctx, sim, dt) {
+    if (!sim || sim.mode !== 'playing') {
+      this._bubMem = {};
+      return;
+    }
+    var list = [];
+    var i, j, n;
+    ctx.save();
+    ctx.font = '700 11px ' + FONT_SANS;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    function foldLine(text) {
+      if (ctx.measureText(text).width <= 106) return [text];
+      var ci = text.indexOf('，');
+      var cut = (ci > 1 && ci < text.length - 2) ? (ci + 1) : Math.ceil(text.length * 0.5);
+      return [text.slice(0, cut).replace(/，$/, ''), text.slice(cut)];
+    }
+
+    for (i = 0; i < sim.entities.length; i++) {
+      var f = sim.entities[i];
+      if (!f.alive || !(f.sayTimer > 0) || !f.say) continue;
+      var ln = foldLine(f.say);
+      var tw = 0;
+      for (j = 0; j < ln.length; j++) tw = Math.max(tw, ctx.measureText(ln[j]).width);
+      var bw = Math.ceil(tw) + 16;
+      var bh = ln.length * 14 + 10;
+      var tx = clamp(f.x - bw * 0.5, 8, POND_W - bw - 8);
+      var ty = f.y - bh - 20;
+      if (ty < 52) ty = f.y + 22;
+      var mem = this._bubMem[f.id];
+      var bx = tx;
+      var by = ty;
+      var age = 0;
+      if (mem && mem.say === f.say) {
+        var k = Math.min(1, dt * 6);
+        bx = mem.x + (tx - mem.x) * k;
+        by = mem.y + (ty - mem.y) * k;
+        age = mem.age + dt;
+      }
+      list.push({
+        f: f,
+        ln: ln,
+        w: bw,
+        h: bh,
+        x: bx,
+        y: by,
+        age: age,
+        a: clamp(f.sayTimer * 2.8, 0, 1),
+        mock: f.fakeState === 'mocking'
+      });
+    }
+
+    for (n = 0; n < 5; n++) {
+      for (i = 0; i < list.length; i++) {
+        var p = list[i];
+        for (j = i + 1; j < list.length; j++) {
+          var q = list[j];
+          var ox = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) + 5;
+          var oy = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) + 5;
+          if (ox > 0 && oy > 0 && ox < 32) {
+            var z = p.x < q.x ? 1 : -1;
+            p.x = clamp(p.x - z * ox * 0.5, 6, POND_W - 6 - p.w);
+            q.x = clamp(q.x + z * ox * 0.5, 6, POND_W - 6 - q.w);
+          } else if (ox > 0 && oy > 0) {
+            var sy = (p.y + p.h * 0.5) < (q.y + q.h * 0.5) ? 1 : -1;
+            p.y -= sy * oy * 0.5;
+            q.y += sy * oy * 0.5;
+          }
+        }
+        p.y = clamp(p.y, 46, POND_H - 42 - p.h);
+      }
+    }
+
+    var nextMem = {};
+    for (i = 0; i < list.length; i++) {
+      var o = list[i];
+      nextMem[o.f.id] = { x: o.x, y: o.y, age: o.age, say: o.f.say };
+      var pop = 0.72 + 0.28 * (1 - Math.pow(1 - clamp(o.age * 7, 0, 1), 3));
+      var cx = o.x + o.w * 0.5;
+      var cy = o.y + o.h * 0.5;
+      var hx = o.f.x;
+      var hy = o.f.y;
+      var below = cy > hy;
+
+      ctx.save();
+      ctx.globalAlpha = o.a * clamp(0.28 + o.age * 7, 0, 1);
+      ctx.translate(cx, cy);
+      ctx.scale(pop, pop);
+      ctx.translate(-cx, -cy);
+
+      var fillCol = o.mock ? '#fff2cc' : '#fdf9ee';
+      var strokeCol = o.mock ? '#c43726' : '#1b4349';
+      ctx.fillStyle = fillCol;
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 1.4;
+
+      var tbx = clamp(hx, o.x + 12, o.x + o.w - 12);
+      var tby = below ? (o.y + 1.5) : (o.y + o.h - 1.5);
+      var tm = Math.hypot(hx - tbx, hy - tby) || 1;
+      var tl = Math.min(tm - 8, 22);
+      if (tl > 3) {
+        ctx.beginPath();
+        ctx.moveTo(tbx - 4.5, tby);
+        ctx.lineTo(tbx + 4.5, tby);
+        ctx.lineTo(tbx + ((hx - tbx) / tm) * tl, tby + ((hy - tby) / tm) * tl);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      var r = 8;
+      ctx.beginPath();
+      ctx.moveTo(o.x + r, o.y);
+      ctx.arcTo(o.x + o.w, o.y, o.x + o.w, o.y + o.h, r);
+      ctx.arcTo(o.x + o.w, o.y + o.h, o.x, o.y + o.h, r);
+      ctx.arcTo(o.x, o.y + o.h, o.x, o.y, r);
+      ctx.arcTo(o.x, o.y, o.x + o.w, o.y, r);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = o.mock ? '#8f1f12' : '#17222b';
+      for (j = 0; j < o.ln.length; j++) {
+        ctx.fillText(o.ln[j], o.x + 8, o.y + 12 + j * 14);
+      }
+      ctx.restore();
+    }
+    this._bubMem = nextMem;
+    ctx.restore();
+  };
+
+  // 捞起活人后的轻盈宣纸水墨诗签条（自动避让波次横幅，不遮挡操作区）
+  CyberPondRender.prototype._drawLivePersonaBanner = function (ctx, sim) {
+    var pb = sim && sim.livePersonaBanner;
+    if (!pb || pb.timer <= 0 || !pb.line) return;
+    if (sim.bannerTimer > 0.35 || sim.mode !== 'playing') return;
+    var elapsed = pb.maxTimer - pb.timer;
+    var fadeIn = clamp(elapsed * 5.2, 0, 1);
+    var fadeOut = clamp(pb.timer * 2.4, 0, 1);
+    var alpha = Math.min(fadeIn, fadeOut);
+    if (alpha <= 0.02) return;
+
+    var slideY = (1 - (1 - Math.pow(1 - fadeIn, 3))) * 10;
+    var boxW = POND_W - 28;
+    var boxH = 44;
+    var bx = 14;
+    var by = 18 + slideY;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pb.isDragon ? 'rgba(66, 36, 8, 0.90)' : 'rgba(12, 46, 52, 0.88)';
+    ctx.strokeStyle = pb.isDragon ? '#ffd447' : 'rgba(253, 246, 234, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(bx + 10, by);
+    ctx.arcTo(bx + boxW, by, bx + boxW, by + boxH, 10);
+    ctx.arcTo(bx + boxW, by + boxH, bx, by + boxH, 10);
+    ctx.arcTo(bx, by + boxH, bx, by, 10);
+    ctx.arcTo(bx, by, bx + boxW, by, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = pb.isDragon ? '#ffe484' : '#a8e6dc';
+    ctx.font = '800 10.5px ' + FONT_SANS;
+    ctx.fillText('捞到活人 · ' + pb.role, POND_W * 0.5, by + 13);
+
+    ctx.fillStyle = '#fdf6ea';
+    ctx.font = '900 15px ' + FONT_SERIF;
+    ctx.fillText('「' + pb.line + '」', POND_W * 0.5, by + 31);
+    ctx.restore();
+  };
+
   CyberPondRender.prototype._drawFloatingTexts = function (ctx, sim) {
     for (var f = 0; f < sim.floatingTexts.length; f++) {
       var ft = sim.floatingTexts[f];
@@ -4884,16 +5555,16 @@
       var cy0 = guideY + ghH + 17;
       ctx.font = '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.fillStyle = '#1b2224';
-      ctx.fillText('• 左键点空水丢米  • 拖拽/右键划过爆涡', ix + 10, cy0);
-      ctx.fillText('• 点/划金环捞活人  • 伪人旁丢米拆穿', ix + 10, cy0 + 24);
+      ctx.fillText('• 左键点水丢米试探 & 聚蓝鱼', ix + 10, cy0);
+      ctx.fillText('• 认出躲米/人话活人点击捞起，划水清蓝鱼', ix + 10, cy0 + 24);
       ctx.fillStyle = '#2e6d71';
-      ctx.fillText('键位: WASD移位  空格丢米  K划水  1-3选签', ix + 10, cy0 + 50);
+      ctx.fillText('键位: WASD移位  空格丢米/捞鱼  K划水  1-3选签', ix + 10, cy0 + 50);
       ctx.fillText('快捷: P暂停  M静音', ix + 10, cy0 + 74);
     } else {
       var rows = [
-        { tag: '点空水', bg: '#2056c2', fg: '#fffdf4', desc: '丢白米聚蓝鱼，同点续米升级' },
-        { tag: '直线划', bg: '#1b4349', fg: '#fffdf4', desc: '划过鱼团爆涡（右键直划）' },
-        { tag: '点金环', bg: '#c45616', fg: '#fffdf4', desc: '落单活人即入篓，防误捞伪人' }
+        { tag: '点空水', bg: '#2056c2', fg: '#fffdf4', desc: '丢白米聚蓝鱼，同时试探锦鲤反应' },
+        { tag: '直线划', bg: '#1b4349', fg: '#fffdf4', desc: '划过蓝鱼团爆涡清屏（右键直划）' },
+        { tag: '点锦鲤', bg: '#c45616', fg: '#fffdf4', desc: '认出真活人点击入篓，捞错扣眼力' }
       ];
       var ry = guideY + ghH + 10;
       var rowStep = guideH >= 220 ? 35 : 29;
@@ -5187,19 +5858,22 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#1b2224';
       ctx.font = '800 ' + (compact ? 12.5 : 13.5) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
-      var goalTxt = def.hasBoss
-        ? '本波目标：震碎扩音环 · 破塘王瓷甲'
-        : ('本波目标：捞起 ' + def.koiQuota + ' 条金环真活人');
+      var goalTxt = sim.tur
+        ? ('第' + sim.wave + '塘线索：' + (def.tip || '丢米看反应'))
+        : ('本波目标：捞起 ' + def.koiQuota + ' 条真活人');
       ctx.fillText(goalTxt, ix + 12, bodyY + 10);
 
       ctx.fillStyle = '#3d4a4c';
       ctx.font = '700 ' + (compact ? 12 : 13) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('• 过波赠竹签，双签可激起共振奇效', ix + 12, bodyY + 10 + lineStep);
-      ctx.fillText('• 水位 ≥72% 触发「险沸 ×' + rbShow + ' 分」', ix + 12, bodyY + 10 + lineStep * 2);
+      ctx.fillText('• 丢米看水痕与动作：抢米/同步/绕圈皆是假', ix + 12, bodyY + 10 + lineStep);
+      ctx.fillText('• 过塘赠竹签强化爆涡清蓝鱼，防溢塘失守', ix + 12, bodyY + 10 + lineStep * 2);
       if (!compact) {
         ctx.fillStyle = '#c43726';
         ctx.font = '800 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText('• 一划同时爆涡+捞活人＝清浊双绝!', ix + 12, bodyY + 10 + lineStep * 3);
+        var livesNow = sim.tur ? sim.tur.lives : 3;
+        var livesMax = sim.tur ? sim.tur.maxLives : 3;
+        var dots = '●●●'.slice(0, livesNow) + '○○○'.slice(0, Math.max(0, livesMax - livesNow));
+        ctx.fillText('• 剩余眼力 ' + dots + '｜看走眼全体下潜洗牌', ix + 12, bodyY + 10 + lineStep * 3);
       }
     }
 
@@ -5479,8 +6153,11 @@
   // ==================== OFFLINE CELADON KEEPSAKE RECEIPT GENERATOR ====================
 
   CyberPondRender.prototype.renderKeepsakeDataUrl = function (sim, payload) {
+    var personas = (payload && payload.rescuedPersonas) ? payload.rescuedPersonas : (sim.rescuedPersonas || []);
+    var shownPersonas = personas.slice(-5);
+    var extraH = shownPersonas.length > 0 ? (36 + shownPersonas.length * 26) : 0;
     var W = 520;
-    var H = 688;
+    var H = 688 + extraH;
     var c = makeOffscreen(W, H);
     var g = c.getContext('2d');
     var win = payload && payload.outcome === 'victory';
@@ -5524,16 +6201,20 @@
 
     // 2. Header Banner + Vermilion Chop Seal
     g.fillStyle = '#2e6d71';
-    g.font = '800 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    g.font = '800 13px ' + FONT_SANS;
     g.textAlign = 'left';
     g.textBaseline = 'middle';
     g.fillText('青瓷水产 · 图灵清塘局 · 现场存证小票', 34, 44);
 
+    var acc = (payload && typeof payload.turAccuracy === 'number') ? payload.turAccuracy : (sim.turAccuracy ? sim.turAccuracy() : 0);
+    var headMain = sim.tur
+      ? ('活人辨别率 ' + acc + '% · ' + (win ? '五塘清平' : ('止步第 ' + wave + ' 塘')))
+      : (win ? '满月封王 · 清塘大吉' : ('第 ' + wave + ' 波沸溢 · 惜败收竿'));
     g.fillStyle = '#1b2224';
-    g.font = '900 26px "PingFang SC", "Microsoft YaHei", sans-serif';
-    g.fillText(win ? '满月封王 · 清塘大吉' : ('第 ' + wave + ' 波沸溢 · 惜败收竿'), 34, 76);
+    g.font = '900 26px ' + FONT_SERIF;
+    g.fillText(headMain, 34, 76);
 
-    var sealTxt = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : '溢塘';
+    var sealTxt = win ? (bounty.stars >= 3 ? '三星封王' : '封王') : (sim.tur && sim.tur.lives <= 0 ? '看花眼' : '溢塘');
     g.save();
     g.translate(W - 72, 62);
     g.rotate(-0.14);
@@ -5543,7 +6224,7 @@
     g.fillRect(-38, -18, 76, 36);
     g.strokeRect(-38, -18, 76, 36);
     g.fillStyle = '#c43726';
-    g.font = '900 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+    g.font = '900 16px ' + FONT_SERIF;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(sealTxt, 0, 1);
@@ -5602,11 +6283,11 @@
     g.lineWidth = 1.1;
     g.strokeRect(-50, -18, 100, 36);
     g.fillStyle = '#c43726';
-    g.font = '800 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    g.font = '800 10px ' + FONT_SANS;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('朱红花押 · 特授', 0, -9);
-    g.font = '900 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+    g.font = '900 16px ' + FONT_SERIF;
     g.fillText('「' + honor.title + '」', 0, 8);
     g.restore();
 
@@ -5643,12 +6324,19 @@
     var sGap = 10;
     var sW = Math.floor((W - 68 - sGap) / 2);
     var sH = 36;
-    var statRows = [
-      { k: '本塘总分', v: score.toLocaleString('zh-CN') + ' 分' },
-      { k: '捞起活人', v: stats.koiRescued + ' 条' },
-      { k: '最高连吞', v: stats.maxSwallow + ' 条' },
-      { k: '拆穿伪人', v: stats.fakesExposed + ' 次' }
-    ];
+    var statRows = sim.tur
+      ? [
+        { k: '本塘总分', v: score.toLocaleString('zh-CN') + ' 分' },
+        { k: '捞起活人', v: stats.koiRescued + ' 位' },
+        { k: '一眼识人', v: (sim.tur.oneLook || 0) + ' 次' },
+        { k: '看走眼', v: (sim.tur.wrong || 0) + ' 次' }
+      ]
+      : [
+        { k: '本塘总分', v: score.toLocaleString('zh-CN') + ' 分' },
+        { k: '捞起活人', v: stats.koiRescued + ' 条' },
+        { k: '最高连吞', v: stats.maxSwallow + ' 条' },
+        { k: '拆穿伪人', v: stats.fakesExposed + ' 次' }
+      ];
     for (var si = 0; si < statRows.length; si++) {
       var col = si % 2;
       var row = Math.floor(si / 2);
@@ -5701,7 +6389,7 @@
           curX = 34;
           curY += 28;
         }
-        if (curY > H - 82) break;
+        if (curY > H - 82 - extraH) break;
         g.fillStyle = tags[ti].bg;
         g.fillRect(curX, curY, tw, 22);
         g.strokeStyle = '#1b2224';
@@ -5718,6 +6406,41 @@
       g.font = '700 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
       g.textAlign = 'center';
       g.fillText('本塘素手清塘 · 未携竹签', W * 0.5, cY + 14);
+    }
+
+    // 7b. Rescued Human Personas Ledger (校园活人名录)
+    if (shownPersonas.length > 0) {
+      var pHeadY = H - 64 - shownPersonas.length * 26 - 14;
+      g.fillStyle = '#1b4349';
+      g.font = '900 13.5px ' + FONT_SERIF;
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillText('本塘捞起的活人（共 ' + personas.length + ' 位）', 34, pHeadY);
+
+      g.strokeStyle = 'rgba(27, 67, 73, 0.25)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(34, pHeadY + 11);
+      g.lineTo(W - 34, pHeadY + 11);
+      g.stroke();
+
+      for (var pi2 = 0; pi2 < shownPersonas.length; pi2++) {
+        var per = shownPersonas[pi2];
+        var ry = pHeadY + 26 + pi2 * 26;
+        g.font = '800 11px ' + FONT_SANS;
+        var rw = Math.min(138, Math.ceil(g.measureText(per[0]).width) + 12);
+        g.fillStyle = '#1b4349';
+        g.fillRect(34, ry - 9, rw, 18);
+        g.fillStyle = '#fdf6ea';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(per[0], 34 + rw * 0.5, ry + 0.5);
+
+        g.fillStyle = '#1b2224';
+        g.font = '900 14px ' + FONT_SERIF;
+        g.textAlign = 'left';
+        g.fillText(per[1], 34 + rw + 10, ry + 0.5);
+      }
     }
 
     // 8. Bottom QR-Free Celadon Archival Stamp Footer

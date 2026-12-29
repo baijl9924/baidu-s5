@@ -37,46 +37,25 @@
       <div class="tray-popover is-hidden" id="tray-popover" role="region" aria-label="竹签详情"></div>
     </div>
 
-    <section class="overlay" id="overlay-title" aria-label="开塘主页">
-      <div class="paper-card title-card">
-        <div class="seal-mark" aria-hidden="true">清塘</div>
-        <p class="eyebrow">青瓷水产 · 图灵清塘局</p>
-        <h1 class="game-title">赛博打窝：全塘捞活人</h1>
-        <p class="game-sub">点空水丢米聚蓝鱼，直线一划爆涡清屏捞活人！</p>
-
-        <div class="guide-strip">
-          <div class="guide-step">
-            <span class="step-num step-blue">壹 · 聚蓝鱼</span>
-            <span class="step-txt">点空水丢白米</span>
-            <span class="step-sub">蓝鱼疯抢抱团</span>
-          </div>
-          <div class="guide-step">
-            <span class="step-num step-teal">贰 · 直线爆</span>
-            <span class="step-txt">直线划过鱼团</span>
-            <span class="step-sub">不用画圈即爆涡</span>
-          </div>
-          <div class="guide-step">
-            <span class="step-num step-gold">叁 · 捞活人</span>
-            <span class="step-txt">点/划金环鲤</span>
-            <span class="step-sub">落单即可入篓</span>
-          </div>
-        </div>
-
-        <p class="best-line is-hidden" id="title-best">历史最高：0 分</p>
+    <section class="overlay overlay-title-stage" id="overlay-title" aria-label="开塘主页">
+      <h1 class="sr-only">赛博打窝：全塘捞活人</h1>
+      <div class="title-dock">
+        <p class="title-lead">满塘锦鲤只有一条活人。丢米看反应，划水清蓝鱼！</p>
+        <p class="best-line title-best-pill is-hidden" id="title-best">历史最高：0 分</p>
 
         <div class="mutator-strip" id="mutator-strip" role="group" aria-label="塘令变体">
-          <button type="button" class="mutator-pill is-active" data-mutator="standard" aria-pressed="true"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">常规清塘</span><span class="mut-bonus">标准</span></button>
-          <button type="button" class="mutator-pill" data-mutator="pinball" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">河豚弹球</span><span class="mut-bonus">+20%</span></button>
-          <button type="button" class="mutator-pill" data-mutator="blindbox" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">伪人盲盒</span><span class="mut-bonus">+25%</span></button>
+          <button type="button" class="mutator-pill is-active" data-mutator="standard" aria-pressed="true"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">常规鉴真</span><span class="mut-bonus">标准</span></button>
+          <button type="button" class="mutator-pill" data-mutator="pinball" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">疾水清流</span><span class="mut-bonus">+20%</span></button>
+          <button type="button" class="mutator-pill" data-mutator="blindbox" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">高手鉴人</span><span class="mut-bonus">+25%</span></button>
           <button type="button" class="mutator-pill" data-mutator="turbo" aria-pressed="false"><span class="mut-crown is-hidden" aria-hidden="true">封王</span><span class="mut-name">极速险沸</span><span class="mut-bonus">+30%</span></button>
         </div>
-        <p class="mutator-desc" id="mutator-desc">标准六波清塘节奏</p>
+        <p class="mutator-desc" id="mutator-desc">五塘十二轮 · 眼力三格 · 水痕循序收紧</p>
 
         <div class="title-actions">
           <button type="button" class="ink-ghost-btn title-codex-btn" id="btn-title-codex">共振图鉴 <span id="title-codex-count">0/6</span></button>
           <button type="button" class="vermilion-btn title-start-btn" id="btn-start">开塘打窝</button>
         </div>
-        <p class="micro-hint">点水丢米聚鱼 · 划过爆涡 · 点金环捞活人</p>
+        <p class="micro-hint title-tap-tip">轻点上方水面即可丢米逗鱼</p>
       </div>
     </section>
 
@@ -155,16 +134,17 @@
                 <strong class="stat-v" id="stat-koi">0 条</strong>
               </div>
               <div class="stat-cell">
-                <span class="stat-k">最高连吞</span>
-                <strong class="stat-v" id="stat-swallow">0 条</strong>
+                <span class="stat-k">一眼识人</span>
+                <strong class="stat-v" id="stat-swallow">0 次</strong>
               </div>
               <div class="stat-cell">
-                <span class="stat-k">拆穿伪人</span>
+                <span class="stat-k">看走眼</span>
                 <strong class="stat-v" id="stat-fake">0 次</strong>
               </div>
             </div>
 
             <div class="owned-slips compact" id="result-slips"></div>
+            <div class="result-personas is-hidden" id="result-personas" aria-label="本塘捞起活人名录"></div>
             <button type="button" class="res-hook res-hook-btn" id="result-res-hook" aria-label="打开六大共振图鉴">共振图鉴 0/6 · 点开查看全部配方 ›</button>
 
             <div class="btn-row result-actions" id="result-actions">
@@ -209,6 +189,7 @@
   <script src="./js/sim.js"></script>
   <script src="./js/audio.js"></script>
   <script src="./js/render.js"></script>
+  <script src="./js/turing.js"></script>
   <script src="./js/main.js"></script>
 </body>
 </html>
